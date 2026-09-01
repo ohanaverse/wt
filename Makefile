@@ -42,10 +42,7 @@ endif
 	@echo "Installed the earlier launcher repo scripts to $(BINDIR)"
 
 uninstall:              # Remove installed scripts from ~/.local/bin/
-	rm -f $(BINDIR)/agy-wt $(BINDIR)/claude-wt $(BINDIR)/codex-wt \
-	      $(BINDIR)/copilot-wt \
-	      $(BINDIR)/opencode-wt $(BINDIR)/pi-wt \
-	      $(BINDIR)/shell-wt
+	rm -f $(BINDIR)/*-wt $(BINDIR)/wt
 	@echo "Uninstalled the earlier launcher repo scripts from $(BINDIR)"
 
 lint:                   # Run shellcheck
