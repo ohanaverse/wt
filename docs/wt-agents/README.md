@@ -57,7 +57,7 @@ Quick reference (homepage, GitHub, install): [supported-agents.md](supported-age
 | GitHub Copilot CLI | [copilot-wt.md](copilot-wt.md) | Convention only (not installed on this machine) |
 | pi-coding-agent | [pi-wt.md](pi-wt.md) | Verified on this machine, 2026-06-01 — includes corporate LiteLLM worked example |
 | Antigravity CLI | [agy-wt.md](agy-wt.md) | Convention only (not installed on this machine) |
-| OpenCode | [opencode-wt.md](opencode-wt.md) | Verified on this machine, 2026-06-11 |
+| OpenCode | [opencode-wt.md](opencode-wt.md) | Verified on this machine, 2026-09-02 |
 | Shell command | [shell-wt.md](shell-wt.md) | Verified on this machine, 2026-07-22 |
 
 ## Verification convention
