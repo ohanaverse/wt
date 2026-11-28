@@ -630,7 +630,14 @@ The hazards:
   not plainly off); and a file wt cannot read. wt reads `config.yaml`
   strictly: anchors, aliases, merge keys (`<<`), a root `include`, explicit
   tags, a duplicate key and nesting deeper than 64 levels are each a hazard,
-  because wt does not evaluate them the way LiteLLM does.
+  because wt does not evaluate them the way LiteLLM does. A settings block
+  whose resolution carries repeated `<<` keys (wt reads the first source,
+  LiteLLM the last) is one hazard per block naming what wt cannot vouch for,
+  and the per-key probes stand down there rather than guess:
+  `environment_variables` (which variables it names), `litellm_settings`
+  (`api_base`, `api_key`, `anthropic_key` and `forward_client_headers_to_llm_api`),
+  `general_settings` (`key_management_system`, `use_azure_key_vault`,
+  `use_google_kms` and `forward_client_headers_to_llm_api`).
 - **In the proxy's deployments** (`/model/info`, wt's rows and hand-written
   ones alike): a wildcard routed to anthropic (or to no provider); an
   anthropic deployment whose `api_base` or `base_url` is not exactly
@@ -643,7 +650,8 @@ stays on; the sync then keeps the subscription routes that exist and adds
 none until it can check. `general_settings.store_prompts_in_spend_logs` on
 is one warning, not a hazard: the proxy then keeps the prompts of
 subscription requests in its spend log, so never paste a token into a
-prompt. LiteLLM books its own list price for a subscription row (the route
+prompt; when the block is read through repeated merge keys the warning says
+wt cannot tell instead. LiteLLM books its own list price for a subscription row (the route
 carries a zero cost, which LiteLLM 1.109.1 does not honour; seen on a live
 check), while Claude Code shows list price; neither is what your plan charges.
 

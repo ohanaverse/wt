@@ -157,6 +157,32 @@
   checks list without `session_affinity`) now judges an aliased or root-merged
   `router_settings` too, not only a literal one (but not one read through
   repeated `<<` keys).
+- A `<<` merge in `config.yaml` whose value aliases a list of mappings
+  (`<<: *overrides`) is now read like an inline list. It was ignored, so wt
+  could write `session_affinity_repin_on_failover: true` over a `false` the
+  list supplied (#760). A literal `router_settings` or `general_settings`
+  with more than one `<<` key is no longer written into and draws the skip
+  warning (`is read through repeated merge keys (<<)`), since the proxy's
+  loader lets the last key win where wt took the first (#761); and a literal
+  one that is not a mapping now draws it too (`is not a mapping`, #762).
+  Fold repeated merges into one list (`<<: [*a, *b]`) to have wt fill the
+  keys again (Refs #758), keeping in mind PyYAML 6.0.4 reads a key two
+  sources of one list both carry last-wins, where wt takes the first; keep a
+  contested key in one source there.
+- A `general_settings` (or `litellm_settings`, `environment_variables`)
+  whose resolution carries repeated merge keys is now reported as one wt
+  cannot vouch for, instead of being read as if wt's first-source reading
+  were the proxy's (the follow-up to #760-#762). `wt-model litellm sync` says
+  wt cannot tell whether the database routes are on (it said nothing when its
+  read saw `store_model_in_db: true`, and "database routes are off" when it
+  did not); the subscription check reports each unvouchable block (the
+  `forward_client_headers_to_llm_api`, credential, `key_management_system`,
+  `use_azure_key_vault`, `use_google_kms` and `store_prompts_in_spend_logs`
+  probes stand down there) instead of a verdict read from one source; and
+  `wt stats` refuses a `general_settings` it cannot resolve with
+  `ErrInvalid` instead of reading a possibly different database than the
+  proxy logs to (`WT_LITELLM_DATABASE_URL` names one explicitly). A block
+  whose merges carry no repeated keys is read exactly as before.
 - A LiteLLM key rotate on the Setup tab of `wt-model setup` no longer refuses
   a loaded `local.wt-model.serve` LaunchAgent just because its plist is not
   marked `managed by wt` (#708): the plan leaves that hand-written plist as

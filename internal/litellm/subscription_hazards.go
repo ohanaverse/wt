@@ -141,7 +141,10 @@ const ConfigNotIdentifiedHazard = "config.yaml not identified (set WT_LITELLM_CO
 //     forward_client_headers_to_llm_api in general_settings or
 //     litellm_settings (at any depth: model_group_settings included), so the
 //     master key could be forwarded to Anthropic; a file that cannot be read
-//     or parsed is a hazard too;
+//     or parsed is a hazard too; a block whose resolution carries repeated
+//     merge keys (blockUnreadable) is one hazard for the settings wt cannot
+//     vouch for (the probes do not run on it: a first-source hit proves
+//     nothing about what the proxy's last-source read finds);
 //   - info lists a wildcard deployment ("*" in its model or model_name) whose
 //     provider is anthropic or none, or an anthropic deployment that names a
 //     litellm credential (its address is never shown) or whose api_base or
@@ -221,13 +224,18 @@ func subscriptionHazards(ctx context.Context, f *File, env ProxyEnv, info ModelI
 	}
 	if f != nil {
 		for _, section := range []string{"general_settings", "litellm_settings"} {
+			if blockUnreadable(f.root(), section) {
+				hazards = append(hazards, fmt.Sprintf("config.yaml's %s is read through repeated merge keys (<<), so wt cannot check forward_client_headers_to_llm_api in it", section))
+				continue
+			}
 			if forwardsHeaders(aliasValue(mergedGet(f.root(), section)), mergeDepth) {
 				hazards = append(hazards, fmt.Sprintf("config.yaml turns on forward_client_headers_to_llm_api under %s: the proxy's master key could be forwarded to Anthropic", section))
 			}
 		}
 		hazards = append(hazards, configCredentialHazards(f.root())...)
-		gs := aliasValue(mergedGet(f.root(), "general_settings"))
-		if v := aliasValue(mergedGet(gs, "store_prompts_in_spend_logs")); v != nil && !isNull(v) && !isFalse(v) {
+		if blockUnreadable(f.root(), "general_settings") {
+			warnings = append(warnings, "general_settings is read through repeated merge keys (<<), so wt cannot tell whether store_prompts_in_spend_logs is on")
+		} else if v := aliasValue(mergedGet(aliasValue(mergedGet(f.root(), "general_settings")), "store_prompts_in_spend_logs")); v != nil && !isNull(v) && !isFalse(v) {
 			warnings = append(warnings, "general_settings.store_prompts_in_spend_logs is on: the proxy keeps the prompts of Claude subscription requests in its spend logs")
 		}
 	}
@@ -274,6 +282,11 @@ func subscriptionHazards(ctx context.Context, f *File, env ProxyEnv, info ModelI
 //     only from the root, so a nested one is not counted);
 //   - a document nested deeper than maxYAMLDepth levels: the walks stop
 //     there, so what lies below would go unseen (fail closed).
+//
+// A block whose resolution carries repeated merge keys (blockUnreadable) is
+// reported as one hazard naming the block and the settings wt cannot vouch
+// for, and its per-key probes stand down: a first-source hit proves nothing
+// about what the proxy's last-source read finds.
 func configCredentialHazards(root *yaml.Node) []string {
 	var hazards []string
 	for _, k := range duplicateKeys(root) {
@@ -285,28 +298,36 @@ func configCredentialHazards(root *yaml.Node) []string {
 	if c := yamlConstructs(root); len(c) > 0 {
 		hazards = append(hazards, fmt.Sprintf("config.yaml uses %s, which wt does not evaluate the way LiteLLM does", strings.Join(c, ", ")))
 	}
-	if ev := aliasValue(mergedGet(root, "environment_variables")); ev != nil && ev.Kind == yaml.MappingNode {
+	if blockUnreadable(root, "environment_variables") {
+		hazards = append(hazards, "config.yaml's environment_variables is read through repeated merge keys (<<), so wt cannot check which variables it names; treat it as naming a credential")
+	} else if ev := aliasValue(mergedGet(root, "environment_variables")); ev != nil && ev.Kind == yaml.MappingNode {
 		for _, name := range append(subscriptionCredentialVars(), subscriptionAddressVars()...) {
 			if mergedGet(ev, name) != nil {
 				hazards = append(hazards, fmt.Sprintf("config.yaml's environment_variables names %s, which the proxy copies into its environment: a keyless anthropic/ row would take it", name))
 			}
 		}
 	}
-	ls := aliasValue(mergedGet(root, "litellm_settings"))
-	for _, key := range []string{"api_base", "api_key", "anthropic_key"} {
-		if v := aliasValue(mergedGet(ls, key)); v != nil && !isNull(v) {
-			hazards = append(hazards, fmt.Sprintf("config.yaml sets litellm_settings.%s, which a keyless anthropic/ row falls back to: it would bill a host credential or send the client's login elsewhere", key))
+	if blockUnreadable(root, "litellm_settings") {
+		hazards = append(hazards, "config.yaml's litellm_settings is read through repeated merge keys (<<), so wt cannot check api_base, api_key or anthropic_key; treat one as set")
+	} else if ls := aliasValue(mergedGet(root, "litellm_settings")); ls != nil {
+		for _, key := range []string{"api_base", "api_key", "anthropic_key"} {
+			if v := aliasValue(mergedGet(ls, key)); v != nil && !isNull(v) {
+				hazards = append(hazards, fmt.Sprintf("config.yaml sets litellm_settings.%s, which a keyless anthropic/ row falls back to: it would bill a host credential or send the client's login elsewhere", key))
+			}
 		}
 	}
-	gs := aliasValue(mergedGet(root, "general_settings"))
-	if v := aliasValue(mergedGet(gs, "key_management_system")); v != nil && !isNull(v) {
-		hazards = append(hazards, "config.yaml sets general_settings.key_management_system: the proxy asks that secret manager for Anthropic credentials before its environment, so a keyless anthropic/ row could take one")
-	}
-	if v := aliasValue(mergedGet(gs, "use_azure_key_vault")); v != nil && !plainFalse(v) {
-		hazards = append(hazards, "config.yaml sets general_settings.use_azure_key_vault: the proxy asks Azure Key Vault for Anthropic credentials before its environment, so a keyless anthropic/ row could take one")
-	}
-	if v := aliasValue(mergedGet(gs, "use_google_kms")); v != nil && !plainOff(v) {
-		hazards = append(hazards, "config.yaml sets general_settings.use_google_kms: the proxy asks Google KMS for Anthropic credentials before its environment, so a keyless anthropic/ row could take one")
+	if blockUnreadable(root, "general_settings") {
+		hazards = append(hazards, "config.yaml's general_settings is read through repeated merge keys (<<), so wt cannot check key_management_system, use_azure_key_vault or use_google_kms; treat one as set")
+	} else if gs := aliasValue(mergedGet(root, "general_settings")); gs != nil {
+		if v := aliasValue(mergedGet(gs, "key_management_system")); v != nil && !isNull(v) {
+			hazards = append(hazards, "config.yaml sets general_settings.key_management_system: the proxy asks that secret manager for Anthropic credentials before its environment, so a keyless anthropic/ row could take one")
+		}
+		if v := aliasValue(mergedGet(gs, "use_azure_key_vault")); v != nil && !plainFalse(v) {
+			hazards = append(hazards, "config.yaml sets general_settings.use_azure_key_vault: the proxy asks Azure Key Vault for Anthropic credentials before its environment, so a keyless anthropic/ row could take one")
+		}
+		if v := aliasValue(mergedGet(gs, "use_google_kms")); v != nil && !plainOff(v) {
+			hazards = append(hazards, "config.yaml sets general_settings.use_google_kms: the proxy asks Google KMS for Anthropic credentials before its environment, so a keyless anthropic/ row could take one")
+		}
 	}
 	return hazards
 }

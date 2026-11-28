@@ -61,8 +61,10 @@ func aliasValue(n *yaml.Node) *yaml.Node {
 // then tries the local default socket, where some other server may listen.
 //
 // It only reads. It returns ErrNoDatabase (wrapped, with the reason) when
-// nothing names a database, and ErrInvalid when config.yaml exists but
-// cannot be parsed. A config.yaml that exists and cannot be read at all
+// nothing names a database, and ErrInvalid when config.yaml exists but cannot
+// be parsed — or its general_settings is read through repeated merge keys
+// (<<), so wt cannot tell which database_url the proxy resolves; naming one
+// with WT_LITELLM_DATABASE_URL settles it. A config.yaml that exists and cannot be read at all
 // (permission denied, a directory in its place) is neither: the os error
 // comes back as it is, naming the path and the cause. No error it returns
 // contains a connection string: the reasons name variables and files, never
@@ -91,6 +93,14 @@ func DatabaseURL() (string, error) {
 	}
 	if err != nil {
 		return "", err
+	}
+	if blockUnreadable(f.root(), "general_settings") {
+		// The proxy resolves repeated merges last-source-wins; wt first-source.
+		// Which database_url the proxy uses is not knowable from the file, and
+		// falling back to DATABASE_URL could name a different database than the
+		// proxy logs spend to — say so instead of guessing either.
+		return "", fmt.Errorf("%w: general_settings in %s is read through repeated merge keys (<<), so wt cannot tell which database_url the proxy uses; set WT_LITELLM_DATABASE_URL to name it",
+			ErrInvalid, path)
 	}
 	gs := aliasValue(mergedGet(f.root(), "general_settings"))
 	n := aliasValue(mergedGet(gs, "database_url"))

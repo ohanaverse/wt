@@ -429,6 +429,44 @@ func TestDatabaseURLUnreadableConfig(t *testing.T) {
 	}
 }
 
+// TestDatabaseURLUnreadableGeneralSettingsCannotTell verifies that a
+// general_settings whose resolution carries repeated merge keys (wt reads the
+// first source, the proxy the last) makes DatabaseURL refuse with ErrInvalid
+// rather than answer from wt's first-source read — which could name a
+// database the proxy does not log to — and rather than falling back to
+// DATABASE_URL, which would silently query a database the proxy may not use.
+// Naming WT_LITELLM_DATABASE_URL is the way out, and wins before the file is
+// opened.
+func TestDatabaseURLUnreadableGeneralSettingsCannotTell(t *testing.T) {
+	const ambiguous = "a: &a\n  database_url: postgresql://first/db\nb: &b\n  database_url: postgresql://second/db\n" +
+		"general_settings:\n  <<: *a\n  <<: *b\n"
+	for name, body := range map[string]string{
+		"two merge keys in the block": ambiguous,
+		"block aliased to a two-merge mapping": "k: &k {database_url: postgresql://first/db}\n" +
+			"n: &n {database_url: postgresql://second/db}\nr: &r {<<: *k, <<: *n}\ngeneral_settings: *r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := dbConfig(t, body)
+			t.Setenv("DATABASE_URL", "postgresql://env/db")
+			_, err := DatabaseURL()
+			if !errors.Is(err, ErrInvalid) || errors.Is(err, ErrNoDatabase) {
+				t.Fatalf("DatabaseURL() err = %v, want ErrInvalid and not ErrNoDatabase", err)
+			}
+			if !strings.Contains(err.Error(), "repeated merge keys") || !strings.Contains(err.Error(), p) {
+				t.Errorf("err = %q, want it to say the block is read through repeated merge keys and name %s", err, p)
+			}
+			if strings.Contains(err.Error(), "postgresql://") {
+				t.Errorf("err = %q quotes a connection string", err)
+			}
+			// The explicit variable still wins over the unreadable file.
+			t.Setenv("WT_LITELLM_DATABASE_URL", "postgresql://explicit/db")
+			if got, err := DatabaseURL(); err != nil || got != "postgresql://explicit/db" {
+				t.Errorf("DatabaseURL() = %q, %v; want the explicit variable", got, err)
+			}
+		})
+	}
+}
+
 // TestDatabaseURLReadsThroughAMergeKey verifies a database_url supplied by a
 // YAML merge ("<<: *defaults") is found, as the proxy itself would see it.
 // Missed, `wt stats` says no database is configured on a machine whose proxy
