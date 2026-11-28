@@ -66,11 +66,11 @@ type Seed struct {
 	BaseURL   string   // auth.base_url as the registry stores it (with /v1 where the provider has it), omitted when empty
 	ModelDir  string   // omitted from the row when empty
 	// Command is the binary whose presence on PATH makes wt seed the row;
-	// empty means only a model reference or an agent listing seeds it.
+	// empty means only a model reference seeds it.
 	Command string
 	// PathSuppressedBy names a provider whose existing row stops the PATH
-	// trigger alone (a model reference or agent listing still seeds): omlx-6bit
-	// is the same installed server as omlx.
+	// trigger alone (a model reference still seeds): omlx-6bit is the same
+	// installed server as omlx.
 	PathSuppressedBy string
 }
 

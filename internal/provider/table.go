@@ -100,7 +100,7 @@ var providers = []Spec{
 		ID: "rec", Family: "rec",
 		Policy: &Policy{Prefix: "openai/", APIKey: "not-needed", SecretRef: true, V1Base: true},
 		// No Command: SoX ships its own `rec`, so the name on PATH proves
-		// nothing; only a model reference or agent listing seeds the row.
+		// nothing; only a model reference seeds the row.
 		Seed: &Seed{
 			Name: "rec", Location: "local", AuthType: "none", BaseURL: recOrigin + "/v1",
 			SecretRef: "exec:rec auth token",
@@ -118,7 +118,7 @@ var providers = []Spec{
 	// claude-subscription: family-less and cloud. Its policy has no key, no
 	// base and no V1Base, so BuildEntry writes `model: anthropic/<id>` and
 	// nothing else; its seed has no base_url (SeedRow writes no key) and no
-	// command (only a model reference or an agent listing seeds it).
+	// command (only a model reference seeds it).
 	{
 		ID:     IDClaudeSubscription,
 		Policy: &Policy{Prefix: "anthropic/", Cloud: true},
