@@ -63,7 +63,7 @@ type Deps struct {
 	// readable file or no generated_at. The candidates endpoint ranks by the
 	// entries from this same read, so the file is read once per request.
 	TiersFile func() (tiers.Index, tiers.Freshness, bool)
-	// Spend reads the LiteLLM spend log for [start, end). The database
+	// Spend reads the LiteLLM spend log for (start, end]. The database
 	// address stays inside the real function and never leaves the host.
 	Spend func(ctx context.Context, start, end time.Time) (spend.Result, error)
 	// Served reads the spend log grouped by requested model group and served

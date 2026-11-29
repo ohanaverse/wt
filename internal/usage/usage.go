@@ -38,7 +38,7 @@ type event struct {
 // Store is what the consumers that take a store through an interface need:
 // launches are recorded (through RecordLaunch, which calls RecordFor, or
 // RecordFor alone), and the picker reads counts for the models it lists. It
-// is not the whole surface of *StoreImpl. AllCounts, RecordLaunch and
+// is not the whole surface of *StoreImpl. AllActivity, RecordLaunch and
 // LastPicked are left out on purpose (#289): their callers hold the concrete
 // type, and a member here is a method every test double has to implement.
 type Store interface {
@@ -101,7 +101,7 @@ func (s *StoreImpl) LastPicked() (string, bool) {
 }
 
 // now is the package clock: the timestamp RecordFor writes and the instant
-// Counts and CountsForAgent measure from. Overridable for tests. AllCounts
+// Counts and CountsForAgent measure from. Overridable for tests. AllActivity
 // does not use it — its caller passes the instant.
 var now = time.Now
 
@@ -184,56 +184,29 @@ func (s *StoreImpl) CountsForAgent(agent string, modelIDs []string) map[string]U
 	return s.countsWhere(modelIDs, func(ev event) bool { return agent != "" && ev.Agent == agent })
 }
 
-// AllCounts returns 1d/7d/30d counts for every model that has a launch in
-// the file in the 30 days ending at asOf. Unlike Counts it takes no id list,
-// so it also reports models that have since left the registry — `wt stats`
-// has no other way to learn which models were launched.
+// AllActivity returns, per model id, the 1/7/30-day launch counts and the
+// time of the newest launch recorded for agent within the 30 days ending
+// at asOf, from one scan of the file. Unlike Counts it takes no id list, so
+// it also reports models that have since left the registry.
 //
-// asOf is the caller's instant, and the only clock consulted: `wt stats`
-// passes the instant its spend query ends at, so both halves of that report
-// cover one window (#287). A launch dated after asOf is not counted — it is
-// past the end of the window, whether the line was written by a clock that
-// was wrong or recorded after the caller read its instant. (Counts and
-// CountsForAgent, the picker's "up to now" columns, have no end and count
-// such a line in every bucket.) A launch dated exactly asOf is counted; one
-// exactly 24h, 7d or 30d before it is outside that bucket, as in Counts.
+// asOf is the caller's instant, and the only clock consulted. A launch dated
+// after asOf is not counted: it is past the end of the window, whether the
+// line was written by a clock that was wrong or recorded after the caller
+// read its instant. (Counts and CountsForAgent, the picker's "up to now"
+// columns, have no end and count such a line in every bucket.) A launch dated
+// exactly asOf is counted; one exactly 24h, 7d or 30d before it is outside
+// that bucket, as in Counts.
 //
 // An empty agent counts every launch, legacy agent-less lines included (the
 // Counts rule); a named agent counts only launches recorded for it (the
 // CountsForAgent rule). A model with no launch in the 30 days is left out,
-// so a missing file and a stale one both read as an empty map. A line with
-// no model id is not a launch of any model and is left out too: wt never
-// writes one, and a hand-edited file must not give `wt stats` a row with no
-// name.
+// so a missing file and a stale one both read as two empty maps. A line with
+// no model id is not a launch of any model and is skipped: wt never writes
+// one, and a hand-edited file must not give a report a row with no name.
 //
-// AllCounts is deliberately not part of Store; see the interface's comment.
-func (s *StoreImpl) AllCounts(agent string, asOf time.Time) map[string]UsageCounts {
-	out := map[string]UsageCounts{}
-	s.scan(asOf, func(ev event, age time.Duration) {
-		if ev.ModelID == "" {
-			return
-		}
-		if agent != "" && ev.Agent != agent {
-			return
-		}
-		if age < 0 || age >= retentionWindow {
-			return
-		}
-		out[ev.ModelID] = out[ev.ModelID].add(age)
-	})
-	return out
-}
-
-// AllActivity returns, per model id, the 1/7/30-day launch counts and the
-// time of the newest launch recorded for agent within the 30 days ending
-// at asOf, from one scan of the file. The agent and window rules are
-// AllCounts's: a named agent matches only its own launches, an empty agent
-// every launch, a line with no model id is skipped, and a launch dated
-// after asOf is past the end of the window and not reported. A missing file
-// reads as two empty maps.
-//
-// Like AllCounts it is deliberately not part of Store; its one caller is
-// `wt profile slots usage`, which wants both halves of the same scan.
+// It is deliberately not part of Store; see the interface's comment. Its one
+// caller is `wt profile slots usage`, which wants both halves of the same
+// scan.
 func (s *StoreImpl) AllActivity(agent string, asOf time.Time) (counts map[string]UsageCounts, last map[string]time.Time) {
 	counts, last = map[string]UsageCounts{}, map[string]time.Time{}
 	s.scan(asOf, func(ev event, age time.Duration) {

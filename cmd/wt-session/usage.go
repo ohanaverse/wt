@@ -70,7 +70,7 @@ func usageCmd(a *app) *cobra.Command {
 					return err
 				}
 			} else {
-				fmt.Fprint(out, usageview.Render(rep, stdoutWidth()))
+				fmt.Fprint(out, usageview.Render(rep, a.hooks.width()))
 			}
 			problem := usageview.Problem(rep, usageNotConfiguredRemote)
 			if problem == nil {

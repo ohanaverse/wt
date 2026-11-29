@@ -82,21 +82,12 @@ type fakeModelServer struct {
 	Log string
 
 	// Generated, Providers and Pricing fill the catalog document's own
-	// members. Spend is the report GET spend answers; SpendCode, when set,
-	// answers it with a 503 carrying that code instead. ClockSkew is how far
-	// this server's clock runs from the real one: every response's Date
-	// header says so, which is how a client learns the server's time.
+	// members. ClockSkew is how far this server's clock runs from the real
+	// one: every response's Date header says so, which is how a client learns
+	// the server's time.
 	Generated string
 	Providers map[string]string
 	Pricing   *modelapi.Pricing
-	Spend     modelapi.SpendReport
-	SpendCode string
-	// SpendMsg, when set, is the message a SpendCode answer carries in
-	// place of the default; SpendFn, when set, answers GET spend from the
-	// request's own start and end (as the server's query does) in place of
-	// Spend.
-	SpendMsg  string
-	SpendFn   func(start, end time.Time) modelapi.SpendReport
 	ClockSkew time.Duration
 	// Usage is the report GET usage answers; UsageCode, when set, answers it
 	// with a 404 carrying that code instead (an older server, which has no
@@ -188,29 +179,6 @@ func (f *fakeModelServer) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: f.APIMajor, Schema: f.Schema, Server: "wt-model", SubscriptionPassthrough: f.Passthrough, TLSOff: f.TLSOff})
 	case "/control/v1/catalog":
 		_ = json.NewEncoder(w).Encode(modelapi.Catalog{Schema: f.Schema, Generated: f.Generated, Providers: f.Providers, Rows: f.Rows, Pricing: f.Pricing})
-	case "/control/v1/spend":
-		if f.SpendCode != "" {
-			msg := "the LiteLLM database is not reachable"
-			if f.SpendMsg != "" {
-				msg = f.SpendMsg
-			}
-			f.apiErr(w, http.StatusServiceUnavailable, f.SpendCode, msg)
-			return
-		}
-		rep := f.Spend
-		if f.SpendFn != nil {
-			start, serr := time.Parse(time.RFC3339Nano, r.URL.Query().Get("start"))
-			end, eerr := time.Parse(time.RFC3339Nano, r.URL.Query().Get("end"))
-			if serr != nil || eerr != nil {
-				f.apiErr(w, http.StatusBadRequest, modelapi.CodeBadRequest, "bad window")
-				return
-			}
-			rep = f.SpendFn(start, end)
-		}
-		if rep.Rows == nil {
-			rep.Rows = []modelapi.SpendRow{}
-		}
-		_ = json.NewEncoder(w).Encode(rep)
 	case "/control/v1/usage":
 		if f.UsageCode != "" {
 			f.apiErr(w, http.StatusNotFound, f.UsageCode, modelapi.MsgNotFound)
@@ -664,7 +632,9 @@ func TestAgentDriverNamesSkipsCommands(t *testing.T) {
 // same loopback-only client in any test binary (testing.Testing()), so every
 // test app, a bare &app{} included, can reach only the httptest fake
 // (fakeModelServer).
-func testHooks() hooks { return hooks{newClient: loopbackOnlyModelClient} }
+func testHooks() hooks {
+	return hooks{newClient: loopbackOnlyModelClient, stdoutWidth: func() int { return 0 }}
+}
 
 // loopbackOnlyModelClient is testHooks' newClient: a client whose
 // transport refuses to dial any address that is not loopback.

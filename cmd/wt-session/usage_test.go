@@ -258,8 +258,8 @@ func TestUsageHostileGroupIsEscaped(t *testing.T) {
 	}
 }
 
-// TestUsageNoServerConfiguredExits1 pins that, unlike `wt stats`, `wt usage`
-// needs a model server: with none configured it refuses with the standard
+// TestUsageNoServerConfiguredExits1 pins that `wt usage` needs a model
+// server: with none configured it refuses with the standard
 // refusal and its own clause (exit 1), and prints no report.
 func TestUsageNoServerConfiguredExits1(t *testing.T) {
 	_, _, h := noServerHome(t)

@@ -22,7 +22,7 @@ const oddPassword = `FAKEp/@:% "é`
 // URI's percent-escapes undone, the keyword string's quotes and backslashes
 // removed. A connect_timeout in the string reaches psql once, in place of
 // wt's 3 seconds. Arguments are readable by every user of the machine
-// (`ps -ww`) while `wt stats` runs; that was the database password (#282). A
+// (`ps -ww`) while a query runs; that was the database password (#282). A
 // value decoded wrongly is a login that fails for a password that is right;
 // a timeout wt overrode would cut off a database that is slow to answer and
 // was given longer.

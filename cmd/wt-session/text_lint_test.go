@@ -60,7 +60,7 @@ func unqualifiedSession(s string) (int, bool) {
 // not user text and are skipped. Format literals (holding "%") are scanned
 // too, stricter than the plan's ruling allows. Only whole client files are
 // scanned: client text inside a file shared with the registry path (smoke.go,
-// slot_launch.go, stats.go, …) is not.
+// slot_launch.go, …) is not.
 func TestUserTextQualifiesSession(t *testing.T) {
 	fset := token.NewFileSet()
 	for _, path := range sessionWordFiles(t) {

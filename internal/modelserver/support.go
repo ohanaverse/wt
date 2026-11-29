@@ -149,7 +149,9 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	since := time.Duration(secs) * time.Second
-	asOf := s.d.Now().UTC()
+	// The report's as_of carries whole seconds (RFC 3339): cut the clock to
+	// the second, so the window queried is the window reported.
+	asOf := s.d.Now().UTC().Truncate(time.Second)
 	in := usagereport.Input{Cfg: s.d.Config(), AsOf: asOf, Since: since}
 	if s.d.Served == nil {
 		in.Err = spend.ErrNoConnectionString

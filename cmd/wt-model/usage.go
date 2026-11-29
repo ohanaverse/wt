@@ -50,10 +50,12 @@ func usageCmd(h *host) *cobra.Command {
 			if loadErr != nil {
 				return config.ConfigError(loadErr)
 			}
-			// Whole seconds, as the wire carries them, so the window queried
-			// is the window reported.
+			// Whole seconds, as the wire carries them, so the window
+			// queried is the window reported: the report's as_of carries
+			// whole seconds (RFC 3339), so the clock is cut to the second
+			// too and both window edges land on the second the report names.
 			since = since.Truncate(time.Second)
-			asOf := h.usageNow().UTC()
+			asOf := h.usageNow().UTC().Truncate(time.Second)
 			in := usagereport.Input{Cfg: cfg, AsOf: asOf, Since: since}
 			in.Rows, in.Err = h.usageQuery(cmd.Context(), asOf.Add(-since), asOf)
 			rep := usagereport.Build(in)

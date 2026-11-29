@@ -1,4 +1,4 @@
-// The borderless, width-aware text table `wt stats`, `wt model list --server`
+// The borderless, width-aware text table `wt usage`, `wt model list --server`
 // and `wt-model model list` print. One renderer, so the listings cannot drift
 // apart.
 package cli

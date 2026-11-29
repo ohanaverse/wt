@@ -385,7 +385,8 @@ user does next (0 on quitting), since no agent status exists to report.
   There is no survey and no pricing notice, since a profile is not one
   priced model.
 
-See `docs/wt-stats.md` for how the collected survey data is reported.
+The survey is switched off and `wt stats`, which reported its answers, is
+retired; nothing reads the stored `survey.jsonl` now.
 
 ### Legacy bash flags
 

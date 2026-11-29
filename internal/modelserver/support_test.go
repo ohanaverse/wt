@@ -192,6 +192,44 @@ func TestSpendBoundsAreRequired(t *testing.T) {
 	}
 }
 
+// TestSpendAcceptsTheBoundsOlderClientsSend pins the request shape of the
+// endpoint's only remaining callers, older wt builds (no current client asks
+// for spend): an RFC 3339 bound with fractional seconds and a numeric offset,
+// its "+" sent as %2B, decodes to the same instant to the nanosecond, while a
+// bare "+" (which a query string decodes to a space) is a 400 bad_request and
+// never reaches the database. Without it a change to the parsing could break
+// every older client and nothing in the tree would notice.
+func TestSpendAcceptsTheBoundsOlderClientsSend(t *testing.T) {
+	var gs, ge time.Time
+	asked := 0
+	_, ts := newSupportTS(t, func(d *Deps) {
+		d.Spend = func(_ context.Context, s, e time.Time) (spend.Result, error) {
+			asked++
+			gs, ge = s, e
+			return spend.Result{}, nil
+		}
+	})
+	st, b := call(t, ts, "GET", "/control/v1/spend?start=2026-11-01T00:00:00.123456789%2B05:30&end=2026-11-15T00:00:00.5Z", "")
+	if st != 200 {
+		t.Fatalf("status %d: %s", st, b)
+	}
+	if want := time.Date(2026, 10, 31, 18, 30, 0, 123456789, time.UTC); !gs.Equal(want) {
+		t.Errorf("start = %v, want %v", gs, want)
+	}
+	if want := time.Date(2026, 11, 15, 0, 0, 0, 500000000, time.UTC); !ge.Equal(want) {
+		t.Errorf("end = %v, want %v", ge, want)
+	}
+
+	st, b = call(t, ts, "GET", "/control/v1/spend?start=2026-11-01T00:00:00.123456789+05:30&end=2026-11-15T00:00:00Z", "")
+	e := wantAPIError(t, st, b, http.StatusBadRequest, modelapi.CodeBadRequest)
+	if want := `start "2026-11-01T00:00:00.123456789 05:30" is not an RFC 3339 time`; e.Error.Message != want {
+		t.Errorf("bare +: message = %q, want %q", e.Error.Message, want)
+	}
+	if asked != 1 {
+		t.Errorf("the database was asked %d times, want once (the bare + must not reach it)", asked)
+	}
+}
+
 // TestSpendNotConfiguredVersusUnavailable pins the two 503 codes: nothing
 // names the database (either sentinel) is spend_not_configured, any other
 // failure is spend_unavailable with the error's text, and neither message ever

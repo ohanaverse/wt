@@ -206,18 +206,15 @@ func TestEachModelNeedingPathRefuses(t *testing.T) {
 // TestPathsThatNeedNoServerStillRun walks the paths that need no model server
 // with none configured: a command agent's launch, `wt worktrees`, `wt remove`,
 // `wt rescue` and `wt restore-root` (dry runs), `profile list|status|on|off`,
-// `profile slots rm|usage`, `stats` (its spend says not configured), `config
-// path`, `--init` and `--no-guard` all still run and exit 0. Refusing them would lock a machine with no server
-// out of wt's own files and of a plain shell launch.
+// `profile slots rm|usage`, `config path`, `--init` and `--no-guard` all still
+// run and exit 0, and none of them names the missing server. Refusing them
+// would lock a machine with no server out of wt's own files and of a plain
+// shell launch.
 func TestPathsThatNeedNoServerStillRun(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		args  []string
 		setup func(t *testing.T, home string) []string // returns extra args
-		check func(t *testing.T, out string)
-		// says: the output may name the missing server (stats says why it
-		// shows no spend).
-		says bool
 		// gh: the case gathers worktrees, so its app answers every gh call "no PRs".
 		gh bool
 	}{
@@ -242,11 +239,6 @@ func TestPathsThatNeedNoServerStillRun(t *testing.T) {
 			return []string{"profile", "slots", "rm", "base"}
 		}},
 		{name: "profile slots usage", args: []string{"profile", "slots", "usage"}},
-		{name: "stats", args: []string{"stats", "--json"}, says: true, check: func(t *testing.T, out string) {
-			if !strings.Contains(out, `"`+spendNotConfigured+`"`) {
-				t.Errorf("stats spend status is not %q:\n%s", spendNotConfigured, out)
-			}
-		}},
 		{name: "config path", args: []string{"config", "path"}},
 		{name: "profile list", args: []string{"profile", "list"}},
 		{name: "profile status", args: []string{"profile", "status"}},
@@ -288,11 +280,8 @@ func TestPathsThatNeedNoServerStillRun(t *testing.T) {
 			if code != 0 {
 				t.Errorf("exit = %d, want 0\n%s", code, out)
 			}
-			if !tc.says && strings.Contains(out, "no model server is configured") {
+			if strings.Contains(out, "no model server is configured") {
 				t.Errorf("a path that needs no server mentioned it:\n%s", out)
-			}
-			if tc.check != nil {
-				tc.check(t, out)
 			}
 		})
 	}
@@ -432,31 +421,5 @@ func TestLaunchRunsBesideABrokenRegistry(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-// TestStatsFamilyNoNoteWithoutARegistry pins `wt stats --family` on a
-// session-only machine: no model server answers and there is no registry at
-// the default path, so the families come from each id's prefix and no note
-// says the configuration "did not load" (it would send the user to `wt-model
-// model init`, building host state the split keeps off a session machine). A
-// registry that exists and does not load still gets its note
-// (TestStatsFamilyNoteNamesTheRepairThatWorks).
-func TestStatsFamilyNoNoteWithoutARegistry(t *testing.T) {
-	home := t.TempDir()
-	withCleanConfigEnv(t, home)
-	if err := os.MkdirAll(filepath.Join(home, ".config", "agent-wt"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".config", "agent-wt", "config.toml"), []byte("default_tag = \"code\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, stderr := runStats(t, a, "--family", "qwen")
-	if strings.Contains(stderr, "did not load") || strings.Contains(stderr, "model init") {
-		t.Errorf("stderr = %q, want no registry note on a machine with no registry", stderr)
 	}
 }

@@ -166,8 +166,8 @@ func TestResolveEndpointRefusesAnAtURLFromEverySource(t *testing.T) {
 				t.Errorf("%s: %q resolved to %+v, %v; want *CredentialsInURLError", name, raw, ep, err)
 				continue
 			}
-			if NoServer(err) || !reflect.DeepEqual(ep, Endpoint{}) {
-				t.Errorf("%s: %q: NoServer %v, endpoint %+v; want a hard refusal and no endpoint", name, raw, NoServer(err), ep)
+			if soft := IsModeUnset(err) || IsNativeMode(err); soft || !reflect.DeepEqual(ep, Endpoint{}) {
+				t.Errorf("%s: %q: read as no server %v, endpoint %+v; want a hard refusal and no endpoint", name, raw, soft, ep)
 			}
 			if p := leakedPiece(raw, err.Error()); p != "" {
 				t.Errorf("%s: %q: the refusal shows %q: %s", name, raw, p, err)

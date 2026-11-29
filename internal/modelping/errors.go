@@ -82,7 +82,7 @@ func (e *ResponseTooLargeError) Error() string {
 // CredentialsInURLError refuses a model-server url that contains an '@',
 // whatever its source (WT_MODEL_URL or url under [model-server]). Its text is
 // fixed: it quotes nothing of the url. It is a hard refusal (exit 1), never a
-// "no model server" case (NoServer is false for it).
+// "no model server" case (not an unset or native mode).
 type CredentialsInURLError struct{}
 
 func (*CredentialsInURLError) Error() string {

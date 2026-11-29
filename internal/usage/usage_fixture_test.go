@@ -11,7 +11,7 @@ import (
 // TestEventFieldsMatchSharedFixture guards the JSON shape of a usage.jsonl
 // line. The fixture at docs/contracts/usage.sample.jsonl is read by this
 // test: a rename of model_id or timestamp would leave every line already on
-// disk unreadable, and wt's usage history and `wt stats` would come up empty.
+// disk unreadable, and wt's launch counts would come up empty.
 func TestEventFieldsMatchSharedFixture(t *testing.T) {
 	f, err := os.Open("../../../docs/contracts/usage.sample.jsonl")
 	if err != nil {

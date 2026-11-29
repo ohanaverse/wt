@@ -333,19 +333,17 @@ func TestOneShotCommandsRefuseNamingWtConfigAndNeverOpenTheEditor(t *testing.T) 
 }
 
 // TestSoftOneShotCommandsNeverOpenTheEditor runs the commands that need no
-// model server (`profile slots rm|usage`, `stats`) with no mode, on and off a
-// terminal: they succeed (exit 0, stats reporting spend as not configured) and
-// the editor never opens. Why: they read wt's own files, so only a launch may
-// ask for a mode; a gate wired into openModels would break them.
+// model server (`profile slots rm|usage`) with no mode, on and off a
+// terminal: they succeed (exit 0) and the editor never opens. Why: they read
+// wt's own files, so only a launch may ask for a mode; a gate wired into
+// openModels would break them.
 func TestSoftOneShotCommandsNeverOpenTheEditor(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
-		want string
 	}{
-		{"profile slots rm", []string{"profile", "slots", "rm", "base"}, ""},
-		{"profile slots usage", []string{"profile", "slots", "usage"}, ""},
-		{"stats", []string{"stats", "--json"}, `"` + spendNotConfigured + `"`},
+		{"profile slots rm", []string{"profile", "slots", "rm", "base"}},
+		{"profile slots usage", []string{"profile", "slots", "usage"}},
 	} {
 		for _, tty := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/tty=%v", tc.name, tty), func(t *testing.T) {
@@ -356,8 +354,8 @@ func TestSoftOneShotCommandsNeverOpenTheEditor(t *testing.T) {
 				stubStdinTTY(t, tty)
 				runs, _ := stubEditorSideEffect(t, nil)
 				out, code := runRootWith(t, h, tc.args...)
-				if code != 0 || *runs != 0 || !strings.Contains(out, tc.want) {
-					t.Errorf("exit %d, editor runs %d, want 0, 0 and %q\n%s", code, *runs, tc.want, out)
+				if code != 0 || *runs != 0 {
+					t.Errorf("exit %d, editor runs %d, want 0, 0\n%s", code, *runs, out)
 				}
 			})
 		}

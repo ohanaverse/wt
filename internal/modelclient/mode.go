@@ -59,10 +59,3 @@ func IsModeUnset(err error) bool { return modelmode.IsModeUnset(err) }
 // IsNativeMode reports whether err is, or wraps, a *NativeModeError. It is
 // modelmode.IsNativeMode.
 func IsNativeMode(err error) bool { return modelmode.IsNativeMode(err) }
-
-// NoServer reports whether err means there is no model server to use: the
-// mode is unset or native, or the legacy NoServerConfigured holds. It stays
-// here: NoServerConfigured is this package's endpoint rule.
-func NoServer(err error) bool {
-	return IsModeUnset(err) || IsNativeMode(err) || NoServerConfigured(err)
-}

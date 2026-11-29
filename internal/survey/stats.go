@@ -83,8 +83,8 @@ func inWindow(ev Event, window time.Duration, asOf time.Time) bool {
 }
 
 // ModelStats aggregates events across all agents, keyed by model id, for
-// events within window of asOf. Used by the picker's own-model row and by
-// `wt stats`'s per-model "(all)" aggregate row.
+// events within window of asOf. Used by the after-survey model row
+// (FormatAfterSurvey).
 func ModelStats(events []Event, window time.Duration, asOf time.Time) map[string]Stats {
 	out := map[string]Stats{}
 	for _, ev := range events {
@@ -111,37 +111,4 @@ func AgentModelStats(events []Event, agent string, window time.Duration, asOf ti
 		out[ev.ModelID] = s
 	}
 	return out
-}
-
-// ComboRow is one (agent, model) row for AllAgentModelStats / `wt stats`.
-type ComboRow struct {
-	Agent   string
-	ModelID string
-	Stats   Stats
-}
-
-// AllAgentModelStats aggregates events for every observed (agent, model)
-// pair within window of asOf, for the `wt stats` report command.
-func AllAgentModelStats(events []Event, window time.Duration, asOf time.Time) []ComboRow {
-	type key struct{ agent, model string }
-	acc := map[key]*Stats{}
-	var order []key
-	for _, ev := range events {
-		if !inWindow(ev, window, asOf) {
-			continue
-		}
-		k := key{ev.Agent, ev.ModelID}
-		s, ok := acc[k]
-		if !ok {
-			s = &Stats{}
-			acc[k] = s
-			order = append(order, k)
-		}
-		accumulate(s, ev)
-	}
-	rows := make([]ComboRow, 0, len(order))
-	for _, k := range order {
-		rows = append(rows, ComboRow{Agent: k.agent, ModelID: k.model, Stats: *acc[k]})
-	}
-	return rows
 }

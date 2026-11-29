@@ -39,7 +39,7 @@ func modelListCmd(a *app) *cobra.Command {
 			if !fromServer {
 				return movedError("model list", "model list")
 			}
-			return runModelListServer(cmd.Context(), cmd.OutOrStdout(), a, asJSON, stdoutWidth())
+			return runModelListServer(cmd.Context(), cmd.OutOrStdout(), a, asJSON, a.hooks.width())
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "with --server: the catalog as one JSON document")

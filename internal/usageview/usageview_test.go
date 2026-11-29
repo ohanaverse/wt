@@ -471,6 +471,7 @@ func TestProblem(t *testing.T) {
 		{rep(modelapi.UsageUnavailable, "the spend query failed: psql exited 2"), "ignored",
 			"usage unavailable: the spend query failed: psql exited 2"},
 		{rep(modelapi.UsageUnavailable, "bad\x1b[2J"), "", `usage unavailable: bad\x1b[2J`},
+		{rep(modelapi.UsageUnavailable, ""), "", "usage unavailable: no reason given"},
 		{rep(modelapi.UsageNotConfigured, ""), "bad\u202e", "usage not configured: bad\\u202e"},
 	} {
 		err := Problem(c.rep, c.detail)

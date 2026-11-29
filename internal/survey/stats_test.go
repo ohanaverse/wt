@@ -6,7 +6,7 @@ import (
 )
 
 // TestStatsWorkedPctZeroWhenNoAnswered verifies WorkedPct reports ok=false
-// on a zero-value Stats, so callers (the picker segment, wt stats) know to
+// on a zero-value Stats, so callers (the after-survey window segment) know to
 // omit a percentage rather than divide by zero or show a misleading 0%.
 func TestStatsWorkedPctZeroWhenNoAnswered(t *testing.T) {
 	var s Stats
@@ -101,7 +101,7 @@ func TestModelStatsWindowExcludesOldEvents(t *testing.T) {
 }
 
 // TestAgentModelStatsFiltersByAgent verifies AgentModelStats only
-// aggregates events for the requested agent — the picker's agent-scoped
+// aggregates events for the requested agent — the after-survey combo row's
 // stats must not leak another agent's verdicts for the same model.
 func TestAgentModelStatsFiltersByAgent(t *testing.T) {
 	asOf := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
@@ -115,31 +115,5 @@ func TestAgentModelStatsFiltersByAgent(t *testing.T) {
 	}
 	if _, ok := AgentModelStats(events, "claude", Window1d, asOf)["nonexistent"]; ok {
 		t.Fatal("expected no entry for a model with no events")
-	}
-}
-
-// TestAllAgentModelStatsGroupsByCombo verifies every observed (agent,
-// model) pair gets its own row, and that two agents sharing a model do
-// not merge into one row — this is what makes a bad agent×model combo
-// visible in `wt stats` even when the model itself looks fine overall.
-func TestAllAgentModelStatsGroupsByCombo(t *testing.T) {
-	asOf := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
-	events := []Event{
-		{Agent: "claude", ModelID: "m", Timestamp: asOf.Add(-1 * time.Hour), Worked: boolPtr(true)},
-		{Agent: "codex", ModelID: "m", Timestamp: asOf.Add(-1 * time.Hour), Worked: boolPtr(false)},
-	}
-	rows := AllAgentModelStats(events, Window1d, asOf)
-	if len(rows) != 2 {
-		t.Fatalf("got %d rows, want 2", len(rows))
-	}
-	byAgent := map[string]ComboRow{}
-	for _, r := range rows {
-		byAgent[r.Agent] = r
-	}
-	if byAgent["claude"].Stats.Worked != 1 {
-		t.Fatalf("claude row = %+v, want Worked=1", byAgent["claude"])
-	}
-	if byAgent["codex"].Stats.Failed != 1 {
-		t.Fatalf("codex row = %+v, want Failed=1", byAgent["codex"])
 	}
 }

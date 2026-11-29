@@ -629,10 +629,9 @@ func inlineTokenTable(mode string) string {
 // TestStoredNativeIgnoresAStrayInlineToken pins the spec's "an explicit
 // native ignores stray url/token values" for the inline token too: with
 // mode = "native" beside a url and a plaintext token, a launch runs
-// natively (nothing refused) and `wt stats` reads not_configured, never
-// unavailable. One note says the token is ignored and should be removed,
-// without its value. Refusing there would block every native launch over a
-// value native never uses.
+// natively (nothing refused). One note says the token is ignored and should
+// be removed, without its value. Refusing there would block every native
+// launch over a value native never uses.
 func TestStoredNativeIgnoresAStrayInlineToken(t *testing.T) {
 	r := newNativeRig(t)
 	r.appendConfig(inlineTokenTable("native"))
@@ -645,15 +644,6 @@ func TestStoredNativeIgnoresAStrayInlineToken(t *testing.T) {
 	}
 	if strings.Contains(out, "inline-secret") {
 		t.Errorf("the output carries the token:\n%s", out)
-	}
-
-	a, err := newApp()
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout, stderr := runStats(t, a, "--json")
-	if !strings.Contains(stdout, `"`+spendNotConfigured+`"`) || strings.Contains(stdout, `"`+spendUnavailable+`"`) || strings.Contains(stderr+stdout, "inline-secret") {
-		t.Errorf("stats: stdout %s stderr %q; want spend %q, never %q, and no token", stdout, stderr, spendNotConfigured, spendUnavailable)
 	}
 }
 

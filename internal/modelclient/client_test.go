@@ -273,8 +273,6 @@ func TestEveryCallSendsTheBearerToken(t *testing.T) {
 			writeJSONBody(w, 200, modelapi.Catalog{Schema: modelapi.SchemaVersion})
 		case r.URL.Path == "/control/v1/candidates":
 			writeJSONBody(w, 200, modelapi.CandidateList{})
-		case r.URL.Path == "/control/v1/spend":
-			writeJSONBody(w, 200, modelapi.SpendReport{})
 		case r.URL.Path == "/control/v1/usage":
 			writeJSONBody(w, 200, modelapi.UsageReport{})
 		case r.URL.Path == "/v1/models":
@@ -285,13 +283,11 @@ func TestEveryCallSendsTheBearerToken(t *testing.T) {
 	}))
 	defer s.Close()
 	c := New(Endpoint{URL: s.URL, Token: tok})
-	now := time.Now()
 	calls := []func() error{
 		func() error { _, e := c.Ping(ctx()); return e },
 		func() error { _, e := c.Catalog(ctx()); return e },
 		func() error { _, e := c.Resolve(ctx(), "m"); return e },
 		func() error { _, e := c.Candidates(ctx(), CandidateQuery{}); return e },
-		func() error { _, e := c.Spend(ctx(), now, now); return e },
 		func() error { _, e := c.Usage(ctx(), time.Hour); return e },
 		func() error { _, e := c.SubmitStart(ctx(), modelapi.StartRequest{Model: "m"}); return e },
 		func() error { _, e := c.SubmitStop(ctx(), modelapi.StopRequest{Model: "m"}); return e },
@@ -447,7 +443,6 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	serve("/control/v1/jobs/job-0001", "job")
 	serve("/control/v1/jobs", "jobs")
 	serve("/control/v1/candidates", "candidates")
-	serve("/control/v1/spend", "spend")
 	serve("/control/v1/usage", "usage")
 	f.mux.HandleFunc("GET /control/v1/resolve", func(w http.ResponseWriter, _ *http.Request) {
 		var c modelapi.Catalog
@@ -475,9 +470,6 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	if cl, err := c.Candidates(ctx(), CandidateQuery{}); err != nil || len(cl.Candidates) != 2 || cl.StaleSources[0] != "lmarena" {
 		t.Fatalf("candidates: %+v %v", cl, err)
 	}
-	if sp, err := c.Spend(ctx(), time.Now(), time.Now()); err != nil || len(sp.Rows) != 1 || sp.Unattributed != 2 {
-		t.Fatalf("spend: %+v %v", sp, err)
-	}
 	if u, err := c.Usage(ctx(), time.Hour); err != nil || u.UsageStatus != "ok" || u.SinceSeconds != 3600 || len(u.Aliases) != 4 || u.Aliases[0].Targets[0].Served != "anthropic/claude-sonnet-5-5" || len(u.Models) == 0 {
 		t.Fatalf("usage: %+v %v", u, err)
 	}
@@ -486,21 +478,14 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	}
 }
 
-// TestCandidateAndSpendQueries pins the query encoding: a "+" in an RFC 3339
-// offset must reach the server as a plus, so it is sent as %2B, and the
-// candidate filters use the names the server reads.
-func TestCandidateAndSpendQueries(t *testing.T) {
+// TestCandidateQueries pins the query encoding: the candidate filters use the
+// names the server reads.
+func TestCandidateQueries(t *testing.T) {
 	f := newFixture(t)
 	var gotRaw []string
-	var spendStart string
 	f.mux.HandleFunc("GET /control/v1/candidates", func(w http.ResponseWriter, r *http.Request) {
 		gotRaw = append(gotRaw, r.URL.RawQuery)
 		writeJSONBody(w, 200, modelapi.CandidateList{})
-	})
-	f.mux.HandleFunc("GET /control/v1/spend", func(w http.ResponseWriter, r *http.Request) {
-		gotRaw = append(gotRaw, r.URL.RawQuery)
-		spendStart = r.URL.Query().Get("start")
-		writeJSONBody(w, 200, modelapi.SpendReport{})
 	})
 	c := f.client()
 	if _, err := c.Candidates(ctx(), CandidateQuery{OpenOnly: true, Providers: []string{"omlx", "ollama"}, Near: "omlx/a", PerProvider: 2}); err != nil {
@@ -511,14 +496,6 @@ func TestCandidateAndSpendQueries(t *testing.T) {
 		if !strings.Contains(q, want) {
 			t.Errorf("candidates query %q lacks %q", q, want)
 		}
-	}
-	zone := time.FixedZone("p", 5*3600+1800)
-	start := time.Date(2026, 11, 1, 0, 0, 0, 0, zone)
-	if _, err := c.Spend(ctx(), start, start.Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(gotRaw[1], "+") || spendStart != start.Format(time.RFC3339) {
-		t.Errorf("spend raw %q start %q", gotRaw[1], spendStart)
 	}
 }
 
@@ -741,9 +718,6 @@ func TestServerTextCannotForgeLines(t *testing.T) {
 	f.mux.HandleFunc("GET /control/v1/resolve", func(w http.ResponseWriter, _ *http.Request) {
 		apiErr(w, 404, modelapi.CodeUnknownModel, hostile)
 	})
-	f.mux.HandleFunc("GET /control/v1/spend", func(w http.ResponseWriter, _ *http.Request) {
-		apiErr(w, 503, modelapi.CodeSpendUnavailable, hostile)
-	})
 	f.mux.HandleFunc("GET /control/v1/candidates", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONBody(w, 200, modelapi.CandidateList{StaleSources: []string{hostile}, Candidates: []modelapi.Candidate{{ID: hostile, Provider: hostile, Flags: []string{hostile}}}})
 	})
@@ -788,11 +762,6 @@ func TestServerTextCannotForgeLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	all = append(all, um.Message, err.Error())
-	_, err = c.Spend(ctx(), time.Now(), time.Now())
-	if err == nil {
-		t.Fatal("spend: no error")
-	}
-	all = append(all, err.Error())
 	ur, err := c.Usage(ctx(), time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -1000,7 +969,7 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 		return v
 	}
 	cat, row, job := filled(&modelapi.Catalog{}).(*modelapi.Catalog), filled(&modelapi.Row{}).(*modelapi.Row), filled(&modelapi.JobStatus{}).(*modelapi.JobStatus)
-	cl, sp := filled(&modelapi.CandidateList{}).(*modelapi.CandidateList), filled(&modelapi.SpendReport{}).(*modelapi.SpendReport)
+	cl := filled(&modelapi.CandidateList{}).(*modelapi.CandidateList)
 	us := filled(&modelapi.UsageReport{}).(*modelapi.UsageReport)
 	cat.Schema = modelapi.SchemaVersion
 	f := newFixture(t)
@@ -1012,7 +981,6 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	serve("/control/v1/jobs/j", job)
 	serve("/control/v1/jobs", modelapi.JobList{Jobs: []modelapi.JobStatus{*job}})
 	serve("/control/v1/candidates", cl)
-	serve("/control/v1/spend", sp)
 	serve("/control/v1/usage", us)
 	c := f.client()
 	gotCat, err1 := c.Catalog(ctx())
@@ -1020,9 +988,8 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	gotJob, err3 := c.Job(ctx(), "j")
 	gotJobs, err4 := c.ActiveJobs(ctx(), "")
 	gotCl, err5 := c.Candidates(ctx(), CandidateQuery{})
-	gotSp, err6 := c.Spend(ctx(), time.Now(), time.Now())
-	gotUs, err7 := c.Usage(ctx(), time.Hour)
-	for i, err := range []error{err1, err2, err3, err4, err5, err6, err7} {
+	gotUs, err6 := c.Usage(ctx(), time.Hour)
+	for i, err := range []error{err1, err2, err3, err4, err5, err6} {
 		if err != nil {
 			t.Fatalf("call %d: %v", i, err)
 		}
@@ -1032,7 +999,6 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	walkStrings(t, "Job", reflect.ValueOf(gotJob))
 	walkStrings(t, "Jobs", reflect.ValueOf(gotJobs))
 	walkStrings(t, "Candidates", reflect.ValueOf(gotCl))
-	walkStrings(t, "Spend", reflect.ValueOf(gotSp))
 	walkStrings(t, "Usage", reflect.ValueOf(gotUs))
 
 	other := pingServer(t, `{"api_major":1,"schema":1,"server":"`+`a\nb\u001b[2J"}`)

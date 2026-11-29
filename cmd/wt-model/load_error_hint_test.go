@@ -102,11 +102,11 @@ func TestModelInitNamesTheRepairForARegistryItCannotWrite(t *testing.T) {
 	}
 }
 
-// loadErrorCase (copied from cmd/wt-session's load_error_hint_test.go with
-// the litellm sync test below) is one way wt's configuration fails to load,
-// and the repair the user has to be sent to for it. `wt config` edits
-// config.toml and nothing else, so it is the repair for a config.toml
-// problem only (#291).
+// loadErrorCase (it came here from cmd/wt-session with the litellm sync test
+// below; the session copy is gone) is one way wt's configuration fails to
+// load, and the repair the user has to be sent to for it. `wt config` edits
+// config.toml and nothing else, so it is the repair for a config.toml problem
+// only (#291).
 type loadErrorCase struct {
 	name string
 	// setup breaks the throwaway home; registry and cfgFile are the paths

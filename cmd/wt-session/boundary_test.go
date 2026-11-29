@@ -145,7 +145,7 @@ var boundaryBannedPkgs = map[string]bool{
 }
 
 // boundaryAllowed names the exceptions, each with its reason (design "Shared
-// helpers": hostConfig stays for the cleanup commands and stats):
+// helpers": hostConfig stays for the cleanup commands):
 //
 //   - app.go:loadHost:config.Load — hostConfig (app.go) is the host config's
 //     registry read (R3, R17); it reads it through loadHost, which holds the
@@ -155,13 +155,10 @@ var boundaryBannedPkgs = map[string]bool{
 //     the registry's local model paths when this machine has a registry, and
 //     protectedPaths reaches it only through hostConfig, which the test
 //     checks separately.
-//   - stats.go:spendFromServer:.hostConfig — stats' family fallback when no
-//     model server answers.
 var boundaryAllowed = map[string]bool{
 	"app.go:loadHost:config.Load":           true,
 	"cleanup.go:noRegistry:.hostConfig":     true,
 	"cleanup.go:protectedPaths:.hostConfig": true,
-	"stats.go:spendFromServer:.hostConfig":  true,
 }
 
 // TestSessionPathsNeverTouchTheRegistryOrLifecycle pins R3, R4 and R10 and the
@@ -173,9 +170,9 @@ var boundaryAllowed = map[string]bool{
 // (lifecycle.Start, WaitPendingRoutes), probe local
 // inventory (localmodels.Inventory), keep a local refcount, or reach the
 // provider table. It is a go/ast scan of selector expressions and calls, so
-// comments and strings do not count. The allowed exceptions are the four in
+// comments and strings do not count. The allowed exceptions are the three in
 // boundaryAllowed (app.go's loadHost, cleanup.go's noRegistry and
-// protectedPaths, stats.go's spendFromServer); each must still be found, and
+// protectedPaths); each must still be found, and
 // protectedPaths may reach the registry only through hostConfig.
 func TestSessionPathsNeverTouchTheRegistryOrLifecycle(t *testing.T) {
 	fset := token.NewFileSet()

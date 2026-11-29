@@ -47,7 +47,7 @@ func dbConfig(t *testing.T, body string) string {
 // WT_LITELLM_DATABASE_URL, then the legacy MODELMAN_LITELLM_DATABASE_URL,
 // then general_settings.database_url in config.yaml. The legacy name is a
 // permanent alias, so a shell profile that still exports it must keep
-// working with `wt stats`; and the WT_ name must win so it can override both.
+// working for the spend queries; and the WT_ name must win so it can override both.
 func TestDatabaseURLPrecedence(t *testing.T) {
 	const fromFile = "general_settings:\n  database_url: postgresql://file/db\n"
 	cases := []struct {
@@ -91,7 +91,7 @@ func TestDatabaseURLEnvNeedsNoConfigFile(t *testing.T) {
 // alias — the database_url itself, or the whole general_settings mapping —
 // is resolved to what its anchor holds, the way LiteLLM's loader resolves
 // one. Without the resolution the alias node reads as "not a string" and
-// wt stats reports no LiteLLM database on a machine whose proxy is logging
+// the usage report says no LiteLLM database on a machine whose proxy is logging
 // spend through exactly such a config.yaml.
 func TestDatabaseURLResolvesAliasedValues(t *testing.T) {
 	for _, body := range []string{
@@ -340,8 +340,8 @@ func TestProxyEnvLookupReturnsTheValue(t *testing.T) {
 // ErrNoDatabase and names config.yaml: no file, no general_settings, no
 // database_url, a null, empty or blank value, a value that is not a string,
 // an os.environ/ reference that names no variable — all with DATABASE_URL
-// set nowhere. `wt stats` turns ErrNoDatabase into one quiet note and still
-// prints launches; any other error here would read as a broken install on a
+// set nowhere. the usage report turns ErrNoDatabase into a `not_configured`
+// status and still prints the alias chains; any other error here would read as a broken install on a
 // machine that simply runs LiteLLM without spend logging. The note also
 // says what is wrong with a key that is present: "has no database_url" for
 // a key the reader can see in the file sends them looking in the wrong
@@ -383,7 +383,7 @@ func TestDatabaseURLNotConfigured(t *testing.T) {
 
 // TestDatabaseURLInvalidConfigIsNotNoDatabase verifies a config.yaml that
 // is not a usable proxy config is ErrInvalid, not ErrNoDatabase: the user
-// has a proxy config and it is broken, which `wt stats` must say rather
+// has a proxy config and it is broken, which the report must say rather
 // than report "nothing configured". That covers a file that does not parse
 // and one that holds no mapping at all — a blank line or only a comment,
 // which is what a freshly created config.yaml looks like and what Open
@@ -412,8 +412,8 @@ func TestDatabaseURLInvalidConfigIsNotNoDatabase(t *testing.T) {
 // TestDatabaseURLUnreadableConfig verifies a config.yaml that exists and
 // cannot be read — here a directory in its place, which fails the same way
 // for every user, root included — is reported as the os error: neither "no
-// database configured" nor "invalid YAML", and naming the path. `wt stats`
-// prints it as its "spend unavailable" note, and the cause (is a directory,
+// database configured" nor "invalid YAML", and naming the path. the usage
+// report carries it as an `unavailable` status, and the cause (is a directory,
 // permission denied) is what tells the user which of the two to fix.
 func TestDatabaseURLUnreadableConfig(t *testing.T) {
 	p := dbConfig(t, "")
@@ -469,7 +469,7 @@ func TestDatabaseURLUnreadableGeneralSettingsCannotTell(t *testing.T) {
 
 // TestDatabaseURLReadsThroughAMergeKey verifies a database_url supplied by a
 // YAML merge ("<<: *defaults") is found, as the proxy itself would see it.
-// Missed, `wt stats` says no database is configured on a machine whose proxy
+// Missed, the usage report says no database is configured on a machine whose proxy
 // is logging spend.
 func TestDatabaseURLReadsThroughAMergeKey(t *testing.T) {
 	dbConfig(t, "defaults: &d\n  database_url: postgresql://merged/db\ngeneral_settings:\n  <<: *d\n  master_key: x\n")
@@ -481,7 +481,7 @@ func TestDatabaseURLReadsThroughAMergeKey(t *testing.T) {
 // TestDatabaseURLSkipsTheDefaultConfigUnderARedirectedRegistry verifies the
 // scratch-run guard: with the registry redirected and nothing naming
 // config.yaml, DatabaseURL answers ErrNoDatabase and never returns the
-// database_url the default config.yaml holds. Without it, every `wt stats`
+// database_url the default config.yaml holds. Without it, every usage query
 // in a test or under a scratch XDG_CONFIG_HOME would query the developer's
 // real spend database. The guard comes before the DATABASE_URL fallback and
 // before the proxy's environment is read at all, so a scratch run cannot

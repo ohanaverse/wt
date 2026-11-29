@@ -149,7 +149,7 @@ func TestNoPieceOfAnAtURLReachesSessionOutput(t *testing.T) {
 				outs := map[string]string{}
 				_, err := (&app{hooks: testHooks()}).resolveModels()
 				var ce *modelclient.CredentialsInURLError
-				if !errors.As(err, &ce) || modelclient.NoServer(err) {
+				if !errors.As(err, &ce) || modelclient.IsModeUnset(err) || modelclient.IsNativeMode(err) {
 					t.Errorf("resolveModels(%q) = %v, want the hard *CredentialsInURLError", raw, err)
 				}
 				if err != nil {

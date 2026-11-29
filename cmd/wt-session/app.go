@@ -14,6 +14,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/claudelogin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
@@ -99,6 +100,18 @@ type hooks struct {
 	// the real gh, which a test binary refuses (an unstubbed lookup errors,
 	// it never asks the developer's GitHub account).
 	prBaseList func(dir, base string) ([]byte, error)
+	// stdoutWidth is the terminal width the tables of this app fit (0: no
+	// limit); nil is cli.StdoutWidth.
+	stdoutWidth func() int
+}
+
+// width is the terminal width in columns the tables this app prints fit
+// (0: no limit, a pipe or a file).
+func (h hooks) width() int {
+	if h.stdoutWidth != nil {
+		return h.stdoutWidth()
+	}
+	return cli.StdoutWidth()
 }
 
 // build is the gateway launch builder.
@@ -240,10 +253,10 @@ type app struct {
 
 // hostConfig is the host's config: config.Load, read once and cached; only
 // protectedPaths and noRegistry (R10, the cleanup commands' protected-path
-// read) and stats' family fallback (spendFromServer) read it, best-effort, on
-// a machine that may have no registry. A session path reads sessionCfg. The
-// returned config is never nil: an empty default stands in when the load
-// failed. The cache is unsynchronized: the main goroutine only.
+// read) read it, best-effort, on a machine that may have no registry. A
+// session path reads sessionCfg. The returned config is never nil: an empty
+// default stands in when the load failed. The cache is unsynchronized: the
+// main goroutine only.
 func (a *app) hostConfig() (*config.Config, error) {
 	a.loadHost()
 	return a.hostCfg, a.hostLoadErr

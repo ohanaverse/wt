@@ -99,7 +99,8 @@ func Money(v float64, subscription bool) string {
 // wording cannot drift. A not_configured report carries no reason, so the
 // caller words that case's detail: `wt-model usage` passes its own query
 // error (it names the file it read and the fix), `wt usage` where to look.
-// An empty detail reads "no LiteLLM database is named". Every text goes
+// An empty detail reads "no LiteLLM database is named", and an unavailable
+// report with no reason reads "no reason given". Every text goes
 // through cli.VisibleID.
 func Problem(rep modelapi.UsageReport, notConfigured string) error {
 	switch rep.UsageStatus {
@@ -111,7 +112,11 @@ func Problem(rep modelapi.UsageReport, notConfigured string) error {
 		}
 		return errors.New("usage not configured: " + cli.VisibleID(notConfigured))
 	default:
-		return errors.New("usage unavailable: " + cli.VisibleID(rep.UsageReason))
+		reason := rep.UsageReason
+		if reason == "" {
+			reason = "no reason given"
+		}
+		return errors.New("usage unavailable: " + cli.VisibleID(reason))
 	}
 }
 

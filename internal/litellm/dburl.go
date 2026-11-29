@@ -12,7 +12,7 @@ import (
 
 // ErrNoDatabase: nothing names the LiteLLM proxy's Postgres database. It is
 // the "not configured" answer, distinct from a config.yaml that cannot be
-// read (ErrInvalid) — `wt stats` reports both, but only this one means there
+// read (ErrInvalid) — the usage report says both, but only this one means there
 // is nothing to fix unless the user wants spend.
 var ErrNoDatabase = errors.New("no LiteLLM database configured")
 

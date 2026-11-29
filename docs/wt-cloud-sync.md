@@ -234,7 +234,7 @@ each flip reported as a price update and written to LiteLLM's routes.
   the model's own price, the dearest level, at every hour. LiteLLM logs
   OpenRouter's own cost figure for a request where it reads one and prices
   the request from the route where it does not; for those requests, in the
-  hours another level applies, the spend `wt stats` shows is higher than
+  hours another level applies, the spend `wt usage` shows is higher than
   what was charged. It is not lower as long as the dearest level is also
   the highest on input and cached input, which wt does not check. (Which
   requests are priced from the route depends on the API the agent speaks

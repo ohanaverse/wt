@@ -106,7 +106,6 @@ Beyond launching, `wt` has subcommands; `wt --help` lists them. Each has a refer
 | `wt smoke` | One-shot prompt through every agent eligible for a model | [docs/wt-smoke.md](docs/wt-smoke.md) |
 | `wt model list --server`, `wt config` | The server's catalog as a session sees it; preferences and the mode | [docs/wt-model.md](docs/wt-model.md), [docs/wt-config.md](docs/wt-config.md) |
 | `wt-model serve` | The model server: a control API and a gateway for agent sessions on other machines | [docs/wt-model-server.md](docs/wt-model-server.md) |
-| `wt stats` | Launches and LiteLLM spend per model | [docs/wt-stats.md](docs/wt-stats.md) |
 | `wt usage` | What each gateway alias and served model handled over a window, through the model server (`wt-model usage` reads the host's registry and spend log directly) | [docs/wt-usage.md](docs/wt-usage.md) |
 | `wt-model …` | Host administration: registry, routes, cloud sync, provider stop, local setup | [docs/wt-model-server.md](docs/wt-model-server.md) |
 
@@ -114,7 +113,7 @@ Beyond launching, `wt` has subcommands; `wt --help` lists them. Each has a refer
 
 The Go tool uses `~/.config/agent-wt/config.toml` (TOML) for wt-owned state — Agents (an AI coding tool wt is configured for; eligibility is derived from each model row, so an entry holds only its name; the `supported_providers`/`default_provider` keys of older builds are no longer read or written and disappear at the next save) and the default tag, plus the legacy `[launch]` table (its `exit_prompt` key is tolerated and ignored; see [Exit prompt](#exit-prompt-for-an-untouched-worktree)).
 
-Providers (model source with auth config: ollama, openrouter, claude, copilot) and Models (a variant from a provider, grouped by family and tagged, e.g. `code`, `design`) are no longer stored in `config.toml`. They live in `~/.config/local-ai/registry.toml`. `wt-model model init` creates that file and adds the default provider rows; models are listed, added, edited and removed with `wt-model model list|add|edit|rm`, or on the Models tab of `wt-model model` — see `docs/wt-model.md`. A `wt` launch reads no registry (its models come from the model server); `wt worktrees` and `wt remove` read it when it exists, only to protect model artifacts from deletion, and `wt stats` reads it for model families when the server cannot be reached; `wt-model` reads it on the host, and nothing writes providers or models into `config.toml`.
+Providers (model source with auth config: ollama, openrouter, claude, copilot) and Models (a variant from a provider, grouped by family and tagged, e.g. `code`, `design`) are no longer stored in `config.toml`. They live in `~/.config/local-ai/registry.toml`. `wt-model model init` creates that file and adds the default provider rows; models are listed, added, edited and removed with `wt-model model list|add|edit|rm`, or on the Models tab of `wt-model model` — see `docs/wt-model.md`. A `wt` launch reads no registry (its models come from the model server); `wt worktrees` and `wt remove` read it when it exists, only to protect model artifacts from deletion; `wt-model` reads it on the host, and nothing writes providers or models into `config.toml`.
 
 See `docs/superpowers/specs/2026-08-14-model-registry-data-model-design.md` for the full data model.
 
@@ -145,7 +144,7 @@ Works for `claude-wt`, `codex-wt`, `copilot-wt`, `opencode-wt`, and `pi-wt`.
 Every launch, a single model or a slot profile, is recorded by one call (`(*usage.StoreImpl).RecordLaunch`). Any tag can filter the picker with `-T`, not just `code` and `design`. The picker's cursor follows the last launch: it opens on the `-M` pin, else on the row the `> ` marker sits on when it is shown and not blocked, else on the first row that is not blocked (a stopped local model counts, Enter starts it).
 
 - `~/.config/agent-wt/last-picked.state` holds the row the picker's `> ` marker sits on. Every launch writes it, a slot-profile launch included
-- `~/.config/agent-wt/usage.jsonl` gets one agent-tagged event per launch (the 1D/7D/30D columns, `wt stats`)
+- `~/.config/agent-wt/usage.jsonl` gets one agent-tagged event per launch (the picker's 1D/7D/30D columns and `wt profile slots usage`)
 
 ## Copilot-specific: provider variables
 

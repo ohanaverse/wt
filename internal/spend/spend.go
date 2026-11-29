@@ -42,15 +42,15 @@ var (
 )
 
 // Row is one model's totals in the window: an alias of the wire type, so the
-// server and `wt stats` share one definition.
+// server and older clients share one definition.
 type Row = modelapi.SpendRow
 
 // Result is the answer to one Query. Rows never holds a row with an empty
 // Model: requests the proxy logged without a model group are counted in
 // Unattributed instead. Rows comes in the order the database returned it —
 // its collation, which is not Go's byte order — so a caller that needs an
-// order sorts. It is an alias of the wire type, so the server and `wt stats`
-// share one definition.
+// order sorts. It is an alias of the wire type, so the server and older
+// clients share one definition.
 type Result = modelapi.SpendReport
 
 // connectTimeout is PGCONNECT_TIMEOUT, in seconds: how long psql waits for
@@ -86,16 +86,17 @@ const timestampLayout = "2006-01-02 15:04:05.000000"
 // InWindow reports whether a request logged at t is in the window Query
 // sums for start and end: after start, and no later than end — (start, end].
 //
-// It is the rule usage.AllCounts buckets launches by, measured from the same
-// end: a launch exactly one window old is outside the bucket and one dated
-// exactly at the instant is inside it. `wt stats` puts the two counts on one
-// row, so they must cut the window at the same instants (#298); the launch
-// side owns the rule, because the picker's 1d/7d/30d columns share it.
+// It is the rule usage.AllActivity buckets launches by, measured from the
+// same end: a launch exactly one window old is outside the bucket and one
+// dated exactly at the instant is inside it. Every window wt cuts follows it,
+// so a launch and a request dated the same instant are counted or left out
+// together (#298); the launch side owns the rule, because the picker's
+// 1d/7d/30d columns share it.
 //
 // Query itself does not call InWindow — Postgres applies the window. The
 // function is the rule in Go, for whatever stands in for the database (the
-// spend stub in cmd/wt-session's tests), and TestQuerySQLWindowIsInWindow holds
-// querySQL's two comparisons to it.
+// tests), and TestQuerySQLWindowIsInWindow holds querySQL's two comparisons
+// to it.
 func InWindow(t, start, end time.Time) bool {
 	return t.After(start) && !t.After(end)
 }

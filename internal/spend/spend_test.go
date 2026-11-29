@@ -75,8 +75,8 @@ var (
 // TestQueryParsesTheAggregate verifies the JSON document psql prints is
 // decoded into rows: json_agg spreads the array over several lines, token
 // sums exceed 32 bits, and the group with an empty model becomes the
-// Unattributed count instead of a row. These are the numbers in `wt
-// stats`'s REQUESTS, PROMPT, COMPLETION and SPEND columns.
+// Unattributed count instead of a row. These are the numbers GET
+// /control/v1/spend hands older clients unconverted.
 func TestQueryParsesTheAggregate(t *testing.T) {
 	stubPsql(t, `[{"model":"","requests":3,"prompt_tokens":0,"completion_tokens":0,"spend":0}, 
  {"model":"ollama/gemma4:9b","requests":4,"prompt_tokens":152,"completion_tokens":630,"spend":0}, 
@@ -114,7 +114,7 @@ func TestQueryKeepsOddModelIDsWhole(t *testing.T) {
 
 // TestQueryEmptyWindow verifies a window with no logged requests — psql
 // prints "[]" — is an empty result and not an error. A proxy that logged
-// nothing this week is a normal state, and `wt stats` must show zeros for
+// nothing this week is a normal state, and a report must show zeros for
 // it rather than "spend unavailable".
 func TestQueryEmptyWindow(t *testing.T) {
 	stubPsql(t, "[]\n", "", 0)
@@ -128,7 +128,7 @@ func TestQueryEmptyWindow(t *testing.T) {
 // ON_ERROR_STOP=1`, the statement after -c, and no -d — the connection is
 // in the environment (PGHOST, PGDATABASE, …), with PGCONNECT_TIMEOUT=3.
 // -X keeps a ~/.psqlrc from changing the output format; -w keeps psql from
-// ever stopping at a password prompt inside `wt stats`. LC_MESSAGES=C asks
+// ever stopping at a password prompt inside the model server. LC_MESSAGES=C asks
 // libpq for the English connect-failure line the error mapping reads, so a
 // translated locale does not cost the note its address and reason. A -d
 // here would put the database password back where `ps` shows it to every
@@ -154,13 +154,13 @@ func TestQueryInvocation(t *testing.T) {
 }
 
 // TestQuerySQL pins the statement itself: one aggregate over
-// "LiteLLM_SpendLogs" grouped by model_group, the columns `wt stats` shows
+// "LiteLLM_SpendLogs" grouped by model_group, the columns the spend report shows
 // summed, and a window written as zone-less UTC literals whatever zone the
 // caller's times are in. The window is (start, end]: exclusive at its start
-// and inclusive at its end, the rule usage.AllCounts buckets launches by
+// and inclusive at its end, the rule usage.AllActivity buckets launches by
 // (#298). An inclusive start (`"startTime" >= start`) counts a request logged
 // exactly at the start, where the launch that sent it is not counted, and
-// `wt stats` then shows requests with 0 launches. A times-in-local-zone
+// a report then shows requests with 0 launches. A times-in-local-zone
 // literal here would shift the window by the machine's UTC offset.
 func TestQuerySQL(t *testing.T) {
 	// A fixed zone needs no tzdata, so this never skips.
@@ -197,10 +197,10 @@ var sqlCompare = map[string]func(t, bound time.Time) bool{
 // rule. It reads the two comparisons back out of the SQL querySQL built — the
 // operators and the literals as Postgres will see them — and checks that they
 // keep exactly the instants InWindow keeps, at both edges and a microsecond
-// either side of each. InWindow is what `wt stats`' tests stand in for the
-// database with, so this is the link that stops the two drifting apart: an
-// operator changed in the SQL alone fails here, and without it the edge tests
-// in cmd/wt-session would go on passing against a rule the database no longer applies.
+// either side of each. InWindow is the rule in Go that stands in for the
+// database, so this is the link that stops the two drifting apart: an
+// operator changed in the SQL alone fails here, and without it the rule
+// would go on passing against a statement the database no longer applies.
 //
 // The second case gives the window ends that are not whole microseconds, as
 // time.Now() does. The literal drops the fraction below a microsecond, and
@@ -256,8 +256,8 @@ func TestQuerySQLWindowIsInWindow(t *testing.T) {
 // TestInWindowEdges pins the rule in words: the window is (start, end]. A
 // request exactly at start is out, the next microsecond is in, one exactly at
 // end is in and the next microsecond is out. It is the rule
-// usage.AllCounts applies to launches, and the two must agree for a `wt
-// stats` row's LAUNCHES and REQUESTS to describe the same span of time.
+// usage.AllActivity applies to launches, and the two must agree for a
+// report's launch counts and request counts to describe the same span of time.
 func TestInWindowEdges(t *testing.T) {
 	us := time.Microsecond
 	for _, tc := range []struct {
@@ -282,7 +282,7 @@ func TestInWindowEdges(t *testing.T) {
 // typed error with a one-line reason: no binary, a refused connection
 // (exit 2, with the stderr text psql 16 really prints), a login the server
 // refused, a host name that does not resolve, a SQL error, and output that
-// is not JSON. `wt stats` prints the message as its one note, and the type
+// is not JSON. The server carries the message in its answer, and the type
 // tells a caller "not reachable" from "broken". An unreachable database is
 // named by host and port (or socket path) so a wrong address can be seen;
 // the user and the database name are blanked, and a host or port that is
@@ -494,7 +494,7 @@ func TestQueryKeepsARunThatAnswersAtTheDeadline(t *testing.T) {
 // percent escape, a keyword value cut by a space). wt refuses those before
 // psql is run, with a fixed message. In every case psql's arguments are
 // checked too: no piece of the string is among them.
-// `wt stats` prints the error on the terminal, which ends up in scrollback,
+// A client prints the error on the terminal, which ends up in scrollback,
 // history files and bug reports.
 func TestQueryNeverLeaksTheConnectionString(t *testing.T) {
 	const withheld = "cannot reach the LiteLLM database: psql could not connect; its message is not shown because it can quote the connection string"
@@ -640,7 +640,7 @@ echo '[{"model":"m","requests":2,"prompt_tokens":10,"completion_tokens":20,"spen
 }
 
 // TestQueryGivesUpAtTheDeadline verifies a psql that never answers is
-// killed at the deadline and reported as unreachable. `wt stats` is a
+// killed at the deadline and reported as unreachable. The usage report is a
 // report people run while waiting for something else; a database host that
 // accepts the connection and then hangs must cost seconds, not the
 // terminal.
@@ -688,7 +688,7 @@ func TestSeamsFailClosedByDefault(t *testing.T) {
 }
 
 // TestSpendTypesAreTheWireTypes pins spend.Row and spend.Result as aliases
-// of modelapi.SpendRow and SpendReport: wt stats reads the wire types, the
+// of modelapi.SpendRow and SpendReport: older clients read the wire types, the
 // server hands Query's result on unconverted, and a field added to one side
 // only would otherwise drift silently.
 func TestSpendTypesAreTheWireTypes(t *testing.T) {

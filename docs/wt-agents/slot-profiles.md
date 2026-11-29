@@ -549,13 +549,12 @@ What the 2026-10-13 run with Claude Code 2.1.296 showed of the session:
 
 | Record | A profile launch writes |
 |---|---|
-| `usage.jsonl` | One event under `profile/<name>`. It feeds the row's 1D / 7D / 30D columns and `wt stats` |
+| `usage.jsonl` | One event under `profile/<name>`. It feeds the row's 1D / 7D / 30D columns and `wt profile slots usage` |
 | `last-picked.state` | `profile/<name>`. This file holds the picker's `> ` marker; a single-model launch writes it too, through the same call as the usage event |
 | LiteLLM spend | Nothing new. The proxy logs each request under the slot model's registry id |
 
-`wt stats` shows a profile as a row of its own, with its launches and `-`
-in the spend columns. Its spend is on the slot models' rows. wt does not
-attribute spend back to a profile.
+A profile has no spend row of its own: `wt usage` reports each request under
+the slot model's group, and wt does not attribute spend back to a profile.
 
 After the session: wt ends the client session and prints the summary line
 naming the profile. There is no stop picker (the model server stops an idle
@@ -853,8 +852,8 @@ to 47k tokens. One machine and a handful of runs, not a benchmark:
 
 **How to check your own sessions.** Most refused requests leave no
 failure row in the spend logs (only a few did in the runs above), and
-`wt stats` has no failure column: it counts every logged request alike, so it does not
-show refusals either way. Look in the proxy's error log, `~/.litellm.err.log`
+`wt usage` counts a request as an error only when its logged status is not
+`success`, so it does not show most refusals either. Look in the proxy's error log, `~/.litellm.err.log`
 (on the machine above the refusals were there and not in `~/.litellm.log`; see
 [litellm-troubleshooting.md](litellm-troubleshooting.md#debugging-playbook-what-actually-worked)),
 for `insufficient memory`, and in the log of the mtplx server wt started,

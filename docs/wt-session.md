@@ -2,8 +2,8 @@
 
 Every `wt` run that needs a model is a **client session** of a model server
 (`wt-model serve`, [wt-model-server.md](wt-model-server.md)): the catalog the
-pickers show, the `-M` pin, a start or stop, `wt smoke` and the spend in
-`wt stats` all come from that server, and every agent reaches its model
+pickers show, the `-M` pin, a start or stop, `wt smoke` and the usage report
+of `wt usage` all come from that server, and every agent reaches its model
 through the server's gateway. The session reads `config.toml` only, never
 `registry.toml`, LiteLLM's `config.yaml` or a local provider, and it never
 reads the LiteLLM key.
@@ -394,8 +394,6 @@ These run with no model server configured:
 - `wt worktrees` (alias `wt worktree`), `wt remove`, `wt rescue`, `wt restore-root`;
 - `wt config` (and `wt config theme|path`);
 - `wt profile list|status|on|off`, `wt profile slots rm|usage`;
-- `wt stats`: the survey table and the launch counts print, the spend cells
-  show `-`, and one note says why (spend status `not_configured`);
 - `wt litellm status|set` (the proxy pair's twins, below), and every
   pointer to a command that moved to `wt-model` (below).
 
@@ -491,7 +489,7 @@ setup` for local) does, on your confirmation.
 - [wt-model-server.md](wt-model-server.md) — the server: flags, token file,
   endpoints, client sessions, auto-stop.
 - [wt-start-stop.md](wt-start-stop.md), [wt-job.md](wt-job.md),
-  [wt-smoke.md](wt-smoke.md), [wt-stats.md](wt-stats.md),
+  [wt-smoke.md](wt-smoke.md),
   [wt-usage.md](wt-usage.md), [wt-config.md](wt-config.md).
 - [../../docs/guides/00-config-map.md](../../docs/guides/00-config-map.md)
   (who owns which file) and

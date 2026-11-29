@@ -66,7 +66,7 @@ func TestRecordLaunchOverwritesTheMarker(t *testing.T) {
 // that cannot be written is reported and costs nothing else: the launch is
 // still counted. Both launch paths print the error as a note and launch
 // anyway, so a launch dropped from usage.jsonl here would be missing from the
-// picker's counts and from `wt stats`.
+// picker's counts and from `wt profile slots usage`.
 func TestRecordLaunchKeepsUsageWhenTheMarkerCannotBeWritten(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStoreAt(dir)

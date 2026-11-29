@@ -43,18 +43,3 @@ func TestErrorsAreRecognisedThroughWrapping(t *testing.T) {
 		t.Fatal("problem error not recognised through Still")
 	}
 }
-
-// TestNoServerCoversUnsetNativeAndLegacy checks NoServer is true for the two
-// new "no server" modes and the legacy NoServerConfigured, and false for
-// anything else, so callers that treat no server softly keep working.
-func TestNoServerCoversUnsetNativeAndLegacy(t *testing.T) {
-	if !NoServer(&ModeUnsetError{}) || !NoServer(&NativeModeError{}) {
-		t.Fatal("unset and native must count as no server")
-	}
-	if !NoServer(&NotConfiguredError{MissingURL: true, MissingToken: true}) {
-		t.Fatal("legacy no-server must count")
-	}
-	if NoServer(&NotConfiguredError{MissingURL: true}) || NoServer(&ModeProblemError{Problem: "p"}) || NoServer(errors.New("x")) || NoServer(nil) {
-		t.Fatal("half-configured, problem and other errors must not count")
-	}
-}

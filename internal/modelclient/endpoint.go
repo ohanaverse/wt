@@ -190,13 +190,3 @@ func nameConstrained(c *x509.Certificate) bool {
 	return len(c.PermittedDNSDomains)+len(c.ExcludedDNSDomains)+len(c.PermittedIPRanges)+len(c.ExcludedIPRanges)+
 		len(c.PermittedEmailAddresses)+len(c.ExcludedEmailAddresses)+len(c.PermittedURIDomains)+len(c.ExcludedURIDomains) > 0
 }
-
-// NoServerConfigured reports whether err says no model server is configured at
-// all: neither the url nor the token is set (anywhere, wrapped or not). Since
-// the mode exists this no longer chooses a native launch (only native mode
-// does, IsNativeMode); it is the legacy half of NoServer, for callers that
-// treat "nothing to ask" softly.
-func NoServerConfigured(err error) bool {
-	var nc *NotConfiguredError
-	return errors.As(err, &nc) && nc.MissingURL && nc.MissingToken
-}
