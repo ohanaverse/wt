@@ -18,6 +18,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
@@ -143,6 +144,16 @@ type seams struct {
 	// needs a cancellable context without installing a real signal handler.
 	startSignalCtx func() (context.Context, context.CancelFunc)
 
+	// The `wt-model usage` seams (usage.go). testHost makes the query fail
+	// closed and stops the clock, so no test reaches the spend database.
+
+	// usageQuery reads the spend log's rows grouped by requested model group
+	// and served model over (start, end] through the DSN litellm.DatabaseURL
+	// finds (realUsageQuery; the model server's endpoint does the same).
+	usageQuery func(ctx context.Context, start, end time.Time) ([]spend.ServedRow, error)
+	// usageNow is the clock the report's as_of reads.
+	usageNow func() time.Time
+
 	// The seams of serve's subscription hazard check (decision 5 of the
 	// phase 3 plan), run at start when [gateway] subscription_passthrough is
 	// on. testHost answers with a clean proxy, so no serve test reads the
@@ -167,6 +178,8 @@ func newHost() *host {
 		stdoutWidth:     cli.StdoutWidth,
 		cloudFetch:      realCloudFetch,
 		cloudSyncNow:    time.Now,
+		usageNow:        time.Now,
+		usageQuery:      realUsageQuery,
 		tiersIndex:      tiers.Load,
 		clientSessions:  aliasSessionReader,
 		ollamaWaitDelay: defaultOllamaWaitDelay,
@@ -197,6 +210,16 @@ func newHost() *host {
 		return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	}
 	return h
+}
+
+// realUsageQuery reads the spend log through the DSN litellm.DatabaseURL
+// finds; the DSN is used here only and spend's errors name no part of it.
+func realUsageQuery(ctx context.Context, start, end time.Time) ([]spend.ServedRow, error) {
+	dsn, err := litellm.DatabaseURL()
+	if err != nil {
+		return nil, err
+	}
+	return spend.QueryServed(ctx, dsn, start, end)
 }
 
 // realConfirmRemove asks question on the terminal h.openTTY opens (read per

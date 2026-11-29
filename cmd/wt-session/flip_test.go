@@ -163,6 +163,7 @@ func TestEachModelNeedingPathRefuses(t *testing.T) {
 		{"job", []string{"job", "job-1"}, false, "the job was not read"},
 		{"smoke", []string{"smoke", "openrouter/x/y"}, false, smokeStill},
 		{"model list --server", []string{"model", "list", "--server"}, false, "nothing was listed"},
+		{"usage", []string{"usage"}, false, "usage is not shown"},
 		{"profile slots add", []string{"profile", "slots", "add", "mine", "--slot", "sonnet=openrouter/x/y"}, false, slotEditStill},
 		{"profile slots candidates", []string{"profile", "slots", "candidates"}, false, candidatesStill},
 		{"profile slots set", []string{"profile", "slots", "set", "base", "--slot", "haiku=openrouter/x/y"}, false, slotEditStill},

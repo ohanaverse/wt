@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
 	"regexp"
@@ -274,6 +275,8 @@ func TestEveryCallSendsTheBearerToken(t *testing.T) {
 			writeJSONBody(w, 200, modelapi.CandidateList{})
 		case r.URL.Path == "/control/v1/spend":
 			writeJSONBody(w, 200, modelapi.SpendReport{})
+		case r.URL.Path == "/control/v1/usage":
+			writeJSONBody(w, 200, modelapi.UsageReport{})
 		case r.URL.Path == "/v1/models":
 			writeJSONBody(w, 200, map[string]any{"data": []any{}})
 		default:
@@ -289,6 +292,7 @@ func TestEveryCallSendsTheBearerToken(t *testing.T) {
 		func() error { _, e := c.Resolve(ctx(), "m"); return e },
 		func() error { _, e := c.Candidates(ctx(), CandidateQuery{}); return e },
 		func() error { _, e := c.Spend(ctx(), now, now); return e },
+		func() error { _, e := c.Usage(ctx(), time.Hour); return e },
 		func() error { _, e := c.SubmitStart(ctx(), modelapi.StartRequest{Model: "m"}); return e },
 		func() error { _, e := c.SubmitStop(ctx(), modelapi.StopRequest{Model: "m"}); return e },
 		func() error { _, e := c.Job(ctx(), "j"); return e },
@@ -337,6 +341,46 @@ func TestResolveUnknownCarriesServerMessage(t *testing.T) {
 	}
 	if !IsCode(errors.Join(errors.New("x"), &modelapi.ResponseError{Code: "c"}), "c") || IsCode(nil, "c") {
 		t.Error("IsCode wrong")
+	}
+}
+
+// TestUsageSendsSecondsAndDecodes pins the wire shape of the request (whole
+// seconds under "since", nothing else) and that the report decodes with its
+// lists intact, so `wt usage` can read the alias chains and the model table.
+func TestUsageSendsSecondsAndDecodes(t *testing.T) {
+	f := newFixture(t)
+	var query url.Values
+	f.mux.HandleFunc("GET /control/v1/usage", func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		writeJSONBody(w, 200, modelapi.UsageReport{
+			Version: 1, AsOf: "2026-11-28T12:00:00Z", SinceSeconds: 5400, UsageStatus: "ok",
+			Aliases: []modelapi.UsageAlias{{ID: "alias/a", Requests: 3, Targets: []modelapi.UsageTarget{{ID: "omlx/m", Served: "openai/m", InChain: true, Requests: 3}}}},
+			Models:  []modelapi.UsageModel{{Model: "openai/m", Via: []string{"alias/a"}, Requests: 3}},
+		})
+	})
+	got, err := f.client().Usage(ctx(), 90*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(query) != 1 || query.Get("since") != "5400" {
+		t.Errorf("query = %v, want since=5400 only", query)
+	}
+	if got.UsageStatus != "ok" || got.SinceSeconds != 5400 || len(got.Aliases) != 1 || got.Aliases[0].Targets[0].Served != "openai/m" || len(got.Models) != 1 || got.Models[0].Via[0] != "alias/a" {
+		t.Errorf("report = %+v", got)
+	}
+}
+
+// TestUsageOldServerIsNotFound pins the "server predates usage" signal: an
+// older wt-model has no /control/v1/usage, answers its routing 404, and the
+// caller tests IsCode(err, CodeNotFound) to say so instead of failing blindly.
+func TestUsageOldServerIsNotFound(t *testing.T) {
+	f := newFixture(t)
+	f.mux.HandleFunc("GET /control/v1/usage", func(w http.ResponseWriter, _ *http.Request) {
+		apiErr(w, 404, modelapi.CodeNotFound, modelapi.MsgNotFound)
+	})
+	_, err := f.client().Usage(ctx(), time.Hour)
+	if err == nil || !IsCode(err, modelapi.CodeNotFound) {
+		t.Fatalf("err = %v, want code %s", err, modelapi.CodeNotFound)
 	}
 }
 
@@ -404,6 +448,7 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	serve("/control/v1/jobs", "jobs")
 	serve("/control/v1/candidates", "candidates")
 	serve("/control/v1/spend", "spend")
+	serve("/control/v1/usage", "usage")
 	f.mux.HandleFunc("GET /control/v1/resolve", func(w http.ResponseWriter, _ *http.Request) {
 		var c modelapi.Catalog
 		_ = json.Unmarshal(doc["catalog"], &c)
@@ -432,6 +477,9 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	}
 	if sp, err := c.Spend(ctx(), time.Now(), time.Now()); err != nil || len(sp.Rows) != 1 || sp.Unattributed != 2 {
 		t.Fatalf("spend: %+v %v", sp, err)
+	}
+	if u, err := c.Usage(ctx(), time.Hour); err != nil || u.UsageStatus != "ok" || u.SinceSeconds != 3600 || len(u.Aliases) != 4 || u.Aliases[0].Targets[0].Served != "anthropic/claude-sonnet-5-5" || len(u.Models) == 0 {
+		t.Fatalf("usage: %+v %v", u, err)
 	}
 	if row, err := c.Resolve(ctx(), "omlx/qwen3.8-35b"); err != nil || row.ID != "omlx/qwen3.8-35b" {
 		t.Fatalf("resolve: %+v %v", row, err)
@@ -699,6 +747,11 @@ func TestServerTextCannotForgeLines(t *testing.T) {
 	f.mux.HandleFunc("GET /control/v1/candidates", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONBody(w, 200, modelapi.CandidateList{StaleSources: []string{hostile}, Candidates: []modelapi.Candidate{{ID: hostile, Provider: hostile, Flags: []string{hostile}}}})
 	})
+	f.mux.HandleFunc("GET /control/v1/usage", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSONBody(w, 200, modelapi.UsageReport{AsOf: hostile, UsageStatus: hostile, UsageReason: hostile,
+			Aliases: []modelapi.UsageAlias{{ID: hostile, RedirectTo: hostile, Targets: []modelapi.UsageTarget{{ID: hostile, Served: hostile, ProviderID: hostile, Location: hostile, LastSeen: hostile}}}},
+			Models:  []modelapi.UsageModel{{Model: hostile, ID: hostile, Via: []string{hostile}, LastSeen: hostile}}})
+	})
 	c := f.client()
 	var all []string
 	cat, err := c.Catalog(ctx())
@@ -740,6 +793,12 @@ func TestServerTextCannotForgeLines(t *testing.T) {
 		t.Fatal("spend: no error")
 	}
 	all = append(all, err.Error())
+	ur, err := c.Usage(ctx(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ua, ut, um2 := ur.Aliases[0], ur.Aliases[0].Targets[0], ur.Models[0]
+	all = append(all, ur.AsOf, ur.UsageStatus, ur.UsageReason, ua.ID, ua.RedirectTo, ut.ID, ut.Served, ut.ProviderID, ut.Location, ut.LastSeen, um2.Model, um2.ID, um2.Via[0], um2.LastSeen)
 	for i, s := range all {
 		if !isOneLine(s) {
 			t.Errorf("field %d = %q is not one printable line", i, s)
@@ -942,6 +1001,7 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	}
 	cat, row, job := filled(&modelapi.Catalog{}).(*modelapi.Catalog), filled(&modelapi.Row{}).(*modelapi.Row), filled(&modelapi.JobStatus{}).(*modelapi.JobStatus)
 	cl, sp := filled(&modelapi.CandidateList{}).(*modelapi.CandidateList), filled(&modelapi.SpendReport{}).(*modelapi.SpendReport)
+	us := filled(&modelapi.UsageReport{}).(*modelapi.UsageReport)
 	cat.Schema = modelapi.SchemaVersion
 	f := newFixture(t)
 	serve := func(path string, v any) {
@@ -953,6 +1013,7 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	serve("/control/v1/jobs", modelapi.JobList{Jobs: []modelapi.JobStatus{*job}})
 	serve("/control/v1/candidates", cl)
 	serve("/control/v1/spend", sp)
+	serve("/control/v1/usage", us)
 	c := f.client()
 	gotCat, err1 := c.Catalog(ctx())
 	gotRow, err2 := c.Resolve(ctx(), "x")
@@ -960,7 +1021,8 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	gotJobs, err4 := c.ActiveJobs(ctx(), "")
 	gotCl, err5 := c.Candidates(ctx(), CandidateQuery{})
 	gotSp, err6 := c.Spend(ctx(), time.Now(), time.Now())
-	for i, err := range []error{err1, err2, err3, err4, err5, err6} {
+	gotUs, err7 := c.Usage(ctx(), time.Hour)
+	for i, err := range []error{err1, err2, err3, err4, err5, err6, err7} {
 		if err != nil {
 			t.Fatalf("call %d: %v", i, err)
 		}
@@ -971,6 +1033,7 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	walkStrings(t, "Jobs", reflect.ValueOf(gotJobs))
 	walkStrings(t, "Candidates", reflect.ValueOf(gotCl))
 	walkStrings(t, "Spend", reflect.ValueOf(gotSp))
+	walkStrings(t, "Usage", reflect.ValueOf(gotUs))
 
 	other := pingServer(t, `{"api_major":1,"schema":1,"server":"`+`a\nb\u001b[2J"}`)
 	if _, err := other.Ping(ctx()); err == nil || !isOneLine(err.Error()) {

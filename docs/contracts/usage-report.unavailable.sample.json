@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "as_of": "2026-11-28T12:00:00Z",
+  "since_seconds": 3600,
+  "usage_status": "unavailable",
+  "usage_reason": "the spend query failed: psql exited 2",
+  "aliases": [
+    {
+      "id": "alias/claude-sonnet",
+      "slot": true,
+      "requests": 0,
+      "errors": 0,
+      "targets": [
+        {
+          "id": "claude-sonnet-5-5",
+          "served": "anthropic/claude-sonnet-5-5",
+          "order": 1,
+          "provider_id": "claude-subscription",
+          "location": "cloud",
+          "in_chain": true,
+          "subscription": true,
+          "requests": 0,
+          "errors": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "spend": 0
+        },
+        {
+          "id": "openrouter/glm-5.3-flash",
+          "served": "openrouter/z-ai/glm-5.3-flash",
+          "order": 2,
+          "provider_id": "openrouter",
+          "location": "cloud",
+          "in_chain": true,
+          "requests": 0,
+          "errors": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "spend": 0
+        }
+      ]
+    },
+    {
+      "id": "alias/open-flash",
+      "slot": false,
+      "requests": 0,
+      "errors": 0,
+      "targets": [
+        {
+          "id": "openrouter/glm-5.3-flash",
+          "served": "openrouter/z-ai/glm-5.3-flash",
+          "order": 1,
+          "provider_id": "openrouter",
+          "location": "cloud",
+          "in_chain": true,
+          "requests": 0,
+          "errors": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "spend": 0
+        },
+        {
+          "id": "openrouter/mimo-v2.6-flash",
+          "served": "openrouter/xiaomi/mimo-v2.6-flash",
+          "order": 2,
+          "provider_id": "openrouter",
+          "location": "cloud",
+          "in_chain": true,
+          "requests": 0,
+          "errors": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "spend": 0
+        }
+      ]
+    },
+    {
+      "id": "alias/fast",
+      "slot": false,
+      "requests": 0,
+      "errors": 0,
+      "targets": [
+        {
+          "id": "omlx/mini",
+          "served": "openai/mini",
+          "order": 1,
+          "provider_id": "omlx",
+          "location": "local",
+          "in_chain": true,
+          "ambiguous": true,
+          "requests": 0,
+          "errors": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "spend": 0
+        },
+        {
+          "id": "mtplx/mini",
+          "served": "openai/mini",
+          "order": 2,
+          "provider_id": "mtplx",
+          "location": "local",
+          "in_chain": true,
+          "ambiguous": true,
+          "requests": 0,
+          "errors": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "spend": 0
+        }
+      ]
+    }
+  ],
+  "models": []
+}

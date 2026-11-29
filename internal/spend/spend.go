@@ -120,9 +120,99 @@ func querySQL(start, end time.Time) string {
 		`coalesce(sum(completion_tokens), 0) AS completion_tokens, ` +
 		`coalesce(sum(spend), 0) AS spend ` +
 		`FROM "LiteLLM_SpendLogs" ` +
-		`WHERE "startTime" > timestamp '` + start.UTC().Format(timestampLayout) + `' ` +
-		`AND "startTime" <= timestamp '` + end.UTC().Format(timestampLayout) + `' ` +
+		windowPredicate(start, end) + ` ` +
 		`GROUP BY 1 ORDER BY 1) t`
+}
+
+// windowPredicate is the WHERE clause both statements share: the window
+// (start, end] as two comparisons against zone-less UTC literals, exclusive at
+// the start and inclusive at the end, the rule InWindow states in Go.
+func windowPredicate(start, end time.Time) string {
+	return `WHERE "startTime" > timestamp '` + start.UTC().Format(timestampLayout) + `' ` +
+		`AND "startTime" <= timestamp '` + end.UTC().Format(timestampLayout) + `'`
+}
+
+// servedSQL is the statement QueryServed runs: one JSON object per (the group
+// the client asked for, the model that answered), with its failures counted,
+// token and cost sums and the newest request's time. Nothing but the two
+// window bounds is interpolated (see querySQL).
+//
+// All three text columns are coalesced: model_group and status are nullable,
+// and a row logged with no model would otherwise decode as a JSON null. It
+// groups by model, not model_id: a subscription model logs a changing hash as
+// its id. A failure is any status but "success", so a row with no status
+// counts as one. last_seen is formatted in the SQL as RFC 3339 in UTC because
+// a bare max("startTime") serialises as 2026-11-29T00:45:12.062, with no zone,
+// which time.Time cannot read.
+func servedSQL(start, end time.Time) string {
+	return `SELECT coalesce(json_agg(t), '[]'::json) FROM (` +
+		`SELECT coalesce(model_group, '') AS model_group, coalesce(model, '') AS model, ` +
+		`count(*) AS requests, ` +
+		`count(*) FILTER (WHERE coalesce(status, '') <> 'success') AS errors, ` +
+		`coalesce(sum(prompt_tokens), 0) AS prompt_tokens, ` +
+		`coalesce(sum(completion_tokens), 0) AS completion_tokens, ` +
+		`coalesce(sum(spend), 0) AS spend, ` +
+		`to_char(max("startTime"), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_seen ` +
+		`FROM "LiteLLM_SpendLogs" ` +
+		windowPredicate(start, end) + ` ` +
+		`GROUP BY 1, 2 ORDER BY 1, 2) t`
+}
+
+// ServedRow is one (requested group, served model) pair's totals in the
+// window: Errors are the requests whose status was not "success", LastSeen is
+// the newest request's start time in UTC.
+type ServedRow struct {
+	ModelGroup, Model string
+	Requests, Errors  int64
+	PromptTokens      int64
+	CompletionTokens  int64
+	Spend             float64
+	LastSeen          time.Time
+}
+
+// servedWire is one object of servedSQL's document; LastSeen stays text until
+// it is parsed.
+type servedWire struct {
+	ModelGroup       string  `json:"model_group"`
+	Model            string  `json:"model"`
+	Requests         int64   `json:"requests"`
+	Errors           int64   `json:"errors"`
+	PromptTokens     int64   `json:"prompt_tokens"`
+	CompletionTokens int64   `json:"completion_tokens"`
+	Spend            float64 `json:"spend"`
+	LastSeen         string  `json:"last_seen"`
+}
+
+// QueryServed returns totals per (model_group, model) for requests the proxy
+// logged in the window (start, end], ordered by group then model as the
+// database collates them. dsn, the connection rules and the errors are
+// Query's: ErrNoConnectionString, ErrConnectionString, ErrNoPsql,
+// ErrUnreachable and ErrQuery, each with a one-line reason that never holds
+// the connection string. An empty window is a non-nil empty slice. A last_seen
+// that is not RFC 3339 fails the whole answer with ErrQuery.
+func QueryServed(ctx context.Context, dsn string, start, end time.Time) ([]ServedRow, error) {
+	stdout, err := runQuery(ctx, dsn, servedSQL(start, end))
+	if err != nil {
+		return nil, err
+	}
+	var wire []servedWire
+	if err := json.Unmarshal(bytes.TrimSpace(stdout), &wire); err != nil {
+		return nil, fmt.Errorf("%w: psql did not print the JSON document asked for (%v)", ErrQuery, err)
+	}
+	rows := make([]ServedRow, 0, len(wire))
+	for _, w := range wire {
+		seen, err := time.Parse(time.RFC3339, w.LastSeen)
+		if err != nil {
+			return nil, fmt.Errorf("%w: psql printed a last_seen time that is not RFC 3339", ErrQuery)
+		}
+		rows = append(rows, ServedRow{
+			ModelGroup: w.ModelGroup, Model: w.Model,
+			Requests: w.Requests, Errors: w.Errors,
+			PromptTokens: w.PromptTokens, CompletionTokens: w.CompletionTokens,
+			Spend: w.Spend, LastSeen: seen.UTC(),
+		})
+	}
+	return rows, nil
 }
 
 // Query returns per-model totals for requests the proxy logged after start
@@ -142,44 +232,9 @@ func querySQL(start, end time.Time) string {
 // name. psql's own text is used only in the shapes unreachable and
 // queryReason allow.
 func Query(ctx context.Context, dsn string, start, end time.Time) (Result, error) {
-	if strings.TrimSpace(dsn) == "" {
-		return Result{}, ErrNoConnectionString
-	}
-	conn, err := connEnv(dsn)
+	stdout, err := runQuery(ctx, dsn, querySQL(start, end))
 	if err != nil {
 		return Result{}, err
-	}
-	bin, err := lookPath("psql")
-	if err != nil {
-		return Result{}, ErrNoPsql
-	}
-	parent := ctx
-	ctx, cancel := context.WithTimeout(parent, deadline)
-	defer cancel()
-
-	// No -d: an argument is readable by every user of the machine.
-	args := []string{"-X", "-w", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-c", querySQL(start, end)}
-	stdout, stderr, exit, err := runPsql(ctx, bin, args, psqlEnv(os.Environ(), conn))
-	switch {
-	case err == nil && exit == 0:
-		// psql answered: its output is parsed below, even when the deadline
-		// or the caller's context fired in the same instant. A run that
-		// completed is an answer; testing the clock first would report "no
-		// answer within …" over the rows psql just printed.
-	case parent.Err() != nil:
-		// The caller's own context ended: not our deadline, and nothing is
-		// known about the database.
-		return Result{}, fmt.Errorf("%w: cancelled before psql answered", ErrQuery)
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return Result{}, fmt.Errorf("%w: no answer within %s", ErrUnreachable, deadline)
-	case err != nil:
-		// The process could not be run at all. Go's error names the binary,
-		// never its arguments.
-		return Result{}, fmt.Errorf("%w: psql could not be run (%v)", ErrQuery, err)
-	case exit == 2:
-		return Result{}, unreachable(dsn, stderr)
-	case exit != 0:
-		return Result{}, fmt.Errorf("%w: %s", ErrQuery, queryReason(stderr, exit))
 	}
 
 	var rows []Row
@@ -195,6 +250,55 @@ func Query(ctx context.Context, dsn string, start, end time.Time) (Result, error
 		res.Rows = append(res.Rows, r)
 	}
 	return res, nil
+}
+
+// runQuery runs one statement through psql against dsn and returns what psql
+// printed, mapping every failure to the package's errors (see Query for the
+// rules): the blank and unreadable connection strings are refused first, then
+// the missing binary, the deadline, the caller's cancellation, and psql's own
+// exit status. Both queries share it, so they share the error vocabulary and
+// the guarantee that the connection string never reaches psql's arguments.
+func runQuery(ctx context.Context, dsn, sql string) ([]byte, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, ErrNoConnectionString
+	}
+	conn, err := connEnv(dsn)
+	if err != nil {
+		return nil, err
+	}
+	bin, err := lookPath("psql")
+	if err != nil {
+		return nil, ErrNoPsql
+	}
+	parent := ctx
+	ctx, cancel := context.WithTimeout(parent, deadline)
+	defer cancel()
+
+	// No -d: an argument is readable by every user of the machine.
+	args := []string{"-X", "-w", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql}
+	stdout, stderr, exit, err := runPsql(ctx, bin, args, psqlEnv(os.Environ(), conn))
+	switch {
+	case err == nil && exit == 0:
+		// psql answered: its output is parsed by the caller, even when the
+		// deadline or the caller's context fired in the same instant. A run
+		// that completed is an answer; testing the clock first would report
+		// "no answer within …" over the rows psql just printed.
+		return stdout, nil
+	case parent.Err() != nil:
+		// The caller's own context ended: not our deadline, and nothing is
+		// known about the database.
+		return nil, fmt.Errorf("%w: cancelled before psql answered", ErrQuery)
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return nil, fmt.Errorf("%w: no answer within %s", ErrUnreachable, deadline)
+	case err != nil:
+		// The process could not be run at all. Go's error names the binary,
+		// never its arguments.
+		return nil, fmt.Errorf("%w: psql could not be run (%v)", ErrQuery, err)
+	case exit == 2:
+		return nil, unreachable(dsn, stderr)
+	default:
+		return nil, fmt.Errorf("%w: %s", ErrQuery, queryReason(stderr, exit))
+	}
 }
 
 // realRunPsql runs bin and reports a non-zero exit as a status, not an

@@ -1,0 +1,24 @@
+alias/claude-sonnet                  since 1h
+  #1 claude-sonnet-5-5                       cloud  21 req  100.0%  2 err  180.4k in  21.4k out  $3.70*   8m ago
+  #2 openrouter/glm-5.3-flash                cloud   0 req    0.0%                                         never
+alias/open-flash                     since 1h
+  #1 openrouter/glm-5.3-flash                cloud   9 req   81.8%  1 err   40.2k in   9.9k out   $0.04   1m ago
+  #2 openrouter/mimo-v2.6-flash              cloud   0 req    0.0%                                         never
+  ? openrouter/other/extra-1 (not in chain)          2 req   18.2%  1 err    5.4k in    310 out   $0.00  29m ago
+alias/fast                           since 1h
+  #1 omlx/mini (ambiguous)                   local   0 req    0.0%                                         never
+  #2 mtplx/mini (ambiguous)                  local   0 req    0.0%                                         never
+  ? openai/mini (ambiguous)                          5 req  100.0%  0 err    2.2k in    640 out   $0.00  18m ago
+alias/old-flash -> alias/open-flash  since 1h
+  #1 openrouter/glm-5.3-flash                cloud   0 req    0.0%                                         never
+  #2 openrouter/mimo-v2.6-flash              cloud   4 req  100.0%  0 err   31.2k in   4.1k out   $0.01  39m ago
+
+MODEL                       VIA                  REQ  ERR      IN    OUT   SPEND     LAST
+claude-sonnet-5-5           alias/claude-sonnet   21    2  180.4k  21.4k  $3.70*   8m ago
+openrouter/glm-5.3-flash    alias/open-flash       9    1   40.2k   9.9k   $0.04   1m ago
+openai/mini                 alias/fast             5    0    2.2k    640   $0.00  18m ago
+openrouter/mimo-v2.6-flash  alias/old-flash        4    0   31.2k   4.1k   $0.01  39m ago
+openrouter/other/extra-1    alias/open-flash       2    1    5.4k    310   $0.00  29m ago
+(no model group)                                   1    1       0      0   $0.00  45m ago
+* list-price estimate for a subscription model, not a bill
+(no model group) is mostly /v1/models listing and auth failures

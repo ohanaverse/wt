@@ -107,6 +107,7 @@ Beyond launching, `wt` has subcommands; `wt --help` lists them. Each has a refer
 | `wt model list --server`, `wt config` | The server's catalog as a session sees it; preferences and the mode | [docs/wt-model.md](docs/wt-model.md), [docs/wt-config.md](docs/wt-config.md) |
 | `wt-model serve` | The model server: a control API and a gateway for agent sessions on other machines | [docs/wt-model-server.md](docs/wt-model-server.md) |
 | `wt stats` | Launches and LiteLLM spend per model | [docs/wt-stats.md](docs/wt-stats.md) |
+| `wt usage` | What each gateway alias and served model handled over a window, through the model server (`wt-model usage` reads the host's registry and spend log directly) | [docs/wt-usage.md](docs/wt-usage.md) |
 | `wt-model …` | Host administration: registry, routes, cloud sync, provider stop, local setup | [docs/wt-model-server.md](docs/wt-model-server.md) |
 
 ## Configuration

@@ -341,6 +341,28 @@ func PolicyFor(id string) (Policy, bool) {
 	return Policy{}, false
 }
 
+// RouteModel is the LiteLLM `model` string a policy gives a registry model
+// name: the prefix alone for a FixedModel policy, else prefix + name. It reads
+// no credential, so reports can use it where BuildEntry (which resolves
+// secrets) cannot.
+func RouteModel(p Policy, modelName string) string {
+	if p.FixedModel {
+		return p.Prefix
+	}
+	return p.Prefix + modelName
+}
+
+// RouteModelFor is RouteModel for a provider id. It reports false when the
+// provider is not routed through LiteLLM (unknown or native) and when the
+// policy is not FixedModel and modelName is empty (no string to match).
+func RouteModelFor(providerID, modelName string) (string, bool) {
+	pol, ok := PolicyFor(providerID)
+	if !ok || (!pol.FixedModel && modelName == "") {
+		return "", false
+	}
+	return RouteModel(pol, modelName), true
+}
+
 // Policies returns every provider's LiteLLM mapping, keyed by provider id.
 func Policies() map[string]Policy {
 	out := make(map[string]Policy, len(providers))

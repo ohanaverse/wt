@@ -492,7 +492,7 @@ setup` for local) does, on your confirmation.
   endpoints, client sessions, auto-stop.
 - [wt-start-stop.md](wt-start-stop.md), [wt-job.md](wt-job.md),
   [wt-smoke.md](wt-smoke.md), [wt-stats.md](wt-stats.md),
-  [wt-config.md](wt-config.md).
+  [wt-usage.md](wt-usage.md), [wt-config.md](wt-config.md).
 - [../../docs/guides/00-config-map.md](../../docs/guides/00-config-map.md)
   (who owns which file) and
   [../../docs/guides/04-litellm-config.md](../../docs/guides/04-litellm-config.md)

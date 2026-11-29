@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/hoststop"
@@ -18,6 +19,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
@@ -95,6 +97,12 @@ func testHost() *host {
 		return fmt.Errorf("stopLoading not stubbed in this test (%s, pid %d)", id, pid)
 	}
 	h.confirmStop = func(string) (bool, error) { return false, nil }
+	// `wt-model usage`: no test may read the spend database. A test that
+	// reports installs both seams (usageHost, usage_test.go).
+	h.usageQuery = func(context.Context, time.Time, time.Time) ([]spend.ServedRow, error) {
+		return nil, errors.New("usageQuery not stubbed in this test")
+	}
+	h.usageNow = func() time.Time { return time.Time{} }
 	// serve's subscription hazard check: a clean proxy, so no test reads the
 	// real plist or dials a proxy (tests that want a hazard set their own).
 	h.ProxyEnv = func() litellm.ProxyEnv { return litellm.ProxyEnvOf("testHost", nil) }

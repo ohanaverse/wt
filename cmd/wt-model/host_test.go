@@ -9,10 +9,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cloudsync"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/spf13/cobra"
 )
 
@@ -84,6 +86,17 @@ func TestHostCommandsStillLoadTheRegistry(t *testing.T) {
 					t.Errorf("the registry's ollama provider was not found:\n%s", out)
 				}
 			}},
+		{name: "usage", build: func(h *host) *cobra.Command {
+			h.usageNow = func() time.Time { return usageAsOf }
+			h.usageQuery = func(context.Context, time.Time, time.Time) ([]spend.ServedRow, error) { return nil, nil }
+			return usageCmd(h)
+		},
+			before: func(t *testing.T, cfg *config.Config) (string, error) { return "", nil },
+			check: func(t *testing.T, out string) {
+				if out != "no requests in the last 1h\n" {
+					t.Errorf("output = %q, want the registry's empty report", out)
+				}
+			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			registry := tc.registry
@@ -137,6 +150,7 @@ func TestHostCommandsStillLoadTheRegistry(t *testing.T) {
 		{"served", servedCmd, []string{"omlx"}},
 		{"warm", warmCmd, []string{"omlx", "m"}},
 		{"cloud-sync", cloudSyncCmd, []string{"--dry-run"}},
+		{"usage", usageCmd, nil},
 	} {
 		t.Run("broken registry/"+tc.name, func(t *testing.T) {
 			path := modelHome(t, writeRegistry)

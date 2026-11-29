@@ -98,6 +98,11 @@ type fakeModelServer struct {
 	SpendMsg  string
 	SpendFn   func(start, end time.Time) modelapi.SpendReport
 	ClockSkew time.Duration
+	// Usage is the report GET usage answers; UsageCode, when set, answers it
+	// with a 404 carrying that code instead (an older server, which has no
+	// such endpoint, answers not_found).
+	Usage     modelapi.UsageReport
+	UsageCode string
 	// Candidates is what GET candidates answers.
 	Candidates modelapi.CandidateList
 	// GatewayCodes are the statuses GET /v1/models (the gateway's model list)
@@ -206,6 +211,12 @@ func (f *fakeModelServer) serve(w http.ResponseWriter, r *http.Request) {
 			rep.Rows = []modelapi.SpendRow{}
 		}
 		_ = json.NewEncoder(w).Encode(rep)
+	case "/control/v1/usage":
+		if f.UsageCode != "" {
+			f.apiErr(w, http.StatusNotFound, f.UsageCode, modelapi.MsgNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(f.Usage)
 	case "/control/v1/candidates":
 		cl := f.Candidates
 		if cl.StaleSources == nil {

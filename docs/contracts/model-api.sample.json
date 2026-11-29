@@ -72,6 +72,65 @@
     "rows": [{"model": "omlx/qwen3.8-35b", "requests": 12, "prompt_tokens": 40210, "completion_tokens": 9876, "spend": 0}],
     "unattributed": 2
   },
+  "usage": {
+    "version": 1,
+    "as_of": "2026-11-28T12:00:00Z",
+    "since_seconds": 3600,
+    "usage_status": "ok",
+    "aliases": [
+      {
+        "id": "alias/claude-sonnet",
+        "slot": true,
+        "requests": 21,
+        "errors": 2,
+        "targets": [
+          {"id": "claude-sonnet-5-5", "served": "anthropic/claude-sonnet-5-5", "order": 1, "provider_id": "claude-subscription", "location": "cloud", "in_chain": true, "subscription": true, "requests": 21, "errors": 2, "prompt_tokens": 180400, "completion_tokens": 21350, "spend": 3.7, "last_seen": "2026-11-28T11:52:00Z"},
+          {"id": "openrouter/glm-5.3-flash", "served": "openrouter/z-ai/glm-5.3-flash", "order": 2, "provider_id": "openrouter", "location": "cloud", "in_chain": true, "requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0, "spend": 0}
+        ]
+      },
+      {
+        "id": "alias/open-flash",
+        "slot": false,
+        "requests": 11,
+        "errors": 2,
+        "targets": [
+          {"id": "openrouter/glm-5.3-flash", "served": "openrouter/z-ai/glm-5.3-flash", "order": 1, "provider_id": "openrouter", "location": "cloud", "in_chain": true, "requests": 9, "errors": 1, "prompt_tokens": 40210, "completion_tokens": 9900, "spend": 0.0412, "last_seen": "2026-11-28T11:59:00Z"},
+          {"id": "openrouter/mimo-v2.6-flash", "served": "openrouter/xiaomi/mimo-v2.6-flash", "order": 2, "provider_id": "openrouter", "location": "cloud", "in_chain": true, "requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0, "spend": 0},
+          {"served": "openrouter/other/extra-1", "order": 0, "in_chain": false, "requests": 2, "errors": 1, "prompt_tokens": 5400, "completion_tokens": 310, "spend": 0.002, "last_seen": "2026-11-28T11:31:00Z"}
+        ]
+      },
+      {
+        "id": "alias/fast",
+        "slot": false,
+        "requests": 5,
+        "errors": 0,
+        "targets": [
+          {"id": "omlx/mini", "served": "openai/mini", "order": 1, "provider_id": "omlx", "location": "local", "in_chain": true, "ambiguous": true, "requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0, "spend": 0},
+          {"id": "mtplx/mini", "served": "openai/mini", "order": 2, "provider_id": "mtplx", "location": "local", "in_chain": true, "ambiguous": true, "requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0, "spend": 0},
+          {"served": "openai/mini", "order": 0, "in_chain": false, "ambiguous": true, "requests": 5, "errors": 0, "prompt_tokens": 2210, "completion_tokens": 640, "spend": 0, "last_seen": "2026-11-28T11:42:00Z"}
+        ]
+      },
+      {
+        "id": "alias/old-flash",
+        "slot": false,
+        "redirect_to": "alias/open-flash",
+        "requests": 4,
+        "errors": 0,
+        "targets": [
+          {"id": "openrouter/glm-5.3-flash", "served": "openrouter/z-ai/glm-5.3-flash", "order": 1, "provider_id": "openrouter", "location": "cloud", "in_chain": true, "requests": 0, "errors": 0, "prompt_tokens": 0, "completion_tokens": 0, "spend": 0},
+          {"id": "openrouter/mimo-v2.6-flash", "served": "openrouter/xiaomi/mimo-v2.6-flash", "order": 2, "provider_id": "openrouter", "location": "cloud", "in_chain": true, "requests": 4, "errors": 0, "prompt_tokens": 31200, "completion_tokens": 4100, "spend": 0.0123, "last_seen": "2026-11-28T11:21:00Z"}
+        ]
+      }
+    ],
+    "models": [
+      {"model": "anthropic/claude-sonnet-5-5", "id": "claude-sonnet-5-5", "via": ["alias/claude-sonnet"], "subscription": true, "requests": 21, "errors": 2, "prompt_tokens": 180400, "completion_tokens": 21350, "spend": 3.7, "last_seen": "2026-11-28T11:52:00Z"},
+      {"model": "openrouter/z-ai/glm-5.3-flash", "id": "openrouter/glm-5.3-flash", "via": ["alias/open-flash"], "requests": 9, "errors": 1, "prompt_tokens": 40210, "completion_tokens": 9900, "spend": 0.0412, "last_seen": "2026-11-28T11:59:00Z"},
+      {"model": "openai/mini", "via": ["alias/fast"], "requests": 5, "errors": 0, "prompt_tokens": 2210, "completion_tokens": 640, "spend": 0, "last_seen": "2026-11-28T11:42:00Z"},
+      {"model": "openrouter/xiaomi/mimo-v2.6-flash", "id": "openrouter/mimo-v2.6-flash", "via": ["alias/old-flash"], "requests": 4, "errors": 0, "prompt_tokens": 31200, "completion_tokens": 4100, "spend": 0.0123, "last_seen": "2026-11-28T11:21:00Z"},
+      {"model": "openrouter/other/extra-1", "via": ["alias/open-flash"], "requests": 2, "errors": 1, "prompt_tokens": 5400, "completion_tokens": 310, "spend": 0.002, "last_seen": "2026-11-28T11:31:00Z"},
+      {"model": "(no model group)", "via": [], "requests": 1, "errors": 1, "prompt_tokens": 0, "completion_tokens": 0, "spend": 0, "last_seen": "2026-11-28T11:15:00Z"}
+    ]
+  },
   "error_spend_not_configured": {"error": {"message": "spend is not configured on the model server", "code": "spend_not_configured"}},
   "error_spend_unavailable": {"error": {"message": "spend unavailable: psql is not installed", "code": "spend_unavailable"}},
   "error_unauthorized": {"error": {"message": "missing or wrong bearer token", "code": "unauthorized"}},

@@ -38,6 +38,7 @@ Bare `wt-model` prints its help and exits 0.
 | `wt-model model init\|list\|add\|edit\|rm` | The registry commands, no terminal needed | [wt-model.md](wt-model.md) |
 | `wt-model cloud-sync` | Refresh OpenRouter prices and mirror the ollama cloud catalog | [wt-cloud-sync.md](wt-cloud-sync.md) |
 | `wt-model litellm sync\|list\|providers\|status\|set\|restart` | The LiteLLM routes (routes in LiteLLM's database when the pair is set and `store_model_in_db` is on, else in `config.yaml`), the proxy pair, the proxy restart | [wt-agents/README.md](wt-agents/README.md#litellm-routes-are-wt-owned), [Proxy url and key](#proxy-url-and-key) |
+| `wt-model usage [--since DUR] [--json]` | What each alias and each served model handled over a window, read from the registry and LiteLLM's spend log directly (serve need not run); `wt usage` shows the same report through this server | [wt-usage.md](wt-usage.md) |
 | `wt-model served <provider>` | The model ids a local provider's server is serving now | [wt-start-stop.md](wt-start-stop.md#wt-model-served-provider) |
 | `wt-model warm <provider> <model>` | Load a model into a running omlx server with one short request | [wt-start-stop.md](wt-start-stop.md#wt-model-warm-provider-model) |
 | `wt-model stop <provider>\|--all` | Stop every running model of a provider, or every local model, asking first about a model client sessions use | [wt-start-stop.md](wt-start-stop.md) |
@@ -787,6 +788,7 @@ All control paths are under `/control/v1/` and answer JSON.
 | `GET /control/v1/resolve?model=ID` | One catalog row, or a 404 `unknown_model` naming why. |
 | `GET /control/v1/candidates` | The registry's models ranked for a slot, as `wt profile slots candidates --json` ranks them. Query: `open_only=BOOL`, `provider=a,b`, `near=ID`, `per_provider=N` (needs `near`, else 400 `bad_request`). Answers `{"tiers_generated", "stale_sources", "candidates"}`: `tiers_generated` is the RFC 3339 time of the tiers file and is absent when there is none; `stale_sources` and `candidates` are always present. A candidate carries `id`, `provider`, `location`, `flags` (always a list) and, where they apply, `tier`, `confidence`, `score` (absent when unscored), `rated`, `open_weights`, `context`, `output_per_million`, `subscription`, `subscription_period`. |
 | `GET /control/v1/spend?start=T&end=T` | Per-model request, token and spend totals from LiteLLM's spend log, for the window between two RFC 3339 times (fractional seconds allowed; `wt stats` sends them, so its spend window ends at the report's exact instant; both required, else 400 `bad_request`; a `+` in an RFC 3339 offset must be URL-encoded as `%2B`, since a bare `+` decodes to a space and the request is a 400): `{"rows", "unattributed"}`, `rows` always present, `unattributed` the requests logged without a model. The database address is read on the host and never sent; see the 503 codes below. |
+| `GET /control/v1/usage?since=SECONDS` | The usage report `wt usage` prints ([wt-usage.md](wt-usage.md)): every registry alias's chain joined with what LiteLLM's spend log says each target served, then the served models. `since` is required, whole seconds from 60 to 7776000 (1 minute to 90 days); the server computes the window `(as_of - since, as_of]` from its own clock and returns `as_of`. Answers 200 `modelapi.UsageReport` (`version`, `as_of`, `since_seconds`, `usage_status`, `usage_reason`, `aliases`, `models`; `aliases` and `models` always present) with `usage_status` `ok`, `not_configured` (nothing names the database; no `usage_reason`, since the cause can name host paths) or `unavailable` (named, the query failed or gave no answer within 8 s, a bound under the client's 10 s per-call timeout; `usage_reason` says which): the chains are listed with zero counts and `models` is `[]` even when the database is unreadable, so the database's state is never an HTTP error here (unlike `spend`'s 503s). A missing, non-integer or out-of-range `since` is a 400 `bad_request`. A server that predates the endpoint answers 404 `not_found`, which `wt usage` reads as "predates usage". It did not bump `schema`. |
 | `POST /control/v1/start` | Start a local model. Body `{"model", "allow_replace", "others"}`. Answers 202 with a job id. While a start of the same model is queued or running, the answer is that job's id instead of a new job (see [Jobs and client sessions](#jobs-and-client-sessions)). An alias id starts the alias's local target (below). |
 | `POST /control/v1/stop` | Stop a model. Body `{"model", "confirm_in_use", "session"}`. Answers 202 with a job id. A model that is not running is a succeeded no-op; an alias id fails (`failed`, `alias/x has nothing to stop; stop <target>`). `session` is the requester's own client session id: it does not count as a user of the model, so a session stopping a model only it uses needs no `confirm_in_use`. |
 | `GET /control/v1/jobs?model=ID` | The queued and running jobs of one model, or of every model without `model`, oldest first: `{"jobs": [...]}`. `jobs` is always present, `[]` when none is active. |
@@ -886,7 +888,7 @@ path or method the control API does not route also answers this object, with
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `bad_request` | A body that is not valid JSON or has trailing data, a missing `model`, an empty client session id |
+| 400 | `bad_request` | A body that is not valid JSON or has trailing data, a missing `model`, an empty client session id, a `usage` `since` that is missing, not whole seconds or outside 60 to 7776000 |
 | 401 | `unauthorized` | The token is missing or wrong |
 | 404 | `not_found` | No such control endpoint |
 | 404 | `unknown_model` | `resolve` of an id nothing knows |
@@ -1150,5 +1152,9 @@ No record at all (no server running) is silent: there is nothing to ask.
 
 The request and response shapes are pinned by
 [`docs/contracts/model-api.sample.json`](../../docs/contracts/model-api.sample.json),
-held by the `internal/modelapi` tests. Design:
+held by the `internal/modelapi` tests; its `usage` member is the answer of
+`GET /control/v1/usage` (`modelapi.UsageReport`), and the same report's two
+CLI documents are `usage-report.sample.json` and
+`usage-report.unavailable.sample.json` ([wt-usage.md](wt-usage.md#--json)).
+Design:
 [the session-split design](../../docs/superpowers/specs/2026-11-15-wt-model-session-split-design.md).

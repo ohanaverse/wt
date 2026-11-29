@@ -308,6 +308,7 @@ func TestOneShotCommandsRefuseNamingWtConfigAndNeverOpenTheEditor(t *testing.T) 
 		{"start", []string{"start", "openrouter/x/y"}, "nothing was started"},
 		{"stop", []string{"stop", "omlx/q"}, "nothing was stopped"},
 		{"model list --server", []string{"model", "list", "--server"}, "nothing was listed"},
+		{"usage", []string{"usage"}, "usage is not shown"},
 		{"smoke", []string{"smoke", "openrouter/x/y"}, smokeStill},
 		{"profile -M profile/", []string{"profile", "show", "-A", "claude", "-M", "profile/base"}, showStill},
 		{"profile slots add", []string{"profile", "slots", "add", "mine", "--slot", "sonnet=openrouter/x/y"}, slotEditStill},

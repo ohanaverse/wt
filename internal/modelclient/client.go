@@ -275,6 +275,34 @@ func (c *Client) Spend(ctx context.Context, start, end time.Time) (modelapi.Spen
 	return out, nil
 }
 
+// Usage reads what the proxy served over the last since (the server computes
+// the window from its own clock; whole seconds go on the wire). A server that
+// predates the endpoint answers 404 not_found: test IsCode(err,
+// modelapi.CodeNotFound). Every string of the report is cleaned.
+func (c *Client) Usage(ctx context.Context, since time.Duration) (modelapi.UsageReport, error) {
+	v := url.Values{"since": {strconv.FormatInt(int64(since/time.Second), 10)}}
+	var out modelapi.UsageReport
+	if err := c.checked(ctx, "GET", "/control/v1/usage", v, nil, &out); err != nil {
+		return out, err
+	}
+	out.AsOf, out.UsageStatus, out.UsageReason = clean(out.AsOf), clean(out.UsageStatus), clean(out.UsageReason)
+	for i := range out.Aliases {
+		a := &out.Aliases[i]
+		a.ID, a.RedirectTo = clean(a.ID), clean(a.RedirectTo)
+		for j := range a.Targets {
+			t := &a.Targets[j]
+			t.ID, t.Served, t.ProviderID = clean(t.ID), clean(t.Served), clean(t.ProviderID)
+			t.Location, t.LastSeen = clean(t.Location), clean(t.LastSeen)
+		}
+	}
+	for i := range out.Models {
+		m := &out.Models[i]
+		m.Model, m.ID, m.LastSeen = clean(m.Model), clean(m.ID), clean(m.LastSeen)
+		cleanAll(m.Via)
+	}
+	return out, nil
+}
+
 // SubmitStart asks the server to start a model and returns the job's id.
 func (c *Client) SubmitStart(ctx context.Context, req modelapi.StartRequest) (string, error) {
 	var ref modelapi.JobRef

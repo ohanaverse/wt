@@ -484,6 +484,22 @@ func TestStoredNativeStillRefusesAPinnedModel(t *testing.T) {
 	}
 }
 
+// TestStoredNativeRefusesWtUsage pins that `wt usage` reads the model server's
+// report, so a machine whose stored mode is native refuses it with the one
+// native-mode line (exit 1, nothing printed) instead of printing an empty
+// report.
+func TestStoredNativeRefusesWtUsage(t *testing.T) {
+	r := storedNativeHome(t)
+	out, code := r.run(t, "usage")
+	want := "wt: " + nativeRefusalText("usage is not shown")
+	if lines := wtLines(out); code != 1 || len(lines) != 1 || lines[0] != want {
+		t.Errorf("exit %d, wt lines %q; want 1 and exactly %q\n%s", code, lines, want, out)
+	}
+	if !strings.Contains(out, "wt config") {
+		t.Errorf("the refusal does not name wt config:\n%s", out)
+	}
+}
+
 // TestEnvPairOverridesAStoredNative pins rule 2 of the effective mode: a
 // WT_MODEL_URL plus a token in the environment is remote over a stored
 // native, so a script that points one invocation at a server keeps working

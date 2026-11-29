@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
 	"gopkg.in/yaml.v3"
 )
 
@@ -104,10 +105,7 @@ func BuildEntry(m config.Model, p config.Provider) (*yaml.Node, error) {
 	if !ok {
 		return nil, fmt.Errorf("provider %q has no LiteLLM mapping", p.ID)
 	}
-	model := pol.Prefix
-	if !pol.FixedModel {
-		model = pol.Prefix + m.ModelName
-	}
+	model := provider.RouteModel(pol, m.ModelName)
 	params := []kv{{"model", model}}
 	base := p.Auth.BaseURL
 	if base == "" && p.ID == "ollama" {

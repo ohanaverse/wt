@@ -71,6 +71,37 @@ func TestQueryKeepsTheConnectionOutOfArgv(t *testing.T) {
 	}
 }
 
+// TestQueryServedKeepsTheConnectionOutOfArgv verifies the served query hands
+// psql the connection string only through the environment, as Query does
+// (#282): nothing of it is in the arguments.
+func TestQueryServedKeepsTheConnectionOutOfArgv(t *testing.T) {
+	for _, dsn := range []string{
+		"postgresql://FAKEuser:FAKEpass@db.example:5432/FAKEdb?sslmode=require",
+		"host=db.example port=5432 user=FAKEuser password=FAKEpass dbname=FAKEdb",
+	} {
+		call := stubPsql(t, "[]", "", 0)
+		if _, err := QueryServed(context.Background(), dsn, winStart, winEnd); err != nil {
+			t.Fatalf("QueryServed(%q): %v", dsn, err)
+		}
+		wantArgs := []string{"-X", "-w", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-c", servedSQL(winStart, winEnd)}
+		if !slices.Equal(call.args, wantArgs) {
+			t.Errorf("args = %q\nwant %q", call.args, wantArgs)
+		}
+		argv := call.bin + "\n" + strings.Join(call.args, "\n")
+		for _, piece := range []string{dsn, "FAKE", "db.example", "5432", "postgres", "password", "-d"} {
+			if strings.Contains(argv, piece) {
+				t.Errorf("psql's arguments hold %q from the connection string: %q", piece, call.args)
+			}
+		}
+		if got, want := libpqVars(call.env)[0], "PGCONNECT_TIMEOUT=3"; got != want {
+			t.Errorf("first libpq variable = %q, want %q", got, want)
+		}
+		if !slices.Contains(call.env, "PGPASSWORD=FAKEpass") {
+			t.Errorf("the environment lacks the password: %q", libpqVars(call.env))
+		}
+	}
+}
+
 // TestQueryClearsInheritedLibpqVariables verifies psql's environment has no
 // PG* variable from wt's own: only the ones the connection string sets,
 // and wt's timeout and time zone. With -d gone, libpq fills everything the

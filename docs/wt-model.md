@@ -19,6 +19,7 @@ wt-model model edit <id> [--family F] [--tags a,b] [--location local|cloud] [--s
 wt-model model rm <id>... [--yes]
 wt-model alias list|set|rm ...    # registry aliases and priority groups; see "wt-model alias" below
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
+wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
 ```
 
 `wt-model served` and `wt-model warm` (what a provider serves, and loading a model
@@ -664,6 +665,22 @@ with one id fail the registry load, the one case where a bad alias does.
 **Launching.** `-M alias/<name>`, the picker and slot profiles list and launch an alias like a model. A launch with no pin never picks an alias: it launches the one launchable model, or, with several, hands a terminal launch to the picker and refuses one without a terminal. The picker lists aliases in their own band after the slot profiles and opens its cursor on one when it is the row the last launch picked (and not blocked) or, with no such row, the first row that is not blocked.
 
 The Aliases tab of `wt-model model` does the same set and remove on a terminal (see [The Aliases tab](#the-aliases-tab-wt-model-model)).
+
+## `wt-model usage`
+
+```text
+wt-model usage [--since DUR] [--json]
+```
+
+What each alias in the registry and each served model handled over a window
+(`--since` 1 minute to 90 days, default 1 hour): one block per alias, the
+four Claude slot aliases first, with every target of its chain and what it
+served, then a table of the served models. It reads the registry and
+LiteLLM's spend log directly, so it works with `wt-model serve` stopped, and
+writes nothing; a session machine reads the same report with `wt usage`,
+through the server. Exit 0 when the report was printed, 1 for a bad `--since`
+or usage it could not read (the chains still print, with no counts). Flags,
+the reading guide, the JSON document and exit codes: [wt-usage.md](wt-usage.md).
 
 ## `wt-model gateway`
 

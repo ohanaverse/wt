@@ -66,7 +66,21 @@ type Deps struct {
 	// Spend reads the LiteLLM spend log for [start, end). The database
 	// address stays inside the real function and never leaves the host.
 	Spend func(ctx context.Context, start, end time.Time) (spend.Result, error)
+	// Served reads the spend log grouped by requested model group and served
+	// model for the window (start, end] (the usage endpoint). nil answers
+	// "not configured"; the database address stays inside the real function.
+	Served func(ctx context.Context, start, end time.Time) ([]spend.ServedRow, error)
+	// UsageTimeout bounds the Served call of one usage request; zero is
+	// defaultUsageTimeout. A test shortens it.
+	UsageTimeout time.Duration
 }
+
+// defaultUsageTimeout bounds the usage endpoint's spend query. It is shorter
+// than a client's per-call timeout (modelping.DefaultTimeout, 10 s, which is
+// also spend's own psql deadline), so a database that hangs past connect is
+// answered as usage_status unavailable with a reason, chains included, before
+// the client gives up on the connection.
+const defaultUsageTimeout = 8 * time.Second
 
 // routePollEvery is how often the default Routed asks the gateway.
 const routePollEvery = 500 * time.Millisecond
@@ -125,6 +139,7 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 		},
 		TiersFile: tiers.LoadWithFreshness,
 		Spend:     realQuerySpend,
+		Served:    realQueryServed,
 	}
 }
 
@@ -152,6 +167,16 @@ func realQuerySpend(ctx context.Context, start, end time.Time) (spend.Result, er
 		return spend.Result{}, err
 	}
 	return spend.Query(ctx, dsn, start, end)
+}
+
+// realQueryServed is realQuerySpend's twin for the usage endpoint: the same
+// DSN rules, rows grouped by requested model group and served model.
+func realQueryServed(ctx context.Context, start, end time.Time) ([]spend.ServedRow, error) {
+	dsn, err := litellm.DatabaseURL()
+	if err != nil {
+		return nil, err
+	}
+	return spend.QueryServed(ctx, dsn, start, end)
 }
 
 // routeWaiter is the default Routed: it polls the gateway's model list. Its

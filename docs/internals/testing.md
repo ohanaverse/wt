@@ -98,6 +98,8 @@ wt profile show -A <agent> -M <id>   # dry-run profile resolution
 wt profile list                      # automatic profiles, then slot profiles with each one's static verdict
 wt profile show -A claude -M profile/<name>   # a slot profile: the picker's verdict, the slots, the --settings payload (key masked)
 wt stats [--window 7d] [--family F] [--json]  # survey table, then launches and LiteLLM spend per model
+wt usage --since 6h                  # usage by alias and served model, through the model server (reads only)
+wt-model usage --json                # the same report from the host's registry and spend log, as one JSON document (serve need not run)
 wt smoke <model-id> [--only claude,codex] [--prompt P] [--timeout 5m] [--json]
 wt worktrees --plain --no-fetch        # which worktrees and branches can go, with the proof (reads only)
 wt remove <path-or-branch> --dry-run --json   # what a removal would do; changes nothing (run real removals only in a scratch repo)

@@ -41,6 +41,7 @@ func TestFixtureMatchesTypes(t *testing.T) {
 		"problem_in_use":             &Problem{},
 		"candidates":                 &CandidateList{},
 		"spend":                      &SpendReport{},
+		"usage":                      &UsageReport{},
 		"error_spend_not_configured": &APIError{},
 		"error_spend_unavailable":    &APIError{},
 
@@ -82,6 +83,42 @@ func TestFixtureMatchesTypes(t *testing.T) {
 		if !reflect.DeepEqual(want, got) {
 			t.Errorf("%s does not round-trip:\nfixture: %s\nmarshal: %s", name, member, again)
 		}
+	}
+}
+
+// TestUsageReportListsAreNeverNull marshals a report built from empty (non-nil)
+// slices and checks every payload list is written as [] and none as null. It
+// matters because the style guide (J-rules) promises clients a list is always
+// an array, so a consumer never has to treat a missing list and an empty one
+// differently.
+func TestUsageReportListsAreNeverNull(t *testing.T) {
+	rep := UsageReport{
+		Version:     UsageVersion,
+		UsageStatus: UsageStatusOK,
+		Aliases:     []UsageAlias{{ID: "alias/a", Targets: []UsageTarget{}}},
+		Models:      []UsageModel{{Model: "m", Via: []string{}}},
+	}
+	b, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(b)
+	for _, want := range []string{`"targets":[]`, `"via":[]`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s lacks %s", got, want)
+		}
+	}
+	empty, err := json.Marshal(UsageReport{Aliases: []UsageAlias{}, Models: []UsageModel{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"aliases":[]`, `"models":[]`} {
+		if !strings.Contains(string(empty), want) {
+			t.Errorf("%s lacks %s", empty, want)
+		}
+	}
+	if strings.Contains(got, "null") || strings.Contains(string(empty), "null") {
+		t.Errorf("a list marshalled as null: %s / %s", got, empty)
 	}
 }
 

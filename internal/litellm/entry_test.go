@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
 	"gopkg.in/yaml.v3"
 )
 
@@ -331,5 +332,29 @@ func TestBuildEntryRecWithoutSecretRefUsesPlaceholder(t *testing.T) {
 	b, _ := yaml.Marshal(n)
 	if !strings.Contains(string(b), "api_key: not-needed") {
 		t.Errorf("entry lacks the placeholder key:\n%s", b)
+	}
+}
+
+// TestBuildEntryModelEqualsRouteModelFor holds the route writer and the usage
+// report to one rule: for every provider LiteLLM serves, the `model` string
+// BuildEntry writes into litellm_params is exactly provider.RouteModelFor's,
+// which the report matches logged requests against. Drift between the two
+// would attribute traffic to the wrong registry model.
+func TestBuildEntryModelEqualsRouteModelFor(t *testing.T) {
+	for id := range provider.Policies() {
+		p := config.Provider{ID: id, Auth: config.AuthConfig{Type: "none"}}
+		if id == provider.IDOpenRouter {
+			p.Auth = config.AuthConfig{Type: "api_key", SecretRef: "sk-test"}
+		}
+		m := config.Model{ID: id + "/some-model", ProviderID: id, ModelName: "some-model"}
+		node, err := BuildEntry(m, p)
+		if err != nil {
+			t.Fatalf("%s: BuildEntry: %v", id, err)
+		}
+		got := decode(t, node)["litellm_params"].(map[string]any)["model"]
+		want, ok := provider.RouteModelFor(id, m.ModelName)
+		if !ok || got != want {
+			t.Errorf("%s: BuildEntry model = %v, RouteModelFor = %q, %v", id, got, want, ok)
+		}
 	}
 }
