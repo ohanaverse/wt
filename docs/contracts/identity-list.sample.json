@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "catalog_version": "2026-11-29.0",
+  "overlay": "/Users/user_name/.config/wt-model/identity.toml",
+  "identities": [
+    {
+      "identity_name": "qwen3.8-27b",
+      "identity_family": "qwen3.8",
+      "vendor": "alibaba",
+      "models_dev_key": "alibaba/qwen3.8-27b",
+      "supersedes": [
+        "qwen3.8-27b-instruct"
+      ],
+      "checked_on": "2026-11-29",
+      "evidence": "model card names the omlx build, read 2026-11-29",
+      "source": "shipped+overlay",
+      "rows": [
+        {
+          "provider_id": "omlx",
+          "model_name": "Qwen3.8-27B-8bit",
+          "build": "8bit"
+        },
+        {
+          "provider_id": "ollama",
+          "model_name": "qwen3.8:27b",
+          "build": ""
+        }
+      ]
+    },
+    {
+      "identity_name": "glm-5",
+      "identity_family": "glm",
+      "vendor": "zai",
+      "models_dev_key": "zai/glm-5",
+      "supersedes": [],
+      "checked_on": "2026-11-29",
+      "evidence": "ollama library page read 2026-11-29",
+      "source": "shipped",
+      "rows": [
+        {
+          "provider_id": "ollama",
+          "model_name": "glm-5",
+          "build": ""
+        }
+      ]
+    }
+  ],
+  "notes": [
+    "identity: overlay /Users/user_name/.config/wt-model/identity.toml: entry \"clef\": evidence needs a date"
+  ]
+}

@@ -18,6 +18,7 @@ wt-model model add <provider> <name> --family F [--tags a,b] [--location local|c
 wt-model model edit <id> [--family F] [--tags a,b] [--location local|cloud] [--source manual|curated] [price flags]
 wt-model model rm <id>... [--yes]
 wt-model alias list|set|rm ...    # registry aliases and priority groups; see "wt-model alias" below
+wt-model identity list|resolve|add|suggest   # which registry rows are the same model; see "wt-model identity" below
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
 wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
 ```
@@ -54,6 +55,16 @@ every row fits on one line with it, and `SIZE` only while it leaves `MODEL` at
 least 20 columns (or all its ids need, when that is less). A model id is never cut — one too long for its column gets a
 line of its own, above its cells. When a column is left out, a note on stderr
 says so. Into a pipe every column is printed, one model per line.
+
+`--json` gives each row two more keys, `identity_name` and `identity_family`,
+the identity catalog's answer for that row ([`wt-model identity`](#wt-model-identity));
+both are `""` for a row the catalog does not list, and a row's own `family`
+keeps its registry meaning. The text listing prints one line on stderr saying
+how many rows have no identity and pointing at `wt-model identity suggest`
+(the `native` rows, and claude's `opusplan`, are not counted). A problem found
+while reading the identity catalog (a dropped overlay entry, an unreadable
+overlay) is one `identity: ...` line on stderr, with `--json` too; stdout
+stays the listing or the document.
 
 A row whose `fetch` or `draft` is malformed in the registry — the value is not
 a table, or its `repo` or `local_path` is not a string — is still listed, and
@@ -665,6 +676,143 @@ with one id fail the registry load, the one case where a bad alias does.
 **Launching.** `-M alias/<name>`, the picker and slot profiles list and launch an alias like a model. A launch with no pin never picks an alias: it launches the one launchable model, or, with several, hands a terminal launch to the picker and refuses one without a terminal. The picker lists aliases in their own band after the slot profiles and opens its cursor on one when it is the row the last launch picked (and not blocked) or, with no such row, the first row that is not blocked.
 
 The Aliases tab of `wt-model model` does the same set and remove on a terminal (see [The Aliases tab](#the-aliases-tab-wt-model-model)).
+
+## `wt-model identity`
+
+An **identity** says that several registry rows are one underlying model: the
+omlx build, the ollama tag and the OpenRouter id of the same weights. It is a
+reviewed claim with the evidence it rests on, kept in a catalog, so a tool that
+meets the model under three ids can join them. It is not the registry's
+`family` (the hand-set grouping `-F` filters on); the catalog has its own two
+keys and they are always spelled `identity_name` and `identity_family`, never
+bare `name` or `family`.
+
+```text
+wt-model identity list [--json]
+wt-model identity resolve <provider_id>/<model_name> [--json]
+wt-model identity add <provider_id>/<model_name> --name NAME --evidence TEXT [--family FAMILY] [--dry-run]
+wt-model identity suggest [--json]
+```
+
+The catalog is the shipped one (embedded in `wt-model`, mirrored for readers at
+[`docs/contracts/identity-catalog.toml`](../../docs/contracts/identity-catalog.toml);
+it is code, not config, and `wt-model` never edits it) merged with your overlay,
+`identity.toml` in the wt-model home (`~/.config/wt-model/identity.toml`;
+`XDG_CONFIG_HOME` moves it, like the rest of the home). With no config home
+there is no overlay and the shipped catalog still works. The registry is never
+touched: no key or table is added to `registry.toml`, and `wt-model model add`
+does not consult the catalog. Matching is exact: a row belongs to an identity
+only when the catalog lists that `provider_id` and `model_name`, with no case
+folding, trimming or normalization. A row the catalog does not list is
+**unmatched**, which is not an error anywhere: the commands print it as
+unmatched, and every other command works as before.
+
+**`list`** prints one line per identity: `NAME`, `FAMILY`, `ROWS` (how many
+registry rows the catalog lists for it) and `SOURCE` (`shipped`, `overlay`, or
+`shipped+overlay` when your overlay added rows to a shipped identity). With
+`--json` it prints one document (`schema`, `catalog_version`, `overlay`,
+`identities[]` with every row, `evidence`, `checked_on`, `source`, and
+`notes[]`; every key is always written), pinned by
+[`identity-list.sample.json`](../../docs/contracts/identity-list.sample.json).
+An empty catalog prints one line saying so.
+
+**`resolve`** looks up one row and prints its `identity_name` and
+`identity_family`, two spaces apart. The argument is split at the first slash
+only, so a model name with slashes works. Exit 0 when the row has an identity;
+exit 1 when it has none (one line on stderr). With `--json` a well-formed
+argument prints the document (`provider_id`, `model_name`, `matched`,
+`identity_name`, `identity_family`) either way, empty strings for a miss; a
+malformed argument is a usage error with no document.
+
+**`add`** records one claim in the overlay: this row is (a build of) the
+identity `NAME`. A `NAME` the catalog does not know becomes a new identity
+whose family is `--family`, else the name; a known one gains the row and keeps
+its shipped family; a `--family` that differs from the known identity's family
+is refused (exit 1), and so is a `NAME` that a shipped identity has superseded
+(the message names the identity to add the row to). Today's date is stamped as
+`checked_on` and added to the evidence; when the identity already has an entry
+in your overlay, the new evidence is appended to that entry's as
+`; <evidence> (added YYYY-MM-DD)` and `checked_on` becomes that date. A row already listed under `NAME` changes nothing (the line says
+`already`); a row another identity owns is refused, naming it. The overlay is
+copied to the home's `backups/` directory before it is replaced, and the write
+takes the overlay's lock. `--dry-run` judges the claim the same way, prints what
+would change and writes nothing (no lock, no backup). With no config home there
+is no overlay to write and the command refuses. Exit 0 when the row was
+recorded or already was; exit 1 when it was refused, with nothing written. An
+overlay the parser reports any problem in (a dropped entry, an unknown key, a
+value of the wrong type) is left as it is, because a rewrite would delete what
+the parser skipped: fix it by hand first. `add` also refuses, writing nothing,
+when the new row would not resolve to `NAME` once the overlay is merged (an
+overlay identity the merge drops whole takes the row with it).
+
+**`suggest`** reads the registry and, for every row the catalog does not list,
+prints `<provider_id>/<model_name>  -> <identity_name>` when exactly one
+catalog identity has the same name once serving words (`mlx`, `4bit`, `cloud`,
+...) and punctuation are set aside, or `no proposal`. A row that by design
+never has an identity — every `native` row and claude's `opusplan` — is left
+out. It applies nothing: check
+a row against its model card, then record it with `add`. `--json` prints
+`{schema, suggestions[], notes[]}` (`provider_id`, `model_name`, and
+`identity_name`, empty for no proposal), pinned by
+[`identity-suggest.sample.json`](../../docs/contracts/identity-suggest.sample.json).
+Exit 0 when the report was printed.
+
+A problem found while reading the catalog is one `identity: ...` line on
+stderr for `resolve`, `add` and `wt-model model list` (text and `--json`
+alike: stdout stays the listing or the document). `list` and `suggest` print
+it on stderr in their text output, and under `--json` carry the lines in the
+document's `notes[]` instead.
+
+### What the overlay may do
+
+An overlay is a TOML file with `schema = 1` and `[[identity]]` entries (a
+`version` is optional there); an empty or whitespace-only file is an empty
+overlay. It may **add** a new identity, or **add rows** to a shipped one. It
+cannot change a shipped identity's metadata: an entry for a shipped identity
+whose `identity_family` disagrees keeps the shipped family, with a note naming
+both, and its rows are still added; its own `supersedes` or `models_dev_key`
+is ignored the same way, one note each. When the overlay extends a known
+identity, a row another identity already owns is dropped alone; a new overlay
+identity with such a row is dropped whole. An unknown key (a typo, at file,
+entry or row level) is a note and is ignored; the entry stays. A value of the
+wrong type (`checked_on = 2026-11-29` unquoted is a TOML date, not a string)
+drops only its entry. The catalog never fails a caller: an unreadable overlay
+or a bad entry is one `identity: ...` line on stderr (under `--json`, a
+`notes[]` entry in the `list` and `suggest` documents instead), and the rest
+of the catalog is used. An entry with no
+`identity_name` is named in a note by its position, `entry #N`. When `add`
+rewrites a symlinked overlay, the link is replaced by a regular file (mode
+0644); the file it pointed to is left as it was.
+
+Both names match `^[a-z0-9][a-z0-9.-]*$`. `identity_name`, `models_dev_key` and
+each `(provider_id, model_name)` pair are unique across the whole catalog
+(`models_dev_key` ignoring case, as modeltiers compares keys; the spelling as
+written is kept). A row's `build` is optional printable text of at most 40
+characters; `provider_id`, `model_name`, `vendor` and `models_dev_key` may not
+hold a control character.
+
+### The evidence rule
+
+Every entry carries `checked_on = "YYYY-MM-DD"` (a quoted string, not a TOML
+date) and an `evidence` that is non-empty and contains a `YYYY-MM-DD` date.
+Evidence says what the mapping rests on: a model card, a vendor page, a hash of
+the weights, a tool's own resolution. **A name or an architecture match alone is
+not evidence**; it is what `suggest` offers as a hint. An entry without
+evidence, or without a date in it, is dropped with a note.
+
+The two `model list --json` keys are described under
+[`wt-model model list`](#wt-model-model-list---json), pinned by
+[`model-list.sample.json`](../../docs/contracts/model-list.sample.json).
+
+Illustrative example (the identities are made up; your catalog differs, and
+`list` shows it):
+
+```text
+$ wt-model identity resolve omlx/Qwen3.8-27B-8bit
+qwen3.8-27b  qwen3.8
+$ wt-model identity add ollama/qwen3.8:27b --name qwen3.8-27b --evidence "publisher model card lists the Q4 build as example-org/Qwen3.8-27B-GGUF, read 2026-11-29" --dry-run
+would add row ollama/qwen3.8:27b to identity qwen3.8-27b in /Users/user_name/.config/wt-model/identity.toml
+```
 
 ## `wt-model usage`
 

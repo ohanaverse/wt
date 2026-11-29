@@ -1,0 +1,627 @@
+# Shipped identity catalog: which registry model rows are the same model.
+# Entries are added with evidence; wt-model never edits this file. Seeded
+# 2026-11-29 from modeltiers' resolutions and the reviewed draft
+# docs/superpowers/plans/2026-11-29-identity-seed-draft.toml.
+# Mirrored byte for byte in docs/contracts/identity-catalog.toml (a test
+# pins them equal): change both together.
+# Bump `version` on every change to this file; scoring files carry it.
+schema = 1
+version = "2026-11-29.2"
+
+[[identity]]
+identity_name = "beam-1.0-501b-a23b"
+identity_family = "beam-1.0"
+vendor = "reflection"
+models_dev_key = "reflection/beam-1.0-501b-a23b"
+checked_on = "2026-11-29"
+evidence = "ollama/beam:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (reflection/beam-1.0-501b-a23b); read 2026-11-29 from tiers.toml; openrouter/reflection/beam-1.0-501b-a23b: modeltiers resolved this row through the models.dev openrouter host row (reflection/beam-1.0-501b-a23b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "beam:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "reflection/beam-1.0-501b-a23b"
+
+[[identity]]
+identity_name = "claude-fable-5.1"
+identity_family = "claude-5.1"
+vendor = "anthropic"
+models_dev_key = "anthropic/claude-fable-5-1"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev openrouter host row (anthropic/claude-fable-5-1); read 2026-11-29 from tiers.toml; identity_family claude-5.1 is a guess by the point-release rule (one family per X.Y release); the alternatives are claude-fable (the models.dev family) and claude-5"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "anthropic/claude-fable-5.1"
+
+[[identity]]
+identity_name = "claude-fable-5.2"
+identity_family = "claude-5.2"
+vendor = "anthropic"
+models_dev_key = "anthropic/claude-fable-5-2"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row by name normalization (a unique token-sequence match to anthropic/claude-fable-5-2) and it is on its review list; read 2026-11-29; identity_family claude-5.2 is a guess by the same point-release rule as claude-fable-5.1; the alternatives are claude-fable and claude-5"
+
+  [[identity.rows]]
+  provider_id = "claude-subscription"
+  model_name = "claude-fable-5-2"
+
+[[identity]]
+identity_name = "claude-haiku-5.5"
+identity_family = "claude-5.5"
+vendor = "anthropic"
+models_dev_key = "anthropic/claude-haiku-5-5"
+checked_on = "2026-11-29"
+evidence = "claude-subscription/claude-haiku-5-5: modeltiers resolved this row by name normalization (a unique token-sequence match to anthropic/claude-haiku-5-5) and it is on its review list; read 2026-11-29; openrouter/anthropic/claude-haiku-5.5: modeltiers resolved this row through the models.dev openrouter host row (anthropic/claude-haiku-5-5); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "claude-subscription"
+  model_name = "claude-haiku-5-5"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "anthropic/claude-haiku-5.5"
+
+[[identity]]
+identity_name = "claude-opus-5.5"
+identity_family = "claude-5.5"
+vendor = "anthropic"
+models_dev_key = "anthropic/claude-opus-5-5"
+checked_on = "2026-11-29"
+evidence = "claude-subscription/claude-opus-5-5: modeltiers resolved this row by name normalization (a unique token-sequence match to anthropic/claude-opus-5-5) and it is on its review list; read 2026-11-29; openrouter/anthropic/claude-opus-5.5: modeltiers resolved this row through the models.dev openrouter host row (anthropic/claude-opus-5-5); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "claude-subscription"
+  model_name = "claude-opus-5-5"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "anthropic/claude-opus-5.5"
+
+[[identity]]
+identity_name = "claude-sonnet-5.5"
+identity_family = "claude-5.5"
+vendor = "anthropic"
+models_dev_key = "anthropic/claude-sonnet-5-5"
+checked_on = "2026-11-29"
+evidence = "claude-subscription/claude-sonnet-5-5: modeltiers resolved this row by name normalization (a unique token-sequence match to anthropic/claude-sonnet-5-5) and it is on its review list; read 2026-11-29; openrouter/anthropic/claude-sonnet-5.5: modeltiers resolved this row through the models.dev openrouter host row (anthropic/claude-sonnet-5-5); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "claude-subscription"
+  model_name = "claude-sonnet-5-5"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "anthropic/claude-sonnet-5.5"
+
+[[identity]]
+identity_name = "deepseek-v4-flash-0731"
+identity_family = "deepseek-v4"
+vendor = "deepseek"
+models_dev_key = "deepseek/deepseek-v4-flash-0731"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev openrouter host row (deepseek/deepseek-v4-flash-0731); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "deepseek/deepseek-v4-flash-0731"
+
+[[identity]]
+identity_name = "deepseek-v4-pro-0813"
+identity_family = "deepseek-v4"
+vendor = "deepseek"
+models_dev_key = "deepseek/deepseek-v4-pro-0813"
+checked_on = "2026-11-29"
+evidence = "ollama/deepseek-v4-pro:cloud: ollama :cloud and :0813-cloud shared digest 6ed7420bc3a4 on 2026-10-12; the registry config for :cloud names remote_model deepseek-v4-pro:0813; Epoch's runs of DeepSeek V4 Pro 0813 are all under model_version deepseek-v4-pro-0813; Arena publishes no model id, so its row is matched on the snapshot date in Arena's own label, (0813), which this key alone carries among the three deepseek-v4-pro keys; openrouter/deepseek/deepseek-v4-pro-0813: modeltiers resolved this row through the models.dev openrouter host row (deepseek/deepseek-v4-pro-0813); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "deepseek-v4-pro:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "deepseek/deepseek-v4-pro-0813"
+
+[[identity]]
+identity_name = "deepseek-v4.1-flash"
+identity_family = "deepseek-v4.1"
+vendor = "deepseek"
+models_dev_key = "deepseek/deepseek-v4.1-flash"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (deepseek/deepseek-v4.1-flash); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "deepseek-v4.1-flash:cloud"
+
+[[identity]]
+identity_name = "gemma-4-31b-it"
+identity_family = "gemma-4"
+vendor = "google"
+models_dev_key = "google/gemma-4-31b-it"
+checked_on = "2026-11-29"
+evidence = "ollama/gemma4:cloud: the ollama registry config for gemma4:cloud names remote_model gemma4:31b, and its manifest is byte for byte :31b-cloud's (sha256 ef09f235533c), read 2026-10-12; openrouter/google/gemma-4-31b-it: modeltiers resolved this row through the models.dev openrouter host row (google/gemma-4-31b-it); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "gemma4:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "google/gemma-4-31b-it"
+
+[[identity]]
+identity_name = "muse-glimmer-30b"
+identity_family = "muse-glimmer"
+vendor = "meta"
+models_dev_key = "meta/muse-glimmer-30b"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row by name normalization (a unique token-sequence match to meta/muse-glimmer-30b) and it is on its review list; read 2026-11-29; identity_family muse-glimmer is a guess: the Muse line (spark, glimmer, wonder, ember, image) has no shared generation token to group by"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "muse-glimmer:30b-mlx"
+
+[[identity]]
+identity_name = "muse-spark-open"
+identity_family = "muse-spark"
+vendor = "meta"
+models_dev_key = "meta/muse-spark-open"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (meta/muse-spark-open); read 2026-11-29 from tiers.toml; identity_family muse-spark is a guess: models.dev also has the closed muse-spark-1.1, -1.2 and -1.3, and the data does not show whether open is the same lineage"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "muse-spark-open:cloud"
+
+[[identity]]
+identity_name = "minimax-m2.7"
+identity_family = "minimax-m2.7"
+vendor = "minimax"
+models_dev_key = "minimax/MiniMax-M2.7"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev openrouter host row (minimax/MiniMax-M2.7); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "minimax/minimax-m2.7"
+
+[[identity]]
+identity_name = "minimax-m3"
+identity_family = "minimax-m3"
+vendor = "minimax"
+models_dev_key = "minimax/MiniMax-M3"
+checked_on = "2026-11-29"
+evidence = "ollama/minimax-m3:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (minimax/MiniMax-M3); read 2026-11-29 from tiers.toml; openrouter/minimax/minimax-m3: modeltiers resolved this row through the models.dev openrouter host row (minimax/MiniMax-M3); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "minimax-m3:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "minimax/minimax-m3"
+
+[[identity]]
+identity_name = "minimax-m3.1-flash"
+identity_family = "minimax-m3.1"
+vendor = "minimax"
+models_dev_key = "minimax/MiniMax-M3.1-Flash"
+checked_on = "2026-11-29"
+evidence = "ollama/minimax-m3.1-flash:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (minimax/MiniMax-M3.1-Flash); read 2026-11-29 from tiers.toml; openrouter/minimax/minimax-m3.1-flash: modeltiers resolved this row through the models.dev openrouter host row (minimax/MiniMax-M3.1-Flash); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "minimax-m3.1-flash:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "minimax/minimax-m3.1-flash"
+
+[[identity]]
+identity_name = "mistral-large-4"
+identity_family = "mistral-large-4"
+vendor = "mistral"
+models_dev_key = "mistral/mistral-large-4"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (mistral/mistral-large-4); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "mistral-large-4:cloud"
+
+[[identity]]
+identity_name = "kimi-k2.6"
+identity_family = "kimi-k2.6"
+vendor = "moonshotai"
+models_dev_key = "moonshotai/kimi-k2.6"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (moonshotai/kimi-k2.6); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "kimi-k2.6:cloud"
+
+[[identity]]
+identity_name = "kimi-k2.7-code"
+identity_family = "kimi-k2.7"
+vendor = "moonshotai"
+models_dev_key = "moonshotai/kimi-k2.7-code"
+checked_on = "2026-11-29"
+evidence = "ollama/kimi-k2.7-code:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (moonshotai/kimi-k2.7-code); read 2026-11-29 from tiers.toml; openrouter/moonshotai/kimi-k2.7-code: modeltiers resolved this row through the models.dev openrouter host row (moonshotai/kimi-k2.7-code); read 2026-11-29 from tiers.toml; identity_family kimi-k2.7 is a guess: models.dev has no plain kimi-k2.7 key and code is part of the name (its models.dev family is kimi-code), so the family has one member"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "kimi-k2.7-code:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "moonshotai/kimi-k2.7-code"
+
+[[identity]]
+identity_name = "kimi-k3"
+identity_family = "kimi-k3"
+vendor = "moonshotai"
+models_dev_key = "moonshotai/kimi-k3"
+checked_on = "2026-11-29"
+evidence = "ollama/kimi-k3:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (moonshotai/kimi-k3); read 2026-11-29 from tiers.toml; openrouter/moonshotai/kimi-k3: modeltiers resolved this row through the models.dev openrouter host row (moonshotai/kimi-k3); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "kimi-k3:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "moonshotai/kimi-k3"
+
+[[identity]]
+identity_name = "kimi-k3.1-pro"
+identity_family = "kimi-k3.1"
+vendor = "moonshotai"
+models_dev_key = "moonshotai/kimi-k3.1-pro"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (moonshotai/kimi-k3.1-pro); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "kimi-k3.1-pro:cloud"
+
+[[identity]]
+identity_name = "nemotron-3-super-120b-a12b"
+identity_family = "nemotron-3"
+vendor = "nvidia"
+models_dev_key = "nvidia/nemotron-3-super-120b-a12b"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (nvidia/nemotron-3-super-120b-a12b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "nemotron-3-super:cloud"
+
+[[identity]]
+identity_name = "nemotron-3-ultra-550b-a55b"
+identity_family = "nemotron-3"
+vendor = "nvidia"
+models_dev_key = "nvidia/nemotron-3-ultra-550b-a55b"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (nvidia/nemotron-3-ultra-550b-a55b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "nemotron-3-ultra:cloud"
+
+[[identity]]
+identity_name = "gpt-oss-120b"
+identity_family = "gpt-oss"
+vendor = "openai"
+models_dev_key = "openai/gpt-oss-120b"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (openai/gpt-oss-120b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "gpt-oss:120b-cloud"
+
+[[identity]]
+identity_name = "gpt-oss-20b"
+identity_family = "gpt-oss"
+vendor = "openai"
+models_dev_key = "openai/gpt-oss-20b"
+checked_on = "2026-11-29"
+evidence = "ollama/gpt-oss:20b: modeltiers resolved this row by name normalization (a unique token-sequence match to openai/gpt-oss-20b) and it is on its review list; read 2026-11-29; ollama/gpt-oss:20b-cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (openai/gpt-oss-20b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "gpt-oss:20b"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "gpt-oss:20b-cloud"
+
+[[identity]]
+identity_name = "flint"
+identity_family = "flint"
+vendor = "recursive"
+models_dev_key = "recursive/flint"
+checked_on = "2026-11-29"
+evidence = "ollama/flint:40b: the ollama library page for flint (https://ollama.com/library/flint) states 'Flint is a 39.8 billion-parameter mixture-of-experts model from Recursive' and links Recursive's Hugging Face repo RecursiveSI/flint, whose card has no base_model (the publisher's own release, not a fine-tune); flint:40b and flint:latest share manifest digest 39fc172e198d, its config has no remote_model (a local build), and the library's other tags (40b-a2b-gguf-nvfp4, -mlx-bf16, -q4_1, -qat-int4) are the same model at other encodings; models.dev has one Flint key, this one (row flint-40b-free), read 2026-10-21; rec/flint: modeltiers resolved this row by name normalization (a unique token-sequence match to recursive/flint) and it is on its review list; read 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "flint:40b"
+
+  [[identity.rows]]
+  provider_id = "rec"
+  model_name = "flint"
+
+[[identity]]
+identity_name = "hy4"
+identity_family = "hy4"
+vendor = "tencent"
+models_dev_key = "tencent/hy4"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (tencent/hy4); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "hy4:cloud"
+
+[[identity]]
+identity_name = "inkling-2-small"
+identity_family = "inkling-2"
+vendor = "thinkingmachines"
+models_dev_key = "thinkingmachines/inkling-2-small"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev ollama-cloud host row (thinkingmachines/inkling-2-small); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "inkling-2-small:cloud"
+
+[[identity]]
+identity_name = "mimo-v2.6-flash"
+identity_family = "mimo-v2.6"
+vendor = "xiaomi"
+models_dev_key = "xiaomi/mimo-v2.6-flash"
+checked_on = "2026-11-29"
+evidence = "ollama/mimo-v2.6-flash:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (xiaomi/mimo-v2.6-flash); read 2026-11-29 from tiers.toml; openrouter/xiaomi/mimo-v2.6-flash: modeltiers resolved this row through the models.dev openrouter host row (xiaomi/mimo-v2.6-flash); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "mimo-v2.6-flash:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "xiaomi/mimo-v2.6-flash"
+
+[[identity]]
+identity_name = "mimo-v2.6-pro"
+identity_family = "mimo-v2.6"
+vendor = "xiaomi"
+models_dev_key = "xiaomi/mimo-v2.6-pro"
+checked_on = "2026-11-29"
+evidence = "ollama/mimo-v2.6-pro:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (xiaomi/mimo-v2.6-pro); read 2026-11-29 from tiers.toml; openrouter/xiaomi/mimo-v2.6-pro: modeltiers resolved this row through the models.dev openrouter host row (xiaomi/mimo-v2.6-pro); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "mimo-v2.6-pro:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "xiaomi/mimo-v2.6-pro"
+
+[[identity]]
+identity_name = "glm-5.2"
+identity_family = "glm-5.2"
+vendor = "zhipuai"
+models_dev_key = "zhipuai/glm-5.2"
+checked_on = "2026-11-29"
+evidence = "ollama/glm-5.2:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (zhipuai/glm-5.2); read 2026-11-29 from tiers.toml; openrouter/z-ai/glm-5.2: modeltiers resolved this row through the models.dev openrouter host row (zhipuai/glm-5.2); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "glm-5.2:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "z-ai/glm-5.2"
+
+[[identity]]
+identity_name = "glm-5.3"
+identity_family = "glm-5.3"
+vendor = "zhipuai"
+models_dev_key = "zhipuai/glm-5.3"
+checked_on = "2026-11-29"
+evidence = "ollama/glm-5.3:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (zhipuai/glm-5.3); read 2026-11-29 from tiers.toml; openrouter/z-ai/glm-5.3: modeltiers resolved this row through the models.dev openrouter host row (zhipuai/glm-5.3); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "glm-5.3:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "z-ai/glm-5.3"
+
+[[identity]]
+identity_name = "glm-5.3-flash"
+identity_family = "glm-5.3"
+vendor = "zhipuai"
+models_dev_key = "zhipuai/glm-5.3-flash"
+checked_on = "2026-11-29"
+evidence = "ollama/glm-5.3-flash:cloud: modeltiers resolved this row through the models.dev ollama-cloud host row (zhipuai/glm-5.3-flash); read 2026-11-29 from tiers.toml; openrouter/z-ai/glm-5.3-flash: modeltiers resolved this row through the models.dev openrouter host row (zhipuai/glm-5.3-flash); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "glm-5.3-flash:cloud"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "z-ai/glm-5.3-flash"
+
+[[identity]]
+identity_name = "qwen3.5-397b-a17b"
+identity_family = "qwen3.5"
+vendor = "alibaba"
+models_dev_key = "alibaba/qwen3.5-397b-a17b"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev openrouter host row (alibaba/qwen3.5-397b-a17b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "qwen/qwen3.5-397b-a17b"
+
+[[identity]]
+identity_name = "qwen3.6-27b"
+identity_family = "qwen3.6"
+vendor = "alibaba"
+models_dev_key = "alibaba/qwen3.6-27b"
+checked_on = "2026-11-29"
+evidence = "mtplx/Youssofal/Qwen3.6-27B-MTPLX-Optimized-Quality: The MTPLX repo's mtplx_build_metadata.json and mtplx_upload_manifest.json name base repo mlx-community/Qwen3.6-27B-8bit (revision c5a593c1475a746e43a543b0a02bd2b357e5745f), and its README and mtplx_runtime.json describe a flat 8-bit affine group64 quantization with an added MTP draft sidecar; its README names the base model Qwen/Qwen3.6-27B. mlx-community/Qwen3.6-27B-8bit has Hugging Face base_model Qwen/Qwen3.6-27B, relation quantized. The repo's own card gives no base_model. idkeys Qwen3.6-27B gave alibaba/qwen3.6-27b x25 (and one row with no key). Read 2026-10-21; ollama/qwen3.6:27b-mlx, omlx/Qwen3.6-27B-4bit, omlx/Qwen3.6-27B-8bit: modeltiers resolved these rows by name normalization (a unique token-sequence match to alibaba/qwen3.6-27b) and they are on its review list; read 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "mtplx"
+  model_name = "Youssofal/Qwen3.6-27B-MTPLX-Optimized-Quality"
+  build = "8bit+mtp"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "qwen3.6:27b-mlx"
+
+  [[identity.rows]]
+  provider_id = "omlx"
+  model_name = "Qwen3.6-27B-4bit"
+  build = "4bit"
+
+  [[identity.rows]]
+  provider_id = "omlx"
+  model_name = "Qwen3.6-27B-8bit"
+  build = "8bit"
+
+[[identity]]
+identity_name = "qwen3.6-35b-a3b"
+identity_family = "qwen3.6"
+vendor = "alibaba"
+models_dev_key = "alibaba/qwen3.6-35b-a3b"
+checked_on = "2026-11-29"
+evidence = "mtplx/Youssofal/Qwen3.6-35B-A3B-MTPLX-Optimized-Balance, ollama/qwen3.6:35b-mlx: ollama :35b-mlx and :35b-a3b-nvfp4 shared digest e92a3e94bbca on 2026-10-12. The MTPLX repo's mtplx_runtime.json names base_trunk mlx-community/Qwen3.6-35B-A3B-6bit and a forge_recipe that is a quantization (body_bits 6, source_format mlx_affine); that repo's Hugging Face base_model is Qwen/Qwen3.6-35B-A3B, relation quantized; omlx/Qwen3.6-35B-A3B-6bit: modeltiers resolved this row by name normalization (a unique token-sequence match to alibaba/qwen3.6-35b-a3b) and it is on its review list; read 2026-11-29; openrouter/qwen/qwen3.6-35b-a3b: modeltiers resolved this row through the models.dev openrouter host row (alibaba/qwen3.6-35b-a3b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "mtplx"
+  model_name = "Youssofal/Qwen3.6-35B-A3B-MTPLX-Optimized-Balance"
+  build = "6bit+mtp"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "qwen3.6:35b-mlx"
+  build = "nvfp4"
+
+  [[identity.rows]]
+  provider_id = "omlx"
+  model_name = "Qwen3.6-35B-A3B-6bit"
+  build = "6bit"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "qwen/qwen3.6-35b-a3b"
+
+[[identity]]
+identity_name = "qwen3.8-27b"
+identity_family = "qwen3.8"
+vendor = "alibaba"
+models_dev_key = "alibaba/qwen3.8-27b"
+checked_on = "2026-11-29"
+evidence = "mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality: Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized, read 2026-10-12; mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed: Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized (tag base_model:quantized:Qwen/Qwen3.8-27B), and the repo's mtplx_runtime.json names base_trunk Qwen/Qwen3.8-27B; models.dev rows with id Qwen/Qwen3.8-27B all carry this one key, read 2026-10-21; ollama/qwen3.8:27b-mlx, omlx/Qwen3.8-27B-8bit, omlx/mlx-community/Qwen3.8-27B-4bit: modeltiers resolved these rows by name normalization (a unique token-sequence match to alibaba/qwen3.8-27b) and they are on its review list; read 2026-11-29; openrouter/qwen/qwen3.8-27b: modeltiers resolved this row through the models.dev openrouter host row (alibaba/qwen3.8-27b); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "mtplx"
+  model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality"
+  build = "8bit+mtp"
+
+  [[identity.rows]]
+  provider_id = "mtplx"
+  model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed"
+  build = "mtp"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "qwen3.8:27b-mlx"
+
+  [[identity.rows]]
+  provider_id = "omlx"
+  model_name = "Qwen3.8-27B-8bit"
+  build = "8bit"
+
+  [[identity.rows]]
+  provider_id = "omlx"
+  model_name = "mlx-community/Qwen3.8-27B-4bit"
+  build = "4bit"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "qwen/qwen3.8-27b"
+
+[[identity]]
+identity_name = "qwen3.8-flash"
+identity_family = "qwen3.8"
+vendor = "alibaba"
+models_dev_key = "alibaba/qwen3.8-flash"
+checked_on = "2026-11-29"
+evidence = "modeltiers resolved this row through the models.dev openrouter host row (alibaba/qwen3.8-flash); read 2026-11-29 from tiers.toml"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "qwen/qwen3.8-flash"
+
+[[identity]]
+identity_name = "qwen3.8-flash-next"
+identity_family = "qwen3.8-flash-next"
+checked_on = "2026-11-29"
+evidence = "no registry row and no score on 2026-11-29; the draft names this row ahead of its registration; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "sushi"
+  model_name = "beamster/Qwen3.8-Flash-Next-Sushi-STQ-2.75bpw"
+  build = "2.75bpw"
+
+[[identity]]
+identity_name = "nex-n2.5-pro"
+identity_family = "nex-n2.5"
+checked_on = "2026-11-29"
+evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "openrouter"
+  model_name = "nex-agi/nex-n2.5-pro:free"
+
+[[identity]]
+identity_name = "clef"
+identity_family = "clef"
+checked_on = "2026-11-29"
+evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29; identity_family clef is a guess: there is no models.dev record, and the registry's catalog_name clef is all that is known"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "clef:cloud"
+
+[[identity]]
+identity_name = "nemotron-3.5-bolt"
+identity_family = "nemotron-3.5"
+checked_on = "2026-11-29"
+evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29; identity_family nemotron-3.5 is a guess: the model is not in models.dev (which lists nemotron-3.5-lightning, -super-vl-120b-a12b and -content-safety), and :latest is a floating tag"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "nemotron-3.5-bolt:latest"
+
+[[identity]]
+identity_name = "inkling-2-mini"
+identity_family = "inkling-2"
+checked_on = "2026-11-29"
+evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "inkling-2-mini:26b-a5b-nvfp4"
+  build = "nvfp4"

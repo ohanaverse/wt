@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // gatewayHome points the wt-model home at a scratch directory and writes body
@@ -171,5 +172,36 @@ func TestSetGatewayPassthroughWritesThroughASymlink(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(target); !strings.Contains(string(got), "subscription_passthrough = true") {
 		t.Errorf("the target was not written:\n%s", got)
+	}
+}
+
+// TestBackupHomeFileKeepsTheConfigName pins that generalising the backup
+// helper left config.toml's copies named as before (config.toml.bak-<stamp>,
+// a second one in the same second numbered -2), and that another file under
+// the home is copied under its own base name, mode 0600.
+func TestBackupHomeFileKeepsTheConfigName(t *testing.T) {
+	path := gatewayHome(t, "[gateway]\nsubscription_passthrough = true\n")
+	now := time.Date(2026, 11, 29, 10, 11, 12, 0, time.Local)
+	dir := filepath.Join(ModelHome(), "backups")
+
+	first, err := BackupHomeFile(path, now)
+	if err != nil || first != filepath.Join(dir, "config.toml.bak-20261129-101112") {
+		t.Fatalf("first backup = %q, %v", first, err)
+	}
+	second, err := BackupHomeFile(path, now)
+	if err != nil || second != first+"-2" {
+		t.Fatalf("second backup in the same second = %q, %v; want %q", second, err, first+"-2")
+	}
+
+	other := filepath.Join(ModelHome(), "identity.toml")
+	if err := os.WriteFile(other, []byte("schema = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := BackupHomeFile(other, now)
+	if err != nil || got != filepath.Join(dir, "identity.toml.bak-20261129-101112") {
+		t.Fatalf("identity.toml backup = %q, %v", got, err)
+	}
+	if st, _ := os.Stat(got); st.Mode().Perm() != 0o600 {
+		t.Errorf("backup mode = %v, want 0600", st.Mode().Perm())
 	}
 }

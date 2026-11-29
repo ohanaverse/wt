@@ -88,13 +88,18 @@ func SetGatewayPassthrough(on bool) (GatewayWrite, error) {
 	return res, nil
 }
 
-// backupHomeConfig copies the file at src, byte for byte, to
-// <wt-model home>/backups/config.toml.bak-<date>-<time> and returns that
-// path. The directory is 0700 and the copy 0600 (the file can hold a
-// credential helper's file name, and the backup is kept after the original
-// changes); a second backup in the same second takes a numbered name, never
-// overwriting the first.
+// backupHomeConfig is BackupHomeFile for the home's config.toml.
 func backupHomeConfig(src string, now time.Time) (string, error) {
+	return BackupHomeFile(src, now)
+}
+
+// BackupHomeFile copies the file at src, byte for byte, to
+// <wt-model home>/backups/<base of src>.bak-<date>-<time> and returns that
+// path (config.toml gives config.toml.bak-...). The directory is 0700 and the
+// copy 0600 (the file can hold a credential helper's file name, and the
+// backup is kept after the original changes); a second backup in the same
+// second takes a numbered name, never overwriting the first.
+func BackupHomeFile(src string, now time.Time) (string, error) {
 	data, err := os.ReadFile(src)
 	if err != nil {
 		return "", err
@@ -103,7 +108,7 @@ func backupHomeConfig(src string, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	base := filepath.Join(dir, "config.toml.bak-"+now.Format("20060102-150405"))
+	base := filepath.Join(dir, filepath.Base(src)+".bak-"+now.Format("20060102-150405"))
 	path := base
 	for i := 2; ; i++ {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
@@ -39,6 +40,10 @@ func modelListCmd(h *host) *cobra.Command {
 			"  RUNNING  run, load (omlx is still loading it), blank, or ? (could not tell)\n\n" +
 			"SIZE and PATH are shown when the terminal is wide enough for them; --json\n" +
 			"always has them (size_bytes, path).\n\n" +
+			"--json also gives each row identity_name and identity_family from the identity\n" +
+			"catalog (`wt-model identity`), both \"\" for a row the catalog does not list;\n" +
+			"the text listing says how many rows have none. A problem found while\n" +
+			"reading the catalog is one line on stderr, with --json too.\n\n" +
 			"A model whose fetch or draft is malformed in the registry (not a table, or a\n" +
 			"repo or local_path that is not a string) is still listed, with that value\n" +
 			"read as absent; a line on stderr names the row and the problem, and --json\n" +
@@ -56,7 +61,12 @@ func modelListCmd(h *host) *cobra.Command {
 			if loadErr != nil {
 				return config.ConfigError(loadErr)
 			}
-			return runModelList(cmd.OutOrStdout(), cmd.ErrOrStderr(), h.probeInventory, cfg, asJSON, h.stdoutWidth())
+			// One catalog read per run, not per row. Its notes go to stderr
+			// in both modes, so --json's stdout stays the document alone.
+			loaded := h.identityLoad()
+			printIdentityNotes(cmd.ErrOrStderr(), loaded.Notes)
+			ids := identityLookup(loaded)
+			return runModelListWith(cmd.OutOrStdout(), cmd.ErrOrStderr(), h.probeInventory, cfg, asJSON, h.stdoutWidth(), ids)
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "machine-readable output, with size_bytes and path for every row")
@@ -73,14 +83,19 @@ type modelListJSON struct {
 }
 
 type modelListRow struct {
-	ID         string   `json:"id"`
-	Family     string   `json:"family"`
-	ProviderID string   `json:"provider_id"`
-	ModelName  string   `json:"model_name"`
-	Location   string   `json:"location"`
-	Tags       []string `json:"tags"`
-	Registered bool     `json:"registered"`
-	Status     string   `json:"status"`
+	ID         string `json:"id"`
+	Family     string `json:"family"`
+	ProviderID string `json:"provider_id"`
+	ModelName  string `json:"model_name"`
+	// IdentityName and IdentityFamily are the identity catalog's answer for
+	// this row (wt-model identity), "" when the catalog does not list it.
+	// Always written; the registry's free-form family above is unrelated.
+	IdentityName   string   `json:"identity_name"`
+	IdentityFamily string   `json:"identity_family"`
+	Location       string   `json:"location"`
+	Tags           []string `json:"tags"`
+	Registered     bool     `json:"registered"`
+	Status         string   `json:"status"`
 	// Running is "run", "load", "" or "?", as the text table prints it.
 	Running string `json:"running"`
 	// SizeBytes and Path are null when wt does not know them.
@@ -96,10 +111,39 @@ type modelListRow struct {
 	Malformed []string `json:"malformed"`
 }
 
-// runModelList prints the listing for cfg from one round of probe (the
-// host's probeInventory seam) at width (0: no limit).
+// identityLookup answers "which identity is this registry row" from a loaded
+// catalog: the identity_name and identity_family, both "" for a row the
+// catalog does not list.
+func identityLookup(l identity.Loaded) func(providerID, modelName string) (name, family string) {
+	cat := &l.Catalog
+	return func(providerID, modelName string) (string, string) {
+		e, ok := cat.Resolve(providerID, modelName)
+		if !ok {
+			return "", ""
+		}
+		return e.Name, e.Family
+	}
+}
+
+// runModelList is runModelListWith with no identity catalog: both identity
+// keys are "" and no note about rows without one is printed. Only tests call
+// it; the command goes through runModelListWith with the host's catalog.
 func runModelList(out, errOut io.Writer, probe func(*config.Config) localmodels.Snapshot, cfg *config.Config, asJSON bool, width int) error {
+	return runModelListWith(out, errOut, probe, cfg, asJSON, width, nil)
+}
+
+// runModelListWith prints the listing for cfg from one round of probe (the
+// host's probeInventory seam) at width (0: no limit). ids maps a row's
+// provider id and model name to its identity (identityLookup); nil means no
+// catalog.
+func runModelListWith(out, errOut io.Writer, probe func(*config.Config) localmodels.Snapshot, cfg *config.Config, asJSON bool, width int, ids func(providerID, modelName string) (name, family string)) error {
 	snap := probe(cfg)
+	identityOf := func(r modeladmin.Row) (name, family string) {
+		if ids == nil {
+			return "", ""
+		}
+		return ids(r.ProviderID, r.ModelName)
+	}
 	rows := modeladmin.Rows(cfg, snap)
 	if asJSON {
 		doc := modelListJSON{Registry: config.RegistryPath(), Models: []modelListRow{}, Providers: map[string]string{}}
@@ -107,8 +151,10 @@ func runModelList(out, errOut io.Writer, probe func(*config.Config) localmodels.
 			doc.Providers[f] = string(st)
 		}
 		for _, r := range rows {
+			idName, idFamily := identityOf(r)
 			jr := modelListRow{
-				ID: r.ID, Family: r.Family, ProviderID: r.ProviderID, ModelName: r.ModelName, Location: r.Location,
+				ID: r.ID, Family: r.Family, ProviderID: r.ProviderID, ModelName: r.ModelName,
+				IdentityName: idName, IdentityFamily: idFamily, Location: r.Location,
 				Tags: append([]string{}, r.Tags...), Registered: r.Registered, Status: string(r.Status), Running: r.Running,
 				Target: r.Target, Draft: r.Draft, Malformed: append([]string{}, r.Malformed...),
 				ServeArgs: slices.Clone(r.ServeArgs),
@@ -153,7 +199,34 @@ func runModelList(out, errOut io.Writer, probe func(*config.Config) localmodels.
 		fmt.Fprintf(errOut, "(%s not shown at this width; `wt-model model list --json` has every column)\n", dropped)
 	}
 	noteMalformed(errOut, cfg)
+	noteNoIdentity(errOut, rows, ids)
 	return nil
+}
+
+// noteNoIdentity prints one line saying how many rows the catalog does not
+// list, and where to find them. A row that has no identity by design
+// (identity.NoIdentity: claude/native) is not counted, and with no catalog
+// (nil ids) nothing is said.
+func noteNoIdentity(errOut io.Writer, rows []modeladmin.Row, ids func(providerID, modelName string) (name, family string)) {
+	if ids == nil {
+		return
+	}
+	n := 0
+	for _, r := range rows {
+		if identity.NoIdentity(r.ProviderID, r.ModelName) {
+			continue
+		}
+		if name, _ := ids(r.ProviderID, r.ModelName); name == "" {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+	case 1:
+		fmt.Fprintln(errOut, "1 model has no identity (wt-model identity suggest lists them)")
+	default:
+		fmt.Fprintf(errOut, "%d models have no identity (wt-model identity suggest lists them)\n", n)
+	}
 }
 
 // noteMalformed prints one line for each registry row whose fetch or draft

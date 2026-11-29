@@ -12,6 +12,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/hoststop"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
@@ -154,6 +155,16 @@ type seams struct {
 	// usageNow is the clock the report's as_of reads.
 	usageNow func() time.Time
 
+	// The `wt-model identity` seams (identity.go). testHost loads an empty
+	// catalog and fixes the clock (2026-11-29 09:30 UTC), so no test reads
+	// the overlay on the developer's machine.
+
+	// identityLoad is the identity catalog: the shipped one merged with the
+	// overlay in the wt-model home (identity.Load over DefaultOverlayPath).
+	identityLoad func() identity.Loaded
+	// identityNow is the clock `identity add` stamps into the overlay.
+	identityNow func() time.Time
+
 	// The seams of serve's subscription hazard check (decision 5 of the
 	// phase 3 plan), run at start when [gateway] subscription_passthrough is
 	// on. testHost answers with a clean proxy, so no serve test reads the
@@ -179,6 +190,8 @@ func newHost() *host {
 		cloudFetch:      realCloudFetch,
 		cloudSyncNow:    time.Now,
 		usageNow:        time.Now,
+		identityNow:     time.Now,
+		identityLoad:    func() identity.Loaded { return identity.Load(identity.DefaultOverlayPath()) },
 		usageQuery:      realUsageQuery,
 		tiersIndex:      tiers.Load,
 		clientSessions:  aliasSessionReader,

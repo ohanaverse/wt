@@ -15,6 +15,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/hoststop"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
@@ -103,6 +104,10 @@ func testHost() *host {
 		return nil, errors.New("usageQuery not stubbed in this test")
 	}
 	h.usageNow = func() time.Time { return time.Time{} }
+	// `wt-model identity`: an empty catalog and no overlay; a test that needs
+	// one sets identityLoad (identityHost, identity_test.go).
+	h.identityLoad = func() identity.Loaded { return identity.Loaded{} }
+	h.identityNow = func() time.Time { return time.Date(2026, 11, 29, 9, 30, 0, 0, time.UTC) }
 	// serve's subscription hazard check: a clean proxy, so no test reads the
 	// real plist or dials a proxy (tests that want a hazard set their own).
 	h.ProxyEnv = func() litellm.ProxyEnv { return litellm.ProxyEnvOf("testHost", nil) }
