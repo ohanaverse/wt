@@ -105,8 +105,8 @@ func (claudeDriver) Build(m config.Model, yolo bool, r Route) LaunchCmd {
 	lc.Args = append(lc.Args, "--model", r.ModelRef)
 	lc.Env = append(lc.Env, claudeSingleModelSlotEnv(r.ModelRef, m)...)
 	// Claude Code does not know this model's window and would assume 200K:
-	// declare the one tiers.toml records, when it has one and the user has
-	// not set their own (#405).
+	// declare the one the model server reports (the registry's context_window),
+	// when there is one and the user has not set their own (#405).
 	if w := claudeWindowEnv(m); w != "" {
 		lc.Env = append(lc.Env, w)
 	}

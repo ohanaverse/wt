@@ -8,7 +8,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionreg"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
 
@@ -22,7 +21,7 @@ import (
 // malformed alias, or one config.AliasFault rejects, is a block row naming
 // its fault; one whose id lacks the alias/ prefix gets no row (servedAliasID:
 // the id may be a model's, whose own row stands). routed is the gateway's id set (nil: unknown, read as routed).
-func aliasRows(cfg *config.Config, models []modelapi.Row, ix tiers.Index, sessions *sessionreg.Registry, routed map[string]bool, orderBase int) []modelapi.Row {
+func aliasRows(cfg *config.Config, models []modelapi.Row, sessions *sessionreg.Registry, routed map[string]bool, orderBase int) []modelapi.Row {
 	if len(cfg.Aliases) == 0 {
 		return nil
 	}
@@ -67,7 +66,7 @@ func aliasRows(cfg *config.Config, models []modelapi.Row, ix tiers.Index, sessio
 			}
 			row.Targets = append(row.Targets, at)
 		}
-		row.Context, _ = windows.Alias(cfg, a, ix)
+		row.Context, _ = windows.Alias(cfg, a)
 		row.Protocols = sharedProtocols(row.Targets, rows)
 		copyTier(&row, row.Targets, rows)
 		if fault := config.AliasFault(cfg, a); fault != nil {

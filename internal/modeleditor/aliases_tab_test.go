@@ -10,7 +10,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // aliasTabRegistry is tabRegistry plus a native provider and model, three
@@ -107,7 +106,6 @@ func (am *aliasMachine) deps() AliasDeps {
 			return am.routed, am.routeWarn
 		},
 		Sessions: func(context.Context) (map[string]int, error) { return am.sessions, am.sessErr },
-		Index:    func() tiers.Index { return tiers.Index{} },
 	}
 }
 

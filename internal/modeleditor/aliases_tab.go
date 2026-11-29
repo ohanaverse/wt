@@ -15,7 +15,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
 )
 
@@ -77,11 +76,10 @@ type aliasesTab struct {
 	// tgtWidth is the longest targets text, the TARGETS column's width when
 	// nothing is cut.
 	tgtWidth int
-	// cfg and ix are what the last read loaded; the form validates against
-	// them (the write checks again under the registry lock). Never nil once
+	// cfg is what the last read loaded; the form validates against it
+	// (the write checks again under the registry lock). Never nil once
 	// loaded.
 	cfg   *config.Config
-	ix    tiers.Index
 	views []modeladmin.AliasView
 	// routed is nil when the database was not read; routeWarn says why.
 	routed    map[string]bool
@@ -111,7 +109,6 @@ type aliasesLoadedMsg struct {
 	gen       int
 	cfg       *config.Config
 	err       error
-	ix        tiers.Index
 	routed    map[string]bool
 	routeWarn string
 	sessions  map[string]int
@@ -172,7 +169,7 @@ func targetsText(v modeladmin.AliasView) string {
 	return visible(strings.Join(parts, ","))
 }
 
-// loadAliasesCmd reads the config, the tiers index, LiteLLM's routes and the
+// loadAliasesCmd reads the config, LiteLLM's routes and the
 // server's sessions once, off the update loop.
 func (m *model) loadAliasesCmd() tea.Cmd {
 	al := &m.aliases
@@ -186,7 +183,7 @@ func (m *model) loadAliasesCmd() tea.Cmd {
 		if cfg == nil {
 			cfg = &config.Config{}
 		}
-		msg := aliasesLoadedMsg{gen: gen, cfg: cfg, err: err, ix: deps.Index()}
+		msg := aliasesLoadedMsg{gen: gen, cfg: cfg, err: err}
 		msg.routed, msg.routeWarn = deps.Routed(ctx, cfg)
 		msg.sessions, msg.sessErr = deps.Sessions(ctx)
 		return msg
@@ -251,10 +248,10 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 	if al.selectID != "" {
 		keep = al.selectID
 	}
-	al.cfg, al.ix, al.routed, al.routeWarn, al.sessions, al.sessErr = msg.cfg, msg.ix, msg.routed, msg.routeWarn, msg.sessions, msg.sessErr
+	al.cfg, al.routed, al.routeWarn, al.sessions, al.sessErr = msg.cfg, msg.routed, msg.routeWarn, msg.sessions, msg.sessErr
 	al.loaded, al.busy, al.selectID = true, false, ""
 	al.status = strings.TrimSuffix(strings.TrimSuffix(al.status, aliasesReading), "\n")
-	al.views = modeladmin.AliasViews(al.cfg, al.ix)
+	al.views = modeladmin.AliasViews(al.cfg)
 	cells := make([][]string, len(al.views))
 	targets := make([]string, len(al.views))
 	for i, v := range al.views {

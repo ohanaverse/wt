@@ -33,10 +33,10 @@ func ToModel(r modelapi.Row) config.Model {
 		m.Cost.CachePricePerMillion = r.Price.Cache
 		m.Cost.OutputPricePerMillion = r.Price.Output
 	}
-	// Every row's window: a cloud model's from the host's tiers.toml, any
-	// model's own registry context_window, an alias's minimum over its
-	// targets (0 when one is unknown). The server decides; claude's window
-	// rules read it (#626).
+	// Every row's window: the model's own registry context_window, whatever
+	// its location, or an alias's minimum over its targets (0 when one has
+	// none). Never tiers.toml. The server decides; claude's window rules
+	// read it (#626).
 	m.HostContext = r.Context
 	if r.Context <= 0 && r.Kind == modelapi.KindAlias {
 		for _, t := range r.Targets {

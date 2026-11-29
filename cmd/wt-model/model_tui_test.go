@@ -13,7 +13,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // TestWtModelModelOpensTheModelsTab verifies `wt-model model`, on a terminal,
@@ -60,8 +59,7 @@ func TestWtModelModelOpensTheModelsTab(t *testing.T) {
 // TestWtModelModelWiresTheAliasesTab verifies the Aliases tab is handed this
 // package's own seams, each asked with an answer no real function would give:
 // the routes through routedAliases, the sessions through clientSessions over
-// the runtime record (an unread server arrives as an error), the windows'
-// index through tiersIndex.
+// the runtime record (an unread server arrives as an error).
 func TestWtModelModelWiresTheAliasesTab(t *testing.T) {
 	modelHome(t, writeRegistry)
 	h := testHost()
@@ -73,12 +71,11 @@ func TestWtModelModelWiresTheAliasesTab(t *testing.T) {
 		*u = unread
 		return func() map[string]int { return map[string]int{"alias/marker": 3} }
 	}
-	h.tiersIndex = func() tiers.Index { return tiers.Index{} }
 	if _, _, err := execWTModel(t, h, "model"); err != nil {
 		t.Fatal(err)
 	}
 	d := call.opts.Aliases
-	if d.Routed == nil || d.Sessions == nil || d.Index == nil {
+	if d.Routed == nil || d.Sessions == nil {
 		t.Fatalf("the tab was not given the alias seams: %+v", d)
 	}
 	// No proxy pair in the test host: routes are unknown, with no warning.
@@ -91,9 +88,6 @@ func TestWtModelModelWiresTheAliasesTab(t *testing.T) {
 	unread = errors.New("server running, sessions unreadable")
 	if _, err := d.Sessions(context.Background()); err == nil {
 		t.Error("an unreadable server must reach the tab as an error")
-	}
-	if d.Index() == nil {
-		t.Error("Index should be the tiersIndex seam's (an empty, non-nil index here)")
 	}
 	// `wt-model setup` opens the same screen with the same deps.
 	call2 := stubModelEditor(h, modeleditor.Result{}, nil)

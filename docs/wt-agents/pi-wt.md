@@ -82,8 +82,8 @@ wt does not auto-detect `~/.pi/agent/pi-wrapper.sh`; the sibling spec [`2026-06-
 
 For every non-native model of the catalog and the launch target, wt keeps an
 entry under the `litellm` provider with a `contextWindow` taken from the
-catalog row's `context` (the registry `context_window`, else a cloud model's
-host window in `tiers.toml`, else for an alias the smallest of its targets).
+catalog row's `context` (the registry `context_window`; for an alias the
+smallest of its targets, none when any has no window).
 A new entry gets that window, or 262144 when the catalog does not know one. An
 existing entry that wt launches (`_launch: true`) is brought to the catalog's
 window when the catalog has one and it differs: the catalog is the source of

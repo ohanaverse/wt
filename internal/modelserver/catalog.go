@@ -81,7 +81,7 @@ func buildRows(rows []catalog.Row, cfg *config.Config, ix tiers.Index, sessions 
 		}
 		out = append(out, w)
 	}
-	out = append(out, aliasRows(cfg, out, ix, sessions, routed, len(order))...)
+	out = append(out, aliasRows(cfg, out, sessions, routed, len(order))...)
 	slices.SortFunc(out, func(a, b modelapi.Row) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }
@@ -144,9 +144,10 @@ func wireRow(cfg *config.Config, r catalog.Row, ix tiers.Index, sessions int, no
 		}
 		row.TierSources = e.Sources
 	}
-	// The window rule is windows.Model's (decision 6): the registry's
-	// context_window for any location, else a cloud model's host tiers window.
-	row.Context = windows.Model(cfg, m, ix)
+	// The window rule is windows.Model's: the registry's context_window for
+	// any location and nothing else (the tiers index above feeds tier, score
+	// and sources, never a window).
+	row.Context = windows.Model(m)
 	if p := m.Cost.PriceAt(now); p.Input != nil || p.Cache != nil || p.Output != nil {
 		row.Price = &modelapi.Price{Input: p.Input, Cache: p.Cache, Output: p.Output, TimePriced: len(m.Cost.TimePrices) > 0}
 	}

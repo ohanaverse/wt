@@ -10,7 +10,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // Tab is one of the screen's tabs.
@@ -106,9 +105,6 @@ type AliasDeps struct {
 	// --force-in-use. A nil map and no error means no server is running: the
 	// column shows "-" and nothing is in use.
 	Sessions func(ctx context.Context) (map[string]int, error)
-	// Index is the tiers file, which the windows of cloud targets are read
-	// from.
-	Index func() tiers.Index
 }
 
 func (d AliasDeps) withDefaults() AliasDeps {
@@ -117,9 +113,6 @@ func (d AliasDeps) withDefaults() AliasDeps {
 	}
 	if d.Sessions == nil {
 		d.Sessions = func(context.Context) (map[string]int, error) { return nil, nil }
-	}
-	if d.Index == nil {
-		d.Index = func() tiers.Index { return tiers.Index{} }
 	}
 	return d
 }

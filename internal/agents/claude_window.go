@@ -18,9 +18,9 @@ const claudeContextVar = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
 
 // claudeWindow is the context window, in tokens, of every one of models, the
 // smallest of them: each model's HostContext, the window the model server
-// reports for it (its registry context_window, #626; else, for a cloud model,
-// the host's tiers.toml entry when its context_basis is "host", #405, #470;
-// for an alias, the minimum over its targets, #596). It reports false when any model is native (Claude Code
+// reports for it (its registry context_window and nothing else, #626, #405,
+// #470; for an alias, the minimum over its targets, #596). It reports false
+// when any model is native (Claude Code
 // knows those) or has no HostContext: a window for some of the models says
 // nothing about the others, which may be smaller.
 func claudeWindow(models ...config.Model) (int, bool) {
@@ -40,10 +40,10 @@ func claudeWindow(models ...config.Model) (int, bool) {
 // the default slot's (claudeActiveModels, strict as claudeWindow is), lowered
 // to the smallest window of any other slot that has one, since /model can move
 // the session onto any slot and the variable is one value per session. A slot
-// with no window of its own (a local build, a native model, a host window the
-// server does not know) is ignored, not a veto: requiring all four would withdraw the
-// declaration from every profile with one local slot and return it to Claude
-// Code's assumed 200K. Such a slot can still run past a smaller declared value;
+// with no window of its own (a model with no registry window, a native model)
+// is ignored, not a veto: requiring all four would withdraw the declaration
+// from every profile with one local slot and return it to Claude Code's
+// assumed 200K. Such a slot can still run past a smaller declared value;
 // the profile's own env is the escape hatch. A profile's explicit `context`
 // (#689) replaces the derivation altogether.
 func claudeSlotWindow(in profiles.SlotBuildInput) (int, bool) {

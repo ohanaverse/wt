@@ -240,10 +240,10 @@ func TestSlotGatewayCmdCarriesGateway(t *testing.T) {
 	}
 }
 
-// TestClaudeWindowFromHostContext pins the HostContext-first window: a cloud
-// model's HostContext declares it even when the tiers file never rated the
-// row; a window-less local row, or a native or window-less model among
-// several, withdraws it; the user's own variable wins; a slot profile anchors
+// TestClaudeWindowFromHostContext pins the HostContext-only window: a
+// model's HostContext declares it (no tiers file is read); a window-less row
+// (a local one, or a cloud row with no registry window), or a native or
+// window-less model among several, withdraws it; the user's own variable wins; a slot profile anchors
 // on the default slot and is lowered by the smallest other slot.
 func TestClaudeWindowFromHostContext(t *testing.T) {
 	t.Setenv(claudeContextVar, "")

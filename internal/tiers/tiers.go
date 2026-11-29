@@ -70,8 +70,10 @@ type Entry struct {
 	// ContextBasis says where Context came from (`context_basis`): ContextBasisHost,
 	// the model's own host row, or "largest_row", the largest of the key's rows
 	// (what the tier gate wants, and not a window any host serves). "" when the
-	// file has none, as one written before the key existed. A reader that
-	// declares Context as the window a host serves takes ContextBasisHost alone.
+	// file has none, as one written before the key existed. The file still
+	// records both keys; nothing reads them for a window (a window is the
+	// registry's context_window only), and internal/candidates still reads
+	// Context. Stage 3 removes them.
 	ContextBasis string
 	// OpenWeights is the file's `open_weights`; false when absent or not a bool.
 	OpenWeights bool
@@ -82,7 +84,8 @@ type Entry struct {
 }
 
 // ContextBasisHost is the ContextBasis of a window read from the model's own
-// host row.
+// host row. The file still records it; nothing reads it for a window any more
+// (stage 3 removes it).
 const ContextBasisHost = "host"
 
 // Rated reports whether the entry carries a tier the picker shows: a code of

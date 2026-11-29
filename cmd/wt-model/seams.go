@@ -21,7 +21,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // seams are the hooks of wt-model's admin commands, carried per call on the
@@ -58,10 +57,6 @@ type seams struct {
 	// smaller: a y/N prompt on the controlling terminal (realConfirmRemove),
 	// so piped input can never authorise it.
 	confirmRemove func(question string) (bool, error)
-	// tiersIndex is the tiers file as the alias commands read a cloud
-	// model's window from it (tiers.Load; windows.Model). testHost reads no
-	// file.
-	tiersIndex func() tiers.Index
 	// clientSessions is the running model server's client sessions per
 	// model or alias id, read through serve's runtime record in rec
 	// (aliasSessionReader: nil with no record). `wt-model alias list|set|rm`
@@ -193,7 +188,6 @@ func newHost() *host {
 		identityNow:     time.Now,
 		identityLoad:    func() identity.Loaded { return identity.Load(identity.DefaultOverlayPath()) },
 		usageQuery:      realUsageQuery,
-		tiersIndex:      tiers.Load,
 		clientSessions:  aliasSessionReader,
 		ollamaWaitDelay: defaultOllamaWaitDelay,
 		modeleditorRun: func(theme themes.Theme, cfg *config.Config, cfgErr error, o modeleditor.Options) (modeleditor.Result, error) {

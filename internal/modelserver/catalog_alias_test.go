@@ -114,7 +114,7 @@ func TestAliasRowsKeepTheWireInvariants(t *testing.T) {
 	for _, l := range locals {
 		for _, c := range clouds {
 			for _, routed := range []map[string]bool{nil, {"alias/x": true}, {}} {
-				rows := aliasRows(cfg, []modelapi.Row{l, c}, nil, testSessions(), routed, 0)
+				rows := aliasRows(cfg, []modelapi.Row{l, c}, testSessions(), routed, 0)
 				if len(rows) != 1 {
 					t.Fatalf("rows = %d", len(rows))
 				}
@@ -262,10 +262,37 @@ func TestAliasRowContextWithheldWithAnUnknownTarget(t *testing.T) {
 	}
 }
 
-// TestLocalRowCarriesRegistryWindow pins decision 6 on the model rows: a
-// local row carries its registry context_window, and a local row never takes
-// a tiers window (a local server serves whatever it was started with), while
-// a cloud row still takes its host tiers window.
+// TestAliasRowContextIsWithheldWhenACloudTargetHasNoRegistryWindow pins that a
+// cloud target's tiers window does not complete an alias: the alias row and
+// that target's entry read 0 until the registry gives the target a window.
+func TestAliasRowContextIsWithheldWhenACloudTargetHasNoRegistryWindow(t *testing.T) {
+	ix, err := tiers.Parse([]byte(`
+[[models]]
+provider_id = "openrouter"
+model_name = "c"
+context = 100000
+context_basis = "host"
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := aliasCfg()
+	cfg.Models[0].ContextWindow = 0
+	r := rowByID(t, BuildCatalog(cfg, aliasSnap(true), ix, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
+	if r.Context != 0 || r.Targets[0].Context != 0 || r.Targets[1].Context != 131072 {
+		t.Errorf("context = %d, targets = %+v, want the alias withheld (0) and openrouter/c unknown", r.Context, r.Targets)
+	}
+	cfg.Models[0].ContextWindow = 100000
+	r = rowByID(t, BuildCatalog(cfg, aliasSnap(true), ix, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
+	if r.Context != 100000 {
+		t.Errorf("context = %d, want the minimum 100000 once the registry names it", r.Context)
+	}
+}
+
+// TestLocalRowCarriesRegistryWindow pins decision 6 on the model rows: every
+// row carries its registry context_window and nothing else (a local server
+// serves whatever it was started with, and a cloud row's tiers window is not
+// a window), so a row with no registry value reads 0 whatever tiers says.
 func TestLocalRowCarriesRegistryWindow(t *testing.T) {
 	ix, err := tiers.Parse([]byte(`
 [[models]]
@@ -291,7 +318,7 @@ context_basis = "host"
 	snap := aliasSnap(true)
 	snap.Entries = append(snap.Entries, omlxEntry("omlx/b", "b", true))
 	c := BuildCatalog(cfg, snap, ix, testSessions(), nil, testNow, CatalogOptions{})
-	for id, want := range map[string]int{"omlx/a": 65536, "omlx/b": 0, "openrouter/c": 100000} {
+	for id, want := range map[string]int{"omlx/a": 65536, "omlx/b": 0, "openrouter/c": 0} {
 		if got := rowByID(t, c, id).Context; got != want {
 			t.Errorf("%s: context = %d, want %d", id, got, want)
 		}

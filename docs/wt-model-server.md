@@ -828,7 +828,7 @@ Every row carries `id`, `family`, `provider_id`, `model_name`, `location`,
 | `routed` | Whether LiteLLM lists the model. Three states: `true`, `false`, and **absent** when the server could not ask LiteLLM (a proxy restart). Absent means unknown, never "not routed". The same goes for `resolve`. The server asks LiteLLM at most once per 2 seconds. |
 | `tier`, `tier_code`, `confidence` | Present for a rated model only. |
 | `aligned`, `tier_sources` | The aligned score and how many scores it was made from; present for any model the tiers file has them for, rated or not. |
-| `context` | The context window in tokens: the registry's `context_window` (any location), else, for a cloud model, the tiers file's window when it records the model's own host window (not the largest row of its key). Absent when unknown. |
+| `context` | The context window in tokens: the registry's `context_window` (any location) and nothing else; the tiers file is not read for it. Absent when unknown, which a cloud row added by `wt-model cloud-sync`, or by `wt-model model add` without `--context-window`, is until `wt-model model edit <id> --context-window N` sets one. |
 | `price.time_priced` | True when the model has time-windowed prices, so the figures are those in force at `generated`. |
 | `kind` | `"alias"` on an alias row, absent on a model row. |
 | `targets` | An alias row's targets in the alias's order, each `{"id", "order", "provider_id", "location", "state", "context"}` (`context` absent when unknown). Absent on a model row. A redirect row (#687) carries its target alias's targets. |
@@ -866,9 +866,24 @@ so a launch with no `-M` counts it among the launchable models (one model plus
 an alias over it is then "multiple models match"), and
 a launch of it goes to the gateway under the alias id, which LiteLLM routes;
 an agent whose `config.toml` listed its providers never saw it (that older behavior is gone: a current client derives eligibility from the row, and offers an alias to every agent but agy, to claude alone when a target is on the subscription). A server from before aliases sends a local row's
-`context` from the tiers file, not the registry, so update the server before
+`context` from the tiers file, not the registry, and a server from before
+registry-only windows also a cloud row's, so update the server before
 its clients: a newer client against an older server may declare a window for
 claude that no registry value set.
+
+**Upgrading a host.** From this version a window is the registry's
+`context_window` alone, so a cloud row that had its window only from the tiers
+file loses it when the server is updated unless its window was imported first:
+its catalog `context` disappears, and a client shows `-`, assumes claude's
+default window and prints a `wt: note:`. Before installing, run the one-time
+import (Part A of `docs/superpowers/plans/2026-11-29-registry-context-windows.md`)
+or, for each cloud row with no registry window, set `context_window` to that
+row's `context` from `tiers.toml` **only when its `context_basis = "host"`** — a
+`largest_row` value is a model ceiling no host serves (#470) and must not be
+written — with `wt-model model edit <id> --context-window N`; the update then
+changes nothing. After updating the server, a cloud row whose `context` has
+disappeared from `wt model list --server --json`, or an alias whose CONTEXT has
+turned to `-` in `wt-model alias list`, is an affected row: set it the same way.
 
 The catalog's `pricing` object is present exactly when some model is priced
 from OpenRouter; its `updated` is the RFC 3339 time of the newest price stamp

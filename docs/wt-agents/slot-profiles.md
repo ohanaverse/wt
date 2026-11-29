@@ -394,10 +394,9 @@ override `ANTHROPIC_DEFAULT_HAIKU_MODEL`; wt removes it all the same.
 
 The `--settings` env also carries `CLAUDE_CODE_MAX_CONTEXT_TOKENS` when the
 default slot's model has a window: its registry `context_window` (any
-location, [wt-model.md](../wt-model.md#a-models-context-window)), else for a
-cloud model the host `context` in `tiers.toml` (its own host row; a local build
-has none, and a window that is only models.dev's largest row is not declared);
-an alias's window is the smallest of its targets', none when any is unknown, so Claude Code does
+location, [wt-model.md](../wt-model.md#a-models-context-window); nothing
+else is read, `tiers.toml` included); an alias's window is the smallest of its
+targets', none when any target has none, so Claude Code does
 not assume 200K for an id it does not recognize. For `opusplan` the anchor is
 the smaller of the `opus` and `sonnet` slots' windows, and nothing when
 either has none. The variable is one value per session and `/model` can move

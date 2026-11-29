@@ -128,10 +128,14 @@ func TestCatalogIncludesDiscoveredLocalModels(t *testing.T) {
 	}
 }
 
-// TestCatalogContextOnlyWithHostBasis pins the claude driver's rule: a tier
-// entry's context window is exposed only when it is the model's own host
-// window, never the largest_row figure.
-func TestCatalogContextOnlyWithHostBasis(t *testing.T) {
+// TestCatalogContextIsTheRegistryWindowOnly pins that a row's context is the
+// registry's context_window and nothing else: a host-basis tiers entry with no
+// registry window puts no context on the wire, a registry window is carried
+// whatever tiers says, a largest_row tiers entry changes nothing (#470), and a
+// malformed registry value (config.MalformedContextTokens) puts no context, and
+// no negative number, on the wire.
+// Tier fields still come from tiers.toml.
+func TestCatalogContextIsTheRegistryWindowOnly(t *testing.T) {
 	ix, err := tiers.Parse([]byte(`
 [[models]]
 provider_id = "openrouter"
@@ -153,22 +157,56 @@ confidence = "high"
 aligned_score = 61.0
 context = 1000000
 context_basis = "largest_row"
+
+[[models]]
+provider_id = "openrouter"
+model_name = "bigless"
+tier = "standard"
+code = "S"
+confidence = "high"
+aligned_score = 61.0
+context = 1000000
+context_basis = "largest_row"
+
+[[models]]
+provider_id = "openrouter"
+model_name = "garbled"
+tier = "standard"
+code = "S"
+confidence = "high"
+aligned_score = 61.0
+context = 200000
+context_basis = "host"
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := testCfg(
 		config.Model{ID: "openrouter/host", Family: "f", ProviderID: "openrouter", ModelName: "host"},
-		config.Model{ID: "openrouter/big", Family: "f", ProviderID: "openrouter", ModelName: "big"},
+		config.Model{ID: "openrouter/big", Family: "f", ProviderID: "openrouter", ModelName: "big", ContextWindow: 64000},
+		config.Model{ID: "openrouter/bigless", Family: "f", ProviderID: "openrouter", ModelName: "bigless"},
+		config.Model{ID: "openrouter/garbled", Family: "f", ProviderID: "openrouter", ModelName: "garbled", ContextWindow: config.MalformedContextTokens},
 		config.Model{ID: "openrouter/none", Family: "f", ProviderID: "openrouter", ModelName: "none"},
 	)
 	c := BuildCatalog(cfg, localmodels.Snapshot{}, ix, testSessions(), nil, testNow, CatalogOptions{})
 	h, b, n := rowByID(t, c, "openrouter/host"), rowByID(t, c, "openrouter/big"), rowByID(t, c, "openrouter/none")
-	if h.Context != 200000 || h.Tier != "standard" || h.TierCode != "S" || h.Confidence != "high" || h.Aligned == nil || *h.Aligned != 61 {
-		t.Errorf("host row = %+v", h)
+	if h.Context != 0 || h.Tier != "standard" || h.TierCode != "S" || h.Confidence != "high" || h.Aligned == nil || *h.Aligned != 61 {
+		t.Errorf("host row = %+v, want tier kept and Context 0 (the tiers window is not a window)", h)
 	}
-	if b.Context != 0 || b.Tier != "standard" {
-		t.Errorf("largest_row row = %+v, want tier kept and Context 0", b)
+	if b.Context != 64000 || b.Tier != "standard" {
+		t.Errorf("registry row = %+v, want the registry's 64000 beside the tier", b)
+	}
+	if got := rowByID(t, c, "openrouter/bigless").Context; got != 0 {
+		t.Errorf("a largest_row tiers entry gave context %d, want 0", got)
+	}
+	// A malformed registry value reads as unknown on the wire too: no negative
+	// context, and none borrowed from the host-basis tiers window beside it.
+	g := rowByID(t, c, "openrouter/garbled")
+	if g.Context != 0 || g.Tier != "standard" {
+		t.Errorf("malformed-window row = %+v, want Context 0 (never -1, never the tiers 200000) and the tier kept", g)
+	}
+	if raw, err := json.Marshal(g); err != nil || strings.Contains(string(raw), `"context"`) {
+		t.Errorf("malformed-window row on the wire = %s (err %v), want no context key", raw, err)
 	}
 	if n.Tier != "" || n.Aligned != nil || n.Context != 0 {
 		t.Errorf("unrated row = %+v, want no tier fields", n)
@@ -250,15 +288,13 @@ code = "S"
 confidence = "high"
 aligned_score = 61.0
 aligned_sources = ["a", "b"]
-context = 200000
-context_basis = "host"
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
 	in := 0.3
 	cfg := testCfg(
-		config.Model{ID: "openrouter/c", Family: "f", ProviderID: "openrouter", ModelName: "c",
+		config.Model{ID: "openrouter/c", Family: "f", ProviderID: "openrouter", ModelName: "c", ContextWindow: 200000,
 			Cost: config.ModelCost{InputPricePerMillion: &in}},
 		config.Model{ID: "acme/m", Family: "f", ProviderID: "acme", ModelName: "m"},
 		config.Model{ID: "nat/m", Family: "f", ProviderID: "nat", ModelName: "m", Native: true},
@@ -646,31 +682,6 @@ aligned_sources = ["a", "b", "c"]
 	}
 	if r.Tier != "" || r.TierCode != "" || r.Confidence != "" {
 		t.Errorf("tier fields = %q/%q/%q, want empty for an unrated entry", r.Tier, r.TierCode, r.Confidence)
-	}
-}
-
-// TestCatalogHostContextForUnratedRow pins that an unrated cloud entry's
-// context window reaches the wire only when it is the host's own, never the
-// largest row of its key.
-func TestCatalogHostContextForUnratedRow(t *testing.T) {
-	for basis, want := range map[string]int{"host": 200000, "largest_row": 0} {
-		ix, err := tiers.Parse([]byte(`
-[[models]]
-provider_id = "openrouter"
-model_name = "c"
-tier = "unrated"
-code = "-"
-confidence = "none"
-context = 200000
-context_basis = "` + basis + `"
-`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		cfg := testCfg(config.Model{ID: "openrouter/c", Family: "f", ProviderID: "openrouter", ModelName: "c"})
-		if got := rowByID(t, BuildCatalog(cfg, localmodels.Snapshot{}, ix, testSessions(), nil, testNow, CatalogOptions{}), "openrouter/c").Context; got != want {
-			t.Errorf("basis %s: context = %d, want %d", basis, got, want)
-		}
 	}
 }
 

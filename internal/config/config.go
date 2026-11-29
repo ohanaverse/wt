@@ -450,9 +450,9 @@ type Model struct {
 	ModelInfo map[string]any `toml:"model_info,omitempty"`
 	// ContextWindow is `context_window`: the window in tokens the owner says
 	// this model is served with (#626). 0 is absent; a negative value is
-	// refused on write (validateModelRow). For a cloud model it overrides the
-	// tiers file's window (windows.Model); for a local model it is the only
-	// source.
+	// refused on write (validateModelRow). It is the only source of the
+	// window wt declares for a model of any location (windows.Model): never
+	// tiers.toml.
 	ContextWindow ContextTokens `toml:"context_window,omitempty"`
 	// Fetch and Draft say where a local model's weights come from: the
 	// registry's [models.fetch] table, and [models.draft] for the draft half
@@ -477,8 +477,8 @@ type Model struct {
 	PricingUpdatedAt any  `toml:"pricing_updated_at,omitempty"`
 	Native           bool `toml:"-"` // derived: provider auth.type == "native"; not persisted
 	// HostContext is the model's context window as the wt-model server
-	// reports it (a registry context_window, a cloud model's host tiers
-	// window, an alias's minimum over its targets); 0 when unknown.
+	// reports it (a registry context_window, an alias's minimum over its
+	// targets, withheld when one has none); 0 when unknown.
 	// Session-side only, never persisted.
 	HostContext int `toml:"-"`
 	// WindowLimiter is, for an alias row whose HostContext is 0, the id of the

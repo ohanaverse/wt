@@ -365,13 +365,17 @@ syncs nothing.
 `context_window` is an optional whole number of tokens on a `[[models]]` row
 (`wt-model model add|edit --context-window N`; `0` on `edit` removes it; a
 negative is refused, and a hand-written value that is not a whole number reads
-as absent, it never fails the load). It is the one way to give a **local**
-model a window, which `tiers.toml` never records. The model server sends the
-window as the catalog row's `context`: the registry value when set (any
-location), else, for a cloud model, the tiers file's window when it is the
-model's own host window. Claude Code reads it to declare
+as absent, it never fails the load). It is the only
+source of a model's window, local or cloud: an absent, `0` or malformed value
+is unknown, and `tiers.toml`'s `context` is never read for a window. A cloud
+row added by `wt-model cloud-sync`, or by `wt-model model add` without
+`--context-window`, has no window until you set one. The model server sends
+the window as the catalog row's `context`: the registry value when it is
+positive, else nothing (an alias row's is the smallest of its targets',
+withheld when any target has none). Claude Code reads it to declare
 `CLAUDE_CODE_MAX_CONTEXT_TOKENS` ([claude-wt.md](wt-agents/claude-wt.md#context-window-of-a-gateway-model)).
-Other agents do not use it yet.
+pi uses the same window for its `models.json` entries
+([pi-wt.md](wt-agents/pi-wt.md)); the other agents do not use it.
 
 ### `serve_args`: extra flags for an mtplx model
 
@@ -660,8 +664,8 @@ add nor remove them). Run `make install` and restart the serve LaunchAgent
 before the first `alias set`; edit the plist if its program changed, then
 `launchctl bootout` and `bootstrap` it: a `kickstart` alone keeps the old
 loaded definition. Update the server before the clients: an older server sends
-a local row's `context` from the tiers file, so a newer client against it may
-declare a window the registry never set.
+a row's `context` from the tiers file as well as the registry, so a newer
+client against it may declare a window the registry never set.
 
 An alias with no live target has no rows: LiteLLM answers its unknown-model
 error. The warning `alias/<x> has no live target` is said once, by the write

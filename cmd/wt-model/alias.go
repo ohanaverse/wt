@@ -25,7 +25,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
 	"github.com/spf13/cobra"
 )
@@ -181,7 +180,7 @@ func (h *host) runAliasList(ctx context.Context, out, errOut io.Writer, rec serv
 		}
 		return err
 	}
-	views := modeladmin.AliasViews(cfg, h.tiersIndex())
+	views := modeladmin.AliasViews(cfg)
 	var warnings []string
 	for _, a := range cfg.Aliases {
 		if err := config.AliasFault(cfg, a); err != nil {
@@ -368,7 +367,7 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 	// The shrink guard (decision 7) reads the same cfg the check did; the
 	// write checks the request again against the file under its lock. The rule
 	// itself is modeladmin.AliasWindowChange's, shared with the Aliases tab.
-	wc := modeladmin.AliasWindowChange(cfg, h.tiersIndex(), req)
+	wc := modeladmin.AliasWindowChange(cfg, req)
 	after, alias, oldW, newW, had, shrinks := wc.After, wc.Alias, wc.Old, wc.New, wc.Had, wc.Shrinks
 	if dryRun {
 		return h.printAliasDryRun(out, after, alias, oldW, newW, had, shrinks)
@@ -390,7 +389,7 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 			return cli.Declined("nothing was changed")
 		}
 	}
-	req.Guard = aliasShrinkGuard(h.tiersIndex(), req, acceptSmaller, shrinks, oldW, newW)
+	req.Guard = aliasShrinkGuard(req, acceptSmaller, shrinks, oldW, newW)
 	changed, err := modeladmin.SetAlias(req)
 	if err != nil {
 		return err
@@ -581,11 +580,10 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 			return fmt.Errorf("%s: %w; nothing was changed", path, err)
 		}
 	}
-	ix := h.tiersIndex()
 	items := make([]aliasApplyItem, 0, len(reqs))
 	var shrinking []aliasApplyItem
 	for _, r := range reqs {
-		it := aliasApplyItem{req: r, wc: modeladmin.AliasWindowChange(cfg, ix, r)}
+		it := aliasApplyItem{req: r, wc: modeladmin.AliasWindowChange(cfg, r)}
 		items = append(items, it)
 		if it.wc.Shrinks {
 			shrinking = append(shrinking, it)
@@ -638,7 +636,7 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 	writes := make([]modeladmin.AliasRequest, 0, len(items))
 	for _, it := range items {
 		r := it.req
-		r.Guard = aliasShrinkGuard(ix, r, acceptSmaller, it.wc.Shrinks, it.wc.Old, it.wc.New)
+		r.Guard = aliasShrinkGuard(r, acceptSmaller, it.wc.Shrinks, it.wc.Old, it.wc.New)
 		writes = append(writes, r)
 	}
 	changed, err := modeladmin.SetAliases(writes)
@@ -677,13 +675,13 @@ func aliasApplyError(path string, err error) error {
 // windows over the document and refuses a shrink unless it is exactly the
 // (old, new) pair that was approved, or --accept-smaller-window was given.
 // Refusing, not re-asking, keeps a prompt out of the lock. It is pure (the
-// apply may run up to three times) and ix is the index the first check used.
-func aliasShrinkGuard(ix tiers.Index, req modeladmin.AliasRequest, acceptSmaller, approvedShrink bool, approvedOld, approvedNew int) func(*config.Config) error {
+// apply may run up to three times).
+func aliasShrinkGuard(req modeladmin.AliasRequest, acceptSmaller, approvedShrink bool, approvedOld, approvedNew int) func(*config.Config) error {
 	return func(c *config.Config) error {
 		if acceptSmaller {
 			return nil
 		}
-		wc := modeladmin.AliasWindowChange(c, ix, req)
+		wc := modeladmin.AliasWindowChange(c, req)
 		if !wc.Shrinks || approvedShrink && wc.Old == approvedOld && wc.New == approvedNew {
 			return nil
 		}

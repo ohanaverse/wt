@@ -288,7 +288,7 @@ func (m *model) saveAliasForm() tea.Cmd {
 		al.status, al.selectID = "no change: "+id, id
 		return nil
 	}
-	wc := modeladmin.AliasWindowChange(al.cfg, al.ix, req)
+	wc := modeladmin.AliasWindowChange(al.cfg, req)
 	if wc.Shrinks {
 		al.pending, al.wc, al.phase = req, wc, aliasesConfirm
 		return nil

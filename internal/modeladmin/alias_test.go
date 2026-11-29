@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // aliasRegistry is baseRegistry plus two cloud models with windows, one
@@ -185,7 +184,7 @@ targets = [{ model = "openrouter/big" }, { model = "openrouter/small" }]
 id = "alias/withheld"
 targets = [{ model = "openrouter/big" }, { model = "openrouter/unknown" }]
 `)
-	views := AliasViews(loadCfg(t), tiers.Index{})
+	views := AliasViews(loadCfg(t))
 	want := []AliasView{
 		{ID: "alias/known", Targets: targets("openrouter/big", 1, "openrouter/small", 2), Context: 131072, Limiting: "openrouter/small"},
 		{ID: "alias/withheld", Targets: targets("openrouter/big", 1, "openrouter/unknown", 2), Context: 0, Limiting: "openrouter/unknown"},
@@ -225,7 +224,7 @@ targets = [{ model = "openrouter/big", order = 2 }, { model = "openrouter/small"
 	if want := targets("openrouter/big", 2, "openrouter/small", 2); !slices.Equal(nw.Targets, want) {
 		t.Fatalf("alias/new targets = %v, want %v", nw.Targets, want)
 	}
-	views := AliasViews(cfg, tiers.Index{})
+	views := AliasViews(cfg)
 	var ov AliasView
 	for _, v := range views {
 		if v.ID == "alias/old" {
@@ -391,17 +390,51 @@ func TestAliasWindowChange(t *testing.T) {
 		"same":         {"alias/x", targets("openrouter/big", 1), false, true, 262144, 262144},
 		"min of group": {"alias/x", targets("openrouter/big", 1, "openrouter/small", 2), true, true, 262144, 131072},
 	} {
-		wc := AliasWindowChange(cfg, tiers.Index{}, AliasRequest{ID: tc.id, Targets: tc.t})
+		wc := AliasWindowChange(cfg, AliasRequest{ID: tc.id, Targets: tc.t})
 		if wc.Shrinks != tc.shrinks || wc.Had != tc.had || wc.Old != tc.old || wc.New != tc.new {
 			t.Errorf("%s: %+v, want shrinks %v had %v old %d new %d", name, wc, tc.shrinks, tc.had, tc.old, tc.new)
 		}
 	}
-	wc := AliasWindowChange(cfg, tiers.Index{}, AliasRequest{ID: "alias/x", Targets: targets("openrouter/small", 1)})
+	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("openrouter/small", 1)})
 	if got, want := wc.ShrinkSentence("alias/x", 2), "alias/x's context window would go from 262144 to 131072 tokens; 2 client session(s) use it and keep the window they launched with"; got != want {
 		t.Errorf("sentence = %q", got)
 	}
 	if got := wc.ShrinkSentence("alias/x", -1); strings.Contains(got, "session") {
 		t.Errorf("unread sessions should add nothing: %q", got)
+	}
+}
+
+// TestShrinkGuardIsSilentWhenTheOldWindowIsZero documents the limit of the
+// shrink guard: an alias whose existing target has no registry window has an
+// old window of 0, which is unknown, so moving it to a target with a window
+// reports no shrink and asks nothing (the guard compares known windows only).
+func TestShrinkGuardIsSilentWhenTheOldWindowIsZero(t *testing.T) {
+	scratchRegistry(t, aliasRegistry)
+	if _, err := SetAlias(AliasRequest{ID: "alias/x", Targets: targets("openrouter/unknown", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadCfg(t)
+	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("openrouter/small", 1)})
+	if wc.Shrinks || !wc.Had || wc.Old != 0 || wc.New != 131072 {
+		t.Errorf("%+v, want no shrink, had, old 0, new 131072", wc)
+	}
+}
+
+// TestShrinkGuardIsSilentWhenOldAndNewWindowsAreBothZero documents the same
+// limit from the other side, and pins the `Old > 0` term of the guard: an alias
+// whose existing target has no registry window (old 0) re-pointed to another
+// target with none (new 0) is not a shrink, because unknown to unknown loses
+// no known window. Without the term, new 0 would read as "the window goes
+// away" and the guard would ask about a window nobody had.
+func TestShrinkGuardIsSilentWhenOldAndNewWindowsAreBothZero(t *testing.T) {
+	scratchRegistry(t, aliasRegistry)
+	if _, err := SetAlias(AliasRequest{ID: "alias/x", Targets: targets("openrouter/unknown", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadCfg(t)
+	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("ollama/qwen3:8b", 1)})
+	if wc.Shrinks || !wc.Had || wc.Old != 0 || wc.New != 0 {
+		t.Errorf("%+v, want no shrink, had, old 0, new 0", wc)
 	}
 }
 
@@ -414,7 +447,7 @@ func TestSetAliasGuardRunsInsideTheWrite(t *testing.T) {
 	r := AliasRequest{ID: "alias/g", Targets: targets("openrouter/big", 1)}
 	var seen int
 	r.Guard = func(cfg *config.Config) error {
-		wc := AliasWindowChange(cfg, tiers.Index{}, r)
+		wc := AliasWindowChange(cfg, r)
 		seen = wc.New
 		return errors.New("guard says no")
 	}
@@ -582,7 +615,7 @@ func TestSetAliasesGuardRunsInsideTheWrite(t *testing.T) {
 	var seen int
 	second := AliasRequest{ID: "alias/g", Targets: targets("openrouter/big", 1)}
 	second.Guard = func(cfg *config.Config) error {
-		seen = AliasWindowChange(cfg, tiers.Index{}, second).New
+		seen = AliasWindowChange(cfg, second).New
 		return errors.New("guard says no")
 	}
 	_, err := SetAliases([]AliasRequest{{ID: "alias/a", Targets: targets("openrouter/small", 1)}, second})

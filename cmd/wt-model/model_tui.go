@@ -9,7 +9,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/spf13/cobra"
 )
 
@@ -65,8 +64,7 @@ func runModelEditor(out, errOut io.Writer, h *host, rec servestate.Store, start 
 // the routes through routedAliases (ids only, never a row's params), the
 // sessions through clientSessions over the server's runtime record rec (an
 // unread server comes back as an error, which the tab's remove guard refuses
-// on, as `alias rm` does without --force-in-use), the windows' index through
-// tiersIndex. Each is read when called, so a test's stub is the one used.
+// on, as `alias rm` does without --force-in-use). Each is read when called, so a test's stub is the one used.
 func (h *host) aliasDeps(rec servestate.Store) modeleditor.AliasDeps {
 	return modeleditor.AliasDeps{
 		Routed: func(ctx context.Context, cfg *config.Config) (map[string]bool, string) {
@@ -77,6 +75,5 @@ func (h *host) aliasDeps(rec servestate.Store) modeleditor.AliasDeps {
 			sessions := h.clientSessions(ctx, io.Discard, rec, &unread)()
 			return sessions, unread
 		},
-		Index: func() tiers.Index { return h.tiersIndex() },
 	}
 }
