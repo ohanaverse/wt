@@ -166,6 +166,7 @@ sort = 33.7
 [models.attributes]
 open_weights = true
 tool_call = true
+context_ceiling = 262144
 
 [models.assessment]
 rated = true
@@ -223,7 +224,7 @@ code = "-"
 reason = "no_votes"
 basis = "inherited"
 notes = [
-    "local build: served context unknown; context gate skipped",
+    "key has no models.dev rows; tool-calling and context gates skipped",
 ]
 
 [models.details.votes]
@@ -241,7 +242,7 @@ sort = 34.7
 [models.attributes]
 open_weights = true
 tool_call = true
-context_ceiling = 512000
+context_ceiling = 1048576
 
 [models.assessment]
 rated = true
@@ -265,9 +266,7 @@ aligned_sources = [
 ]
 context = 512000
 context_basis = "host"
-notes = [
-    "host row has no canonical id; matched by name",
-]
+notes = []
 
 [models.details.votes]
 arena_agent = "quick"

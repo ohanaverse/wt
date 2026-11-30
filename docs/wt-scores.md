@@ -89,7 +89,7 @@ tables of its own (modeltiers writes `[inventory]`, `[alignment]`,
 | `identity_name` | string | yes | the identity catalog's canonical model name; at most 80 printable characters; the join key. Empty, missing or not printable drops the entry |
 | `identity_family` | string | no | the catalog's family for that identity; at most 80 printable characters. A value that differs from the catalog's is a note and the entry is still used |
 | `display` | string | yes | 1 to 12 printable characters with no leading or trailing space, the table cell (`S44`). `"-"` means the model is listed but not scored. Anything else drops the entry |
-| `sort` | number | no | a finite number (an integer counts), higher sorts first. Absent, non-numeric, `nan` or `inf` on a scored entry: the entry is kept, shows its `display`, sorts last, and costs one note. Ignored when `display = "-"` |
+| `sort` | number | no | a finite number (an integer counts), higher sorts first. Absent, non-numeric, `nan` or `inf` on a scored entry: the entry is kept, shows its `display`, sorts last, and costs one note (one exception: a `display` with no digit in it, a tier code alone such as `S`, and no `sort` key at all is a scorer's deliberate choice and costs no note; a present but unusable `sort` still does). Ignored when `display = "-"` |
 | `[models.attributes]` | table | no | facts about the model, below |
 | `[models.assessment]` | table | no | the scorer's verdict, below |
 | `[models.details]` | table | no | opaque to wt: the scorer's own working, kept for people |
@@ -175,7 +175,7 @@ A repeated identity is dropped too (also after `supersedes`): the first entry
 is kept and one note names the repeat.
 
 An entry is kept with a note, never dropped, for an absent or unusable `sort`
-(it sorts last) and a family that differs from the catalog's. Notes are one
+(it sorts last; a tier code alone with no `sort` key is kept without a note) and a family that differs from the catalog's. Notes are one
 line each, start with `scores: `, and are capped at 20 with a final line
 counting the rest. A result with no notes has an empty list, never none.
 
@@ -204,7 +204,8 @@ untouched.
    leave out one you know nothing about.
 4. Keep `display` to 12 characters, `label` to 24 and `summary` to 120.
 5. Write `sort` as a finite number for every scored entry. If you have none,
-   leave the key out; do not write `nan`.
+   leave the key out; do not write `nan`. A tier code alone as `display` (`S`) with no `sort` key is
+   read as deliberate and costs no note; a number in `display` promises a `sort`.
 6. Put private working under `[models.details]` or in tables of your own.
 7. Write the file to a temporary name and rename it over the target, so a
    reader never sees half a file and the size or time normally changes.

@@ -66,11 +66,11 @@ func TestContractFixtureEntries(t *testing.T) {
 			OpenWeights: true, ToolCall: true, HasToolCall: true, ContextCeiling: 1048576},
 		{IdentityName: "qwen3.8-27b", IdentityFamily: "qwen3.8", Display: "S34", Sort: 33.7, HasSort: true, Rated: true,
 			Label: "standard", Summary: "score 34 (1 source) · low confidence", Confidence: "low",
-			OpenWeights: true, ToolCall: true, HasToolCall: true},
+			OpenWeights: true, ToolCall: true, HasToolCall: true, ContextCeiling: 262144},
 		{IdentityName: "medgemma-27b", IdentityFamily: "medgemma", Display: "-", Label: "unrated", Confidence: "none"},
 		{IdentityName: "minimax-m3", IdentityFamily: "minimax-m3", Display: "Q35", Sort: 34.7, HasSort: true, Rated: true,
 			Label: "quick", Summary: "score 35 (2 sources) · high confidence", Confidence: "high",
-			OpenWeights: true, ToolCall: true, HasToolCall: true, ContextCeiling: 512000},
+			OpenWeights: true, ToolCall: true, HasToolCall: true, ContextCeiling: 1048576},
 	}
 	for _, w := range want {
 		got, ok := r.Index.Lookup(w.IdentityName)

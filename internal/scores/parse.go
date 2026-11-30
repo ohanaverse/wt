@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
@@ -129,6 +130,9 @@ func skipString(data []byte, i int) int {
 type rawEntry struct {
 	Pos int
 	Entry
+	// SortAbsent is true when the entry's table has no `sort` key at all (a
+	// key that is present and unusable is not absent).
+	SortAbsent bool
 }
 
 // rawDoc is what the file says before any catalog is consulted: the header,
@@ -238,7 +242,7 @@ func (d *rawDoc) index(cat *identity.Catalog) Index {
 			d.note("identity_family %q for %q differs from the catalog's %q (the entry is still used)",
 				e.IdentityFamily, e.IdentityName, clip(current.Family, maxIdentity))
 		}
-		if e.Scored() && !e.HasSort {
+		if e.Scored() && !e.HasSort && !(re.SortAbsent && bareCode(e.Display)) {
 			d.note("entry #%d has no usable sort; it sorts last", re.Pos)
 		}
 		m[e.IdentityName] = e
@@ -247,6 +251,16 @@ func (d *rawDoc) index(cat *identity.Catalog) Index {
 		d.note("%d identities in the file are not in the catalog (they are never joined)", unknown)
 	}
 	return Index{m: m}
+}
+
+// bareCode reports whether a display carries no digit: a tier code alone
+// (`S`), which a scorer writes with no `sort` when it rated the model but has
+// no score to order by. Such an entry is kept and sorts last like any other
+// without a sort, but a scorer that chose to write no sort has nothing to be
+// told, so it costs no note. A display with a number (`S39`) promises a sort,
+// and an absent one is still noted.
+func bareCode(display string) bool {
+	return !strings.ContainsFunc(display, unicode.IsDigit)
 }
 
 // parseFile reads the text of a scores file without the catalog: the header
@@ -286,7 +300,8 @@ func parseFile(data []byte) rawDoc {
 			d.note("entry #%d dropped: %s", pos, reason)
 			continue
 		}
-		d.entries = append(d.entries, rawEntry{Pos: pos, Entry: e})
+		_, hasSortKey := m["sort"]
+		d.entries = append(d.entries, rawEntry{Pos: pos, Entry: e, SortAbsent: !hasSortKey})
 	}
 	if len(d.entries) == 0 {
 		d.info.Problem = problemEmpty

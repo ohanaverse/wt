@@ -249,6 +249,35 @@ func TestParseKeepsAnEntryWithoutAUsableSort(t *testing.T) {
 	}
 }
 
+// TestParseBareTierCodeWithNoSortCostsNoNote pins the reader's half of Ruling
+// P2: a scorer that rated a model but has no score writes the tier code alone
+// (`S`) and no `sort` key on purpose, so wt keeps the entry, sorts it last and
+// says nothing. A display with a number, or a sort key that is present and
+// unusable, is still noted: those are a scorer's mistake.
+func TestParseBareTierCodeWithNoSortCostsNoNote(t *testing.T) {
+	cases := []struct {
+		name, body string
+		noted      bool
+	}{
+		{"bare code, no key", "display = \"S\"\n", false},
+		{"bare code, sort nan", "display = \"S\"\nsort = nan\n", true},
+		{"bare code, sort string", "display = \"S\"\nsort = \"x\"\n", true},
+		{"numbered code, no key", "display = \"S39\"\n", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := Parse(models("[[models]]\nidentity_name = \"a\"\n"+c.body), nil)
+			e, ok := r.Index.Lookup("a")
+			if !ok || e.HasSort || !e.Scored() {
+				t.Fatalf("entry = %+v, ok = %v, want kept, scored, no sort", e, ok)
+			}
+			if got := len(r.Notes) == 1 && strings.Contains(r.Notes[0], "no usable sort"); got != c.noted {
+				t.Errorf("Notes = %q, want a no-usable-sort note: %v", r.Notes, c.noted)
+			}
+		})
+	}
+}
+
 // TestParseDropsInvalidEntries pins each entry rule: the broken entry is
 // dropped with one note naming its position and the reason, and the valid
 // entry beside it stays.
