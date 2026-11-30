@@ -24,6 +24,6 @@ Read this before changing `wt-model cloud-sync`: the planners and parsers in `in
 
 ## Detail moved from wt/CLAUDE.md
 
-The full text of rules that [CLAUDE.md](../../CLAUDE.md) now keeps as one-line summaries.
+The full text of rules that [internal/cloudsync/CLAUDE.md](../../internal/cloudsync/CLAUDE.md) now keeps as one-line summaries.
 
 - `internal/cloudsync` holds everything that decides what a sync changes, with no I/O and no clock. The command (`cmd/wt-model/cloudsync*.go`) owns the fetches, the ollama CLI, the confirmation, the one registry write, the route sync and the exit codes. What the command does for a user — the two flows, the order of a run, every flag, exit code and message, failure and recovery — is [docs/wt-cloud-sync.md](../wt-cloud-sync.md); the operator's procedure, including the parser repair after an exit 3, is the `wt-cloud-sync` skill (`.claude/skills/wt-cloud-sync/`). **Change the page and the skill with the behavior**: both quote the command's messages.

@@ -52,7 +52,7 @@ func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 
 	// One read of the scores per request: Rank ranks with the Joiner of the
 	// same read the status comes from (a second read could see a file that
-	// changed in between — wt/CLAUDE.md's "read each input file once per
+	// changed in between — internal/profiles/CLAUDE.md's "read each input file once per
 	// command").
 	sc := s.scoring()
 	out := modelapi.CandidateList{

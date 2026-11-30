@@ -110,7 +110,7 @@ A registry whose providers are all native rows short enough for tomli-w's inline
 
 ## Detail moved from wt/CLAUDE.md
 
-The full text of rules that [CLAUDE.md](../../CLAUDE.md) now keeps as one-line summaries.
+The full text of rules that [internal/config/CLAUDE.md](../../internal/config/CLAUDE.md) now keeps as one-line summaries.
 
 - The proxy pair (`url`/`api_key`) is the `wt-model` home's (`~/.config/wt-model/`), which `wt-model serve` reads; it is set with `wt-model litellm set --url URL --api-key KEY` (the `wt litellm set` twin writes the same home) and shown by `wt litellm status`, and read from nowhere else. The `[litellm]` table of wt's `config.toml` is its read-only fallback. Its `enabled` key is retired and ignored; `wt litellm on|off` are hidden stubs that exit 1. Details: [docs/internals/config-and-registry.md](config-and-registry.md#litellm-routing-state-wt-owned).
 

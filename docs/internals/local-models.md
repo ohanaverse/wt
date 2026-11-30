@@ -98,7 +98,7 @@ Every successful launch, a single model or a slot profile, calls `usage.NewStore
 
 ## Detail moved from wt/CLAUDE.md
 
-The full text of rules that [CLAUDE.md](../../CLAUDE.md) now keeps as one-line summaries.
+The full text of rules that [internal/lifecycle/CLAUDE.md](../../internal/lifecycle/CLAUDE.md) and [CLAUDE.md](../../CLAUDE.md) now keep as one-line summaries.
 
 - **A slot-profile row is not a model row**: its `Model` holds only the id `profile/<name>` and `Row.Profile` holds the rest. A session builds one only from the model server's catalog (`catalog.ResolveSlotProfileWire`: the picker, the `-M profile/<name>` pin, `wt profile show`), never for `wt start` or `wt smoke`. Test `r.Profile != nil` before reading a `Model` field other than `ID`, or launching or starting `Model`. Its `Running` and `Loading` are its one local model's, on a blocked row too (`slotLocalStateWire`); they feed the RUNNING cell only, and `ProfileRow.Verdict` alone decides launch, start or block.
 

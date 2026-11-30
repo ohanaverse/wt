@@ -58,7 +58,7 @@ Registry aliases (#596; [../wt-model.md](../wt-model.md#wt-model-alias)) are Lit
 
 ## Detail moved from wt/CLAUDE.md
 
-The full text of rules that [CLAUDE.md](../../CLAUDE.md) now keeps as one-line summaries.
+The full text of rules that [internal/litellm/CLAUDE.md](../../internal/litellm/CLAUDE.md) now keeps as one-line summaries.
 
 - `cmd/wt-model/litellm.go` + `internal/litellm`, the sole implementation of `config.yaml` route management. Subcommands `sync|list|providers|restart|status|set` (`wt litellm` keeps `status|set`; its `sync|list|providers|restart` are hidden pointer stubs and `on|off` retired hidden stubs, all exiting 1; a session's route is always the model server's gateway); `sync` is the only CLI route write, and `restart` (`litellm.RestartAndAwait`, the restart `sync` makes, on its own, waiting for the proxy to answer even when it was down before; exit 1 on a failed restart or a proxy that does not answer) is what `bin/update/litellm` runs after an upgrade. Operator doc: [docs/wt-agents/README.md](../wt-agents/README.md#litellm-routes-are-wt-owned). JSON shapes are pinned by [../docs/contracts/litellm-cli.sample.json](../../../docs/contracts/litellm-cli.sample.json).
 

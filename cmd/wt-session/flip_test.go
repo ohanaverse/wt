@@ -18,7 +18,7 @@ import (
 
 // flipRegistry is a registry the pre-flip path could launch claude from: a
 // cloud model claude may use, and the agy provider every config with agents
-// needs (wt/CLAUDE.md "Fixture gotcha").
+// needs (wt/internal/config/CLAUDE.md "Fixture gotcha").
 const flipRegistry = minimalRegistryTOML + `
 [[providers]]
 id = "agy"

@@ -43,6 +43,6 @@ New driver: see the `wt-adding-a-wt-agent` skill.
 
 ## Detail moved from wt/CLAUDE.md
 
-The full text of rules that [CLAUDE.md](../../CLAUDE.md) now keeps as one-line summaries.
+The full text of rules that [internal/agents/CLAUDE.md](../../internal/agents/CLAUDE.md) now keeps as one-line summaries.
 
 - **claude maps all four model slots on every non-native single-model launch**: `Build` sets `ANTHROPIC_DEFAULT_<SLOT>_MODEL` to the `--model` reference and `…_MODEL_NAME` to `m.ModelName`, and clears the inherited values. An applied automatic profile's `env` is appended later, so its value for one of them wins. The names come from `claudeSlotVars`, shared with the slot-profile build.
