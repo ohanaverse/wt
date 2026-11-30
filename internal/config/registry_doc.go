@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -653,19 +654,36 @@ func (d *RegistryDoc) SetAliasTargets(id string, targets []map[string]any) error
 	return nil
 }
 
-// SetAliasContextWindow sets the alias id's own context_window (whole tokens,
-// from 1) in the schema's place, for a rename that carries the override to the
-// new alias. It validates with the write like any alias edit.
-func (d *RegistryDoc) SetAliasContextWindow(id string, tokens int) error {
+// SetAliasContextWindow sets the alias id's own context_window override to n
+// tokens, in schema order (after targets), or removes the key when n is 0.
+// Every other key stays; a value already there is not rewritten. n must be 0
+// or a whole number up to math.MaxInt32, and a redirect refuses (it holds no
+// window; its target alias's override is the one it carries).
+func (d *RegistryDoc) SetAliasContextWindow(id string, n int) error {
 	rows, i, err := d.aliasRow(id)
 	if err != nil {
 		return err
 	}
+	if to := rowRedirect(rows[i]); to != "" {
+		return fmt.Errorf("alias %q is a redirect to %q (#687) and holds no context_window; set %s's instead", id, to, to)
+	}
+	if n < 0 || n > math.MaxInt32 {
+		return fmt.Errorf("alias %q: context window must be a whole number of tokens from 1; 0 clears it", id)
+	}
 	work := rows[i].Clone()
-	work.Set("context_window", int64(tokens))
-	rows[i] = reorderTable(work, aliasSchemas, "")
-	d.setRows("aliases", rows)
-	d.touchAlias(rows[i])
+	var changed bool
+	if n == 0 {
+		changed, err = patchRow(work, aliasSchemas, nil, []string{"context_window"})
+	} else {
+		changed, err = patchRow(work, aliasSchemas, map[string]any{"context_window": n}, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("alias %q: %w", id, err)
+	}
+	if changed {
+		*rows[i] = *work
+		d.touchAlias(rows[i])
+	}
 	return nil
 }
 
@@ -710,7 +728,9 @@ func (d *RegistryDoc) RedirectAlias(old, target string) error {
 	}
 	row := rows[i].Clone()
 	row.Delete("targets")
-	row.Delete("context_window") // a redirect holds none: the target alias carries it
+	// A redirect holds no window (the reader calls the key a fault there);
+	// the caller moves an override to the target alias.
+	row.Delete("context_window")
 	row.Set("redirect_to", target)
 	rows[i] = reorderTable(row, aliasSchemas, "")
 	d.setRows("aliases", rows)

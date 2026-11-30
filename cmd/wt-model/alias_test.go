@@ -334,7 +334,8 @@ func TestAliasRmNoTerminalExit3(t *testing.T) {
 // TestAliasListWithoutServerOrProxy pins that `alias list` works on a host
 // with neither a running model server nor a proxy pair: SESSIONS is `-` and
 // ROUTED `?`, never an error, and CONTEXT is the smallest window, a target
-// with none stated reading the 262144 default.
+// with none stated reading the 262144 default, marked with a * as the picker
+// marks it.
 func TestAliasListWithoutServerOrProxy(t *testing.T) {
 	h := testHost()
 	modelHome(t, aliasRegistry+`
@@ -349,7 +350,7 @@ targets = [{ model = "openrouter/unknown" }]
 	out, errOut, err := execAlias(t, h, "alias", "list")
 	want := "ALIAS    TARGETS                              CONTEXT  SESSIONS  ROUTED\n" +
 		"alias/x  1:openrouter/big,2:openrouter/small  131072   -         ?\n" +
-		"alias/y  1:openrouter/unknown                 262144   -         ?\n"
+		"alias/y  1:openrouter/unknown                 262144*  -         ?\n"
 	if err != nil || out != want || errOut != "" {
 		t.Fatalf("err %v\nstdout\n%s\nwant\n%s\nstderr %q", err, out, want, errOut)
 	}

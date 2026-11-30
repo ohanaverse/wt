@@ -410,6 +410,15 @@ func TestAliasWindowChange(t *testing.T) {
 	if got := wc.ShrinkSentence("alias/x", -1); strings.Contains(got, "session") {
 		t.Errorf("unread sessions should add nothing: %q", got)
 	}
+	// An old window that rests on the default carries the * the dry run and the
+	// CONTEXT column show, so the question does not present a guess as stated.
+	if _, err := SetAlias(AliasRequest{ID: "alias/d", Targets: targets("openrouter/unknown", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	wd := AliasWindowChange(loadCfg(t), AliasRequest{ID: "alias/d", Targets: targets("openrouter/small", 1)})
+	if got, want := wd.ShrinkSentence("alias/d", -1), "alias/d's context window would go from 262144* to 131072 tokens"; got != want {
+		t.Errorf("default old window: %q, want %q", got, want)
+	}
 }
 
 // TestAliasWindowChangeWithATargetTheRegistryCannotUse exercises the zero-window

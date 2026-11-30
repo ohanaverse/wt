@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,6 +26,11 @@ import (
 type AliasRequest struct {
 	ID      string
 	Targets []config.AliasTarget
+	// ContextWindow is the alias's own window override in tokens: nil leaves
+	// the registry's key alone (an alias set of other targets keeps an
+	// existing override), 0 clears it, a positive n sets it. It is judged
+	// by CheckAlias (a whole number from 1 up to math.MaxInt32, or 0).
+	ContextWindow *int
 	// Guard, when set, is called inside SetAlias's apply with the document's
 	// rows (RegistryDoc.RefConfig, which carries each model's provider,
 	// model_name and context_window) after the shape checks pass; an error
@@ -56,7 +62,11 @@ func (r AliasRequest) table() map[string]any {
 		}
 		targets = append(targets, row)
 	}
-	return map[string]any{"id": r.ID, "targets": targets}
+	row := map[string]any{"id": r.ID, "targets": targets}
+	if r.ContextWindow != nil && *r.ContextWindow > 0 {
+		row["context_window"] = int64(*r.ContextWindow)
+	}
+	return row
 }
 
 // targetRows is r's targets as RegistryDoc.SetAliasTargets takes them.
@@ -75,15 +85,17 @@ func (r AliasRequest) targetRows() []map[string]any {
 // ConfigWithAlias is a shallow copy of cfg whose aliases hold r in place of
 // the alias with its id (appended when there is none), and r as the reader
 // reads it: what the command plans the window and the dry run's rows over.
+// An alias set that names no ContextWindow keeps the stored override, as the
+// write does, so the plan never reports a window the file will not hold.
 // cfg is not changed.
 func ConfigWithAlias(cfg *config.Config, r AliasRequest) (*config.Config, config.Alias) {
 	a := r.alias()
 	out := *cfg
 	out.Aliases = slices.Clone(cfg.Aliases)
 	if i := slices.IndexFunc(out.Aliases, func(o config.Alias) bool { return o.ID == a.ID }); i >= 0 {
-		// A request sets targets only: the alias's own window override, which
-		// the write leaves in its table, stays.
-		a.ContextWindow = out.Aliases[i].ContextWindow
+		if r.ContextWindow == nil {
+			a.ContextWindow = out.Aliases[i].ContextWindow
+		}
 		out.Aliases[i] = a
 	} else {
 		out.Aliases = append(out.Aliases, a)
@@ -100,6 +112,9 @@ func ConfigWithAlias(cfg *config.Config, r AliasRequest) (*config.Config, config
 func CheckAlias(cfg *config.Config, r AliasRequest) error {
 	if cur, ok := cfg.AliasByID(r.ID); ok && cur.RedirectTo != "" {
 		return fmt.Errorf("alias %q is a redirect to %q (#687); set %s's targets instead", r.ID, cur.RedirectTo, cur.RedirectTo)
+	}
+	if n := r.ContextWindow; n != nil && (*n < 0 || *n > math.MaxInt32) {
+		return fmt.Errorf("alias %q: context window must be a whole number of tokens from 1; 0 clears it", r.ID)
 	}
 	if slices.ContainsFunc(r.Targets, func(t config.AliasTarget) bool { return t.Order < 0 }) {
 		return fmt.Errorf("alias %q: an order must be a whole number from 1", r.ID)
@@ -139,8 +154,52 @@ func SetAlias(r AliasRequest) (changed bool, err error) {
 				return err
 			}
 		}
-		return d.SetAliasTargets(r.ID, r.targetRows())
+		if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
+			return err
+		}
+		if r.ContextWindow != nil {
+			if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
+				return err
+			}
+		}
+		// A fault outside the targets survives their rewrite: the alias would
+		// stay frozen while the command reported it set.
+		after, _ := d.RefConfig().AliasByID(r.ID)
+		return stillMalformed(after, r, "set")
 	})
+}
+
+// AliasSetWindowFix is the remedy `alias set`'s refusal names for an alias
+// whose stored context_window is malformed: the command's own flag. The
+// Aliases tab has no flag, so it swaps this exact text for its field's name
+// (modeleditor's formSaveError); keeping the text here makes the two move
+// together.
+const AliasSetWindowFix = "pass `--context-window N`"
+
+// stillMalformed is the refusal for an alias that is still malformed after
+// its targets (and window, when the request names one) were rewritten, since
+// the fault sits elsewhere in its table and the rewrite keeps it; nil for a
+// well-formed alias. verb is "set" or "apply" and words the remedy: a
+// malformed context_window is repaired by naming one (`--context-window N`,
+// or 0 to remove the key), any other fault by a hand edit or `alias rm`.
+func stillMalformed(after config.Alias, r AliasRequest, verb string) error {
+	if after.Malformed == "" {
+		return nil
+	}
+	again := "apply again"
+	if verb == "set" {
+		again = "set it again"
+	}
+	if r.ContextWindow == nil && strings.Contains(after.Malformed, "context_window must be") {
+		fix := "give the file's alias a context_window N, or run `wt-model alias set " + r.ID + " --target ID... --context-window N`, restating every target"
+		if verb == "set" {
+			fix = AliasSetWindowFix
+		}
+		return fmt.Errorf("alias %q has a malformed context_window (%s), which a rewrite of its targets keeps: %s (0 removes the key), or run `wt-model alias rm %s` and %s; nothing was changed",
+			r.ID, after.Malformed, fix, r.ID, again)
+	}
+	return fmt.Errorf("alias %q is malformed outside its targets (%s), which %s does not rewrite: edit the alias in %s by hand, or run `wt-model alias rm %s` and %s; nothing was changed",
+		r.ID, after.Malformed, verb, config.RegistryPath(), r.ID, again)
 }
 
 // AliasTargetsEqual reports whether the registry in cfg already holds alias id
@@ -263,7 +322,7 @@ func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest) ([]string, e
 				return nil, err
 			}
 		}
-		if AliasTargetsEqual(d.RefConfig(), r.ID, r.Targets) {
+		if AliasTargetsEqual(d.RefConfig(), r.ID, r.Targets) && aliasWindowEqual(d.RefConfig(), r) {
 			continue
 		}
 		before, had := d.RefConfig().AliasByID(r.ID)
@@ -278,16 +337,32 @@ func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest) ([]string, e
 		if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
 			return nil, err
 		}
-		after, _ := d.RefConfig().AliasByID(r.ID)
-		if after.Malformed != "" {
-			return nil, fmt.Errorf("alias %q is malformed outside its targets (%s), which apply does not rewrite: edit the alias in %s by hand, or run `wt-model alias rm %s` and apply again; nothing was changed",
-				r.ID, after.Malformed, config.RegistryPath(), r.ID)
+		if r.ContextWindow != nil {
+			if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
+				return nil, err
+			}
 		}
-		if !had || before.Malformed != "" || !slices.Equal(before.Targets, after.Targets) {
+		after, _ := d.RefConfig().AliasByID(r.ID)
+		if err := stillMalformed(after, r, "apply"); err != nil {
+			return nil, err
+		}
+		if !had || before.Malformed != "" || !slices.Equal(before.Targets, after.Targets) || before.ContextWindow != after.ContextWindow {
 			ids = append(ids, r.ID)
 		}
 	}
 	return ids, nil
+}
+
+// aliasWindowEqual reports whether r leaves the window override of the alias
+// in cfg as it is: it names none (nil), or the number the alias already has
+// (0 for no override). Only called for an alias AliasTargetsEqual found, so
+// the alias exists and is well-formed.
+func aliasWindowEqual(cfg *config.Config, r AliasRequest) bool {
+	if r.ContextWindow == nil {
+		return true
+	}
+	cur, ok := cfg.AliasByID(r.ID)
+	return ok && cur.ContextWindow == *r.ContextWindow
 }
 
 // SkippedAlias is an alias AliasesTOML leaves out, and why (one short line).
@@ -331,6 +406,9 @@ func AliasesTOML(cfg *config.Config) (text string, skipped []SkippedAlias, err e
 		row := tomlw.NewTable()
 		row.Set("id", a.ID)
 		row.Set("targets", targets)
+		if a.ContextWindow > 0 {
+			row.Set("context_window", int64(a.ContextWindow))
+		}
 		rows = append(rows, row)
 	}
 	if len(rows) == 0 {
@@ -389,7 +467,10 @@ type AliasView struct {
 	RedirectTo string
 	Targets    []config.AliasTarget
 	Context    int
-	Limiting   string
+	// ContextSource is where Context comes from (windows.Source: set, derived
+	// or default); empty when Context is 0.
+	ContextSource windows.Source
+	Limiting      string
 }
 
 // AliasViews is every registry alias, malformed ones included (the listing
@@ -405,6 +486,9 @@ func AliasViews(cfg *config.Config) []AliasView {
 		}
 		w, limiting := windows.Alias(cfg, a)
 		v.Context, v.Limiting = w.Tokens, limiting
+		if w.Tokens > 0 {
+			v.ContextSource = w.Source
+		}
 		out = append(out, v)
 	}
 	return out
@@ -453,17 +537,16 @@ func CheckRename(cfg *config.Config, r RenameRequest) (*config.Config, config.Al
 		return nil, config.Alias{}, fmt.Errorf("alias %q is the redirect target of %s; run `wt-model alias rm --finished` once their sessions end, then rename", r.Old, strings.Join(by, ", "))
 	}
 	req := AliasRequest{ID: r.New, Targets: slices.Clone(cfg.AliasTargets(old))}
+	if old.ContextWindow > 0 {
+		// The override moves to the new alias; the redirect holds none and
+		// carries it from there.
+		req.ContextWindow = &old.ContextWindow
+	}
 	if err := CheckAlias(cfg, req); err != nil {
 		return nil, config.Alias{}, err
 	}
 	after, nw := ConfigWithAlias(cfg, req)
-	// A rename never changes the window: the new alias takes the old one's
-	// own window override, and the redirect holds none.
-	nw.ContextWindow = old.ContextWindow
 	for i := range after.Aliases {
-		if after.Aliases[i].ID == r.New {
-			after.Aliases[i].ContextWindow = old.ContextWindow
-		}
 		if after.Aliases[i].ID == r.Old {
 			after.Aliases[i] = config.Alias{ID: r.Old, RedirectTo: r.New}
 		}
@@ -605,10 +688,13 @@ func ParseAliasTargetsText(cfg *config.Config, text string) ([]config.AliasTarge
 // reader reads it, for the dry run's rows.
 type WindowChange struct {
 	Old, New int
-	Had      bool
-	Shrinks  bool
-	After    *config.Config
-	Alias    config.Alias
+	// OldSource and NewSource say where each window comes from (empty for a
+	// window of 0 or an alias that is not there yet).
+	OldSource, NewSource windows.Source
+	Had                  bool
+	Shrinks              bool
+	After                *config.Config
+	Alias                config.Alias
 }
 
 // AliasWindowChange works out the window change of setting req over cfg. It
@@ -618,14 +704,58 @@ func AliasWindowChange(cfg *config.Config, req AliasRequest) WindowChange {
 	w := WindowChange{}
 	w.After, w.Alias = ConfigWithAlias(cfg, req)
 	after, _ := windows.Alias(w.After, w.Alias)
-	w.New = after.Tokens
+	w.New, w.NewSource = after.Tokens, after.Source
 	if old, ok := cfg.AliasByID(req.ID); ok {
 		w.Had = true
 		before, _ := windows.Alias(cfg, old)
-		w.Old = before.Tokens
+		w.Old, w.OldSource = before.Tokens, before.Source
 	}
 	w.Shrinks = w.Had && w.Old > 0 && (w.New <= 0 || w.New < w.Old)
 	return w
+}
+
+// AliasOverrideNote is the advice line for an alias override above what its
+// targets can hold: "" unless the alias r leaves (its own ContextWindow, or
+// the stored one when r names none) is larger than the smallest window over
+// its targets (windows.Derived), else one sentence naming the limiting target.
+// When that target states no window (its number is the default), the sentence
+// says so rather than presenting the default as the target's window.
+// It is a note, never a refusal: the owner may know better than the registry.
+func AliasOverrideNote(cfg *config.Config, r AliasRequest) string {
+	after, a := ConfigWithAlias(cfg, r)
+	if a.ContextWindow <= 0 {
+		return ""
+	}
+	derived, limiting := windows.Derived(after, a)
+	if derived.Tokens <= 0 || a.ContextWindow <= derived.Tokens {
+		return ""
+	}
+	if derived.Source == windows.SourceDefault {
+		// The limiting target states no window: its 262,144 is a guess, so the
+		// note says so and points at the fix instead of calling it the target's.
+		return fmt.Sprintf("%s: %s is above the default %s that target %s rests on (it states no window); if it holds more, set it with `wt-model model edit %s --context-window N`",
+			r.ID, groupDigits(a.ContextWindow), groupDigits(derived.Tokens), limiting, limiting)
+	}
+	return fmt.Sprintf("%s: %s is above target %s at %s; a session may compact too late on it",
+		r.ID, groupDigits(a.ContextWindow), limiting, groupDigits(derived.Tokens))
+}
+
+// groupDigits is n with a comma between each group of three digits.
+func groupDigits(n int) string {
+	s := strconv.Itoa(n)
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(c)
+	}
+	if neg {
+		return "-" + b.String()
+	}
+	return b.String()
 }
 
 // WindowText is a window for a line: its tokens, or - when unknown.
@@ -636,12 +766,23 @@ func WindowText(w int) string {
 	return strconv.Itoa(w)
 }
 
+// WindowMarked is WindowText with a * after a window that rests on the default
+// (windows.SourceDefault), the marker the picker's CTX column uses: the number
+// is a guess, not a stated window.
+func WindowMarked(w int, src windows.Source) string {
+	if w > 0 && src == windows.SourceDefault {
+		return WindowText(w) + "*"
+	}
+	return WindowText(w)
+}
+
 // ShrinkSentence is the sentence that precedes the question a shrinking set
 // asks, in the CLI's and the tab's own words. sessions is the number of
 // client sessions using the alias, or negative when they could not be read
-// (the sentence then says nothing of them).
+// (the sentence then says nothing of them). A window resting on the default
+// carries the same * as the dry run and the CONTEXT column.
 func (w WindowChange) ShrinkSentence(id string, sessions int) string {
-	s := fmt.Sprintf("%s's context window would go from %s to %s tokens", id, WindowText(w.Old), WindowText(w.New))
+	s := fmt.Sprintf("%s's context window would go from %s to %s tokens", id, WindowMarked(w.Old, w.OldSource), WindowMarked(w.New, w.NewSource))
 	if sessions >= 0 {
 		s += fmt.Sprintf("; %d client session(s) use it and keep the window they launched with", sessions)
 	}

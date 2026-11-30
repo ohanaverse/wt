@@ -15,6 +15,7 @@
         }
       ],
       "context": 131072,
+      "context_source": "derived",
       "sessions": 2,
       "routed": true
     },
@@ -32,6 +33,7 @@
         }
       ],
       "context": 131072,
+      "context_source": "derived",
       "sessions": 1,
       "routed": true
     },
@@ -45,6 +47,21 @@
         }
       ],
       "context": 262144,
+      "context_source": "default",
+      "sessions": 0,
+      "routed": false
+    },
+    {
+      "id": "alias/wide",
+      "redirect_to": null,
+      "targets": [
+        {
+          "model": "openrouter/big",
+          "order": 1
+        }
+      ],
+      "context": 500000,
+      "context_source": "set",
       "sessions": 0,
       "routed": false
     }

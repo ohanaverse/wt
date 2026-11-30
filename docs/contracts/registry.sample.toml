@@ -222,8 +222,13 @@ tags = ["code"]
 id = "alias/fixture-cloud"
 targets = [{ model = "openrouter/contract-fixture:cloud" }]
 
+# An alias's own window (`wt-model alias set <alias> --target ID... --context-window N`,
+# which restates the targets; without the key it reads the smallest over its
+# targets). Neither target here states a window, so both read the 262144
+# default, and 65536 is below that.
 [[aliases]]
 id = "alias/fixture-group"
+context_window = 65536
 targets = [
   { model = "pinned-cloud/contract-fixture:inherit", order = 1 },
   { model = "ollama/contract-fixture:local", order = 2 },

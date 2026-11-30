@@ -139,7 +139,7 @@ local one alike; [wt-model.md](../wt-model.md#a-models-context-window); #626),
 else the default 262144 (`default`). An absent, `0` or malformed value is not a
 stated window, so a model without one still gets a window. For an alias
 (`alias/<name>`) it is the alias's own `context_window` when the entry carries
-one (read-only for now: no command writes it yet), else the smallest window
+one (written by `wt-model alias set <alias> --target ID... --context-window N`, 0 removes it, and an `alias apply` file's `context_window`), else the smallest window
 over all its targets (`derived`; `default` when a target on the default sits at
 the minimum), never none (a larger window would make Claude Code compact too
 late on the smaller target). wt sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to that

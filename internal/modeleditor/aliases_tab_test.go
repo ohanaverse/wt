@@ -641,6 +641,243 @@ func TestAliasesTabRefusesToEditARedirect(t *testing.T) {
 	}
 }
 
+// TestAliasesTabMarksADefaultWindow pins the CONTEXT column's provenance
+// marker, the same as `alias list`: a window resting on the default (a target
+// stating none) reads `262144*`, while a derived or an overridden one has no
+// marker. The tab goes through Update (its first read) before View, so the
+// cells are the ones the real screen builds; a column that printed a guess as
+// a stated window would mislead the operator who is about to set one.
+func TestAliasesTabMarksADefaultWindow(t *testing.T) {
+	tm := newTabMachine(t, aliasTabRegistry+`
+[[aliases]]
+id = "alias/guess"
+targets = [{ model = "openrouter/unknown" }]
+
+[[aliases]]
+id = "alias/own"
+targets = [{ model = "openrouter/big" }]
+context_window = 500000
+`)
+	m := aliasEditor(t, tm, defaultAliasMachine(), 100, 24)
+	view := ansi.Strip(m.View())
+	row := func(id string) string {
+		for _, l := range strings.Split(view, "\n") {
+			if strings.Contains(l, id) && strings.Contains(l, "1:") {
+				return l
+			}
+		}
+		return ""
+	}
+	if l := row("alias/guess"); !strings.Contains(l, "262144*") {
+		t.Errorf("a default window is not marked:\n%s", view)
+	}
+	if l := row("alias/own"); !strings.Contains(l, "500000") || strings.Contains(l, "500000*") {
+		t.Errorf("an override must read plain 500000: %q", l)
+	}
+	if l := row("alias/pair"); !strings.Contains(l, "131072") || strings.Contains(l, "131072*") {
+		t.Errorf("a derived window must read plain: %q", l)
+	}
+}
+
+// ownAliasRegistry is aliasTabRegistry plus alias/own, which targets the
+// 262144-token model and overrides the window to 500000.
+const ownAliasRegistry = aliasTabRegistry + `
+[[aliases]]
+id = "alias/own"
+targets = [{ model = "openrouter/big" }]
+context_window = 500000
+`
+
+// aliasRegistryRow is the registry text of one alias's table, from its id to
+// the next [[aliases]] header (or the end).
+func aliasRegistryRow(text, id string) string {
+	i := strings.Index(text, `id = "`+id+`"`)
+	if i < 0 {
+		return ""
+	}
+	rest := text[i:]
+	if j := strings.Index(rest[1:], "[[aliases]]"); j >= 0 {
+		rest = rest[:j+1]
+	}
+	return rest
+}
+
+// openWindowForm opens the edit form of id and moves to the window field.
+func openWindowForm(t *testing.T, m *model, id string) *model {
+	t.Helper()
+	m = selectAlias(t, m, id)
+	m = press(t, m, "enter", "tab")
+	if m.aliases.phase != aliasesForm || m.aliases.form.cursor != afWindow {
+		t.Fatalf("want the window field focused; view:\n%s", m.View())
+	}
+	return m
+}
+
+// TestAliasFormWindowField pins the form's window field, through Update then
+// View: a whole number sets the alias's own context_window, empty leaves the
+// key as it is, 0 (or an emptied pre-filled field) clears it, non-numeric or
+// out-of-range input is refused on the form in CheckAlias's own words with
+// nothing written, a value above the alias's derived minimum is saved and the
+// advice shown, a value below it is saved silently. Without it an operator
+// could only set an alias's window with the command, and a typo would reach
+// the registry.
+func TestAliasFormWindowField(t *testing.T) {
+	const refusal = "context window must be a whole number of tokens from 1; 0 clears it"
+	t.Run("a number sets the window and above the minimum shows the note", func(t *testing.T) {
+		tm := newTabMachine(t, aliasTabRegistry)
+		m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+		m = openWindowForm(t, m, "alias/pair")
+		view := flatView(m.View())
+		for _, want := range []string{"Window", "empty keeps none, 0 clears"} {
+			if !strings.Contains(view, want) {
+				t.Errorf("the form lacks %q:\n%s", want, m.View())
+			}
+		}
+		m = typeAlias(t, m, "500000")
+		m = press(t, m, "ctrl+s")
+		if m.aliases.phase != aliasesList || !m.registryChanged {
+			t.Fatalf("a window above the minimum is advice, not a refusal; view:\n%s", m.View())
+		}
+		if row := aliasRegistryRow(tm.text(t), "alias/pair"); !strings.Contains(row, "context_window = 500000") {
+			t.Errorf("the registry lacks the override:\n%s", row)
+		}
+		want := "alias/pair: 500,000 is above target openrouter/small at 131,072; a session may compact too late on it"
+		if v := flatView(m.View()); !strings.Contains(v, "set alias/pair") || !strings.Contains(v, flatView(want)) {
+			t.Errorf("the status should say set and carry the note %q:\n%s", want, m.View())
+		}
+	})
+	t.Run("a number below the minimum is silent", func(t *testing.T) {
+		tm := newTabMachine(t, aliasTabRegistry)
+		m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+		m = press(t, m, "n")
+		m = typeAlias(t, m, "fresh")
+		m = press(t, m, "enter")
+		m = typeAlias(t, m, "openrouter/small")
+		m = press(t, m, "tab")
+		m = typeAlias(t, m, "100000")
+		m = press(t, m, "enter")
+		if row := aliasRegistryRow(tm.text(t), "alias/fresh"); !strings.Contains(row, "context_window = 100000") {
+			t.Fatalf("the registry lacks the override:\n%s\nview:\n%s", row, m.View())
+		}
+		if v := m.View(); strings.Contains(v, "above target") || strings.Contains(v, "compact too late") {
+			t.Errorf("a window below the minimum must show no note:\n%s", v)
+		}
+	})
+	t.Run("empty on a field that was empty writes no key, a pre-filled one survives a targets edit", func(t *testing.T) {
+		tm := newTabMachine(t, aliasTabRegistry)
+		m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+		m = openWindowForm(t, m, "alias/pair")
+		m = press(t, m, "up", "ctrl+u")
+		m = typeAlias(t, m, "openrouter/big:1")
+		m = press(t, m, "ctrl+s")
+		if !m.registryChanged || strings.Contains(aliasRegistryRow(tm.text(t), "alias/pair"), "context_window") {
+			t.Errorf("an empty window must not write the key:\n%s", tm.text(t))
+		}
+		tm = newTabMachine(t, ownAliasRegistry)
+		m = aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+		m = openWindowForm(t, m, "alias/own")
+		if got := m.aliases.form.text[afWindow].Value(); got != "500000" {
+			t.Fatalf("the window should be pre-filled with the override, got %q", got)
+		}
+		m = press(t, m, "up", "ctrl+u")
+		m = typeAlias(t, m, "openrouter/big, openrouter/small")
+		m = press(t, m, "ctrl+s")
+		if row := aliasRegistryRow(tm.text(t), "alias/own"); !strings.Contains(row, "context_window = 500000") || !strings.Contains(row, "openrouter/small") {
+			t.Errorf("an untouched pre-filled window must survive a targets edit:\n%s", row)
+		}
+	})
+	t.Run("zero and an emptied pre-filled field clear the key", func(t *testing.T) {
+		for name, typed := range map[string]string{"zero": "0", "emptied": ""} {
+			tm := newTabMachine(t, ownAliasRegistry)
+			m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+			m = openWindowForm(t, m, "alias/own")
+			m = press(t, m, "ctrl+u")
+			m = typeAlias(t, m, typed)
+			m = press(t, m, "ctrl+s")
+			// Dropping a 500000 override to the targets' 262144 is a shrink.
+			if m.aliases.phase != aliasesConfirm {
+				t.Fatalf("%s: clearing a larger override should ask; view:\n%s", name, m.View())
+			}
+			m = press(t, m, "y")
+			if !m.registryChanged || strings.Contains(aliasRegistryRow(tm.text(t), "alias/own"), "context_window") {
+				t.Errorf("%s: the key should be gone:\n%s", name, tm.text(t))
+			}
+		}
+	})
+	t.Run("a refused value writes nothing", func(t *testing.T) {
+		for name, typed := range map[string]string{"text": "abc", "negative": "-5", "huge": "99999999999999999999", "over int32": "2147483648", "fraction": "1.5"} {
+			tm := newTabMachine(t, aliasTabRegistry)
+			m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+			m = openWindowForm(t, m, "alias/pair")
+			m = typeAlias(t, m, typed)
+			m = press(t, m, "ctrl+s")
+			if m.aliases.phase != aliasesForm || m.registryChanged || tm.text(t) != aliasTabRegistry {
+				t.Errorf("%s: the form should stay open with nothing written", name)
+			}
+			if err := m.aliases.form.err; !strings.Contains(err, refusal) {
+				t.Errorf("%s: error = %q, want %q", name, err, refusal)
+			}
+			if v := flatView(m.View()); !strings.Contains(v, flatView(refusal)) {
+				t.Errorf("%s: the refusal should be on the form:\n%s", name, m.View())
+			}
+		}
+	})
+	t.Run("a window alone is a change, the same window is none", func(t *testing.T) {
+		tm := newTabMachine(t, aliasTabRegistry)
+		m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+		m = openWindowForm(t, m, "alias/pair")
+		m = typeAlias(t, m, "200000")
+		m = press(t, m, "ctrl+s")
+		if !m.registryChanged || !strings.Contains(tm.text(t), "context_window = 200000") {
+			t.Fatalf("a window with the same targets must write:\n%s", m.View())
+		}
+		m = openWindowForm(t, m, "alias/pair")
+		m = press(t, m, "ctrl+s")
+		if v := m.View(); !strings.Contains(v, "no change: alias/pair") {
+			t.Errorf("saving the form as it was pre-filled is no change:\n%s", v)
+		}
+	})
+	t.Run("the shrink question carries the note", func(t *testing.T) {
+		tm := newTabMachine(t, aliasTabRegistry+"\n[[aliases]]\nid = \"alias/own\"\ntargets = [{ model = \"openrouter/small\" }]\ncontext_window = 500000\n")
+		m := aliasEditor(t, tm, defaultAliasMachine(), 140, 24)
+		m = openWindowForm(t, m, "alias/own")
+		m = press(t, m, "ctrl+u")
+		m = typeAlias(t, m, "400000")
+		m = press(t, m, "ctrl+s")
+		if m.aliases.phase != aliasesConfirm {
+			t.Fatalf("a smaller override should ask; view:\n%s", m.View())
+		}
+		if v := flatView(m.View()); !strings.Contains(v, "alias/own: 400,000 is above target openrouter/small at 131,072") || !strings.Contains(v, "Set it anyway?") {
+			t.Errorf("the question should carry the note:\n%s", m.View())
+		}
+	})
+}
+
+// TestAliasFormNamesTheFieldNotTheFlag pins the tab's wording for an alias
+// whose stored context_window is malformed: the command's refusal says to pass
+// --context-window, a flag the tab has not got, so the form says to set the
+// window field. Saving the untouched form must reach that refusal (not "no
+// change"), since the alias stays frozen until a window is named.
+func TestAliasFormNamesTheFieldNotTheFlag(t *testing.T) {
+	tm := newTabMachine(t, aliasTabRegistry+"\n[[aliases]]\nid = \"alias/bad\"\ntargets = [{ model = \"openrouter/big\" }]\ncontext_window = \"big\"\n")
+	m := aliasEditor(t, tm, defaultAliasMachine(), 140, 24)
+	m = selectAlias(t, m, "alias/bad")
+	m = press(t, m, "enter", "ctrl+s")
+	if m.aliases.phase != aliasesForm || !strings.Contains(m.aliases.form.err, "malformed context_window") {
+		t.Fatalf("saving a frozen alias untouched should be refused; view:\n%s", m.View())
+	}
+	err := m.aliases.form.err
+	if strings.Contains(err, "--context-window") || !strings.Contains(err, "set the window field (0 removes the key)") {
+		t.Errorf("the refusal should name the field, not the flag: %q", err)
+	}
+	m = press(t, m, "tab")
+	m = typeAlias(t, m, "300000")
+	m = press(t, m, "ctrl+s")
+	if m.aliases.phase != aliasesList || !strings.Contains(aliasRegistryRow(tm.text(t), "alias/bad"), "context_window = 300000") {
+		t.Errorf("naming a window should repair the alias:\n%s", tm.text(t))
+	}
+}
+
 func writeFileT(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {

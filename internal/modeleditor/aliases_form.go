@@ -2,6 +2,7 @@ package modeleditor
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -19,22 +20,28 @@ import (
 const (
 	afID = iota
 	afTargets
+	afWindow
 	afCount
 )
 
-var aliasFormLabels = [afCount]string{"Alias", "Targets"}
+var aliasFormLabels = [afCount]string{"Alias", "Targets", "Window"}
 
 // aliasForm is the add / edit form of the Aliases tab, hand-built on
 // bubbles/textinput like the model form: the alias id (an add only; "alias/"
 // is supplied when left out) and one Targets field in the command's own
-// syntax, "model[:order], model[:order]".
+// syntax, "model[:order], model[:order]", and one Window field, the alias's own
+// context_window override in tokens.
 type aliasForm struct {
-	edit   bool
-	id     string // the alias being edited
-	text   [afCount]textinput.Model
-	cursor int
-	err    string
-	saving bool
+	edit bool
+	id   string // the alias being edited
+	// hadWindow is true when the alias held an override when the form opened:
+	// the Window field was pre-filled with it, so emptying it asks for the key
+	// to go (0), where an empty field that started empty names nothing (nil).
+	hadWindow bool
+	text      [afCount]textinput.Model
+	cursor    int
+	err       string
+	saving    bool
 }
 
 // editable is false for the id of an edit.
@@ -61,15 +68,23 @@ func normalizeAliasID(s string) string {
 func (m *model) openAliasForm(v *modeladmin.AliasView) {
 	al := &m.aliases
 	f := &aliasForm{}
-	idText, targets := "", ""
+	idText, targets, window := "", "", ""
 	if v != nil {
 		f.edit, f.id = true, v.ID
 		if a, ok := al.cfg.AliasByID(v.ID); ok {
 			targets = modeladmin.AliasTargetsText(al.cfg, a)
+			if a.ContextWindow > 0 {
+				f.hadWindow, window = true, strconv.Itoa(a.ContextWindow)
+			}
 		}
 	}
 	f.text[afID] = editorkit.NewTextInput(idText, "alias/name")
 	f.text[afTargets] = editorkit.NewTextInput(targets, "model[:order], model[:order]")
+	placeholder := "tokens (empty: no override)"
+	if f.hadWindow {
+		placeholder = "tokens (empty or 0 clears)"
+	}
+	f.text[afWindow] = editorkit.NewTextInput(window, placeholder)
 	for i := range f.text {
 		f.text[i].Prompt = ""
 	}
@@ -165,7 +180,12 @@ func (m *model) aliasFormRender() (view string, errAlone bool) {
 	build := func(gap, help string) string {
 		return head + gap + rows + "\n" + help + errBlock + gap + hints
 	}
-	help := dim.Render(tuilayout.Clip("targets: model[:order], model[:order]; lowest order is tried first", width)) + "\n"
+	windowHelp := "window: an override in tokens; empty keeps none, 0 clears"
+	if f.hadWindow {
+		windowHelp = "window: an override in tokens; empty or 0 clears it"
+	}
+	help := dim.Render(tuilayout.Clip("targets: model[:order], model[:order]; lowest order is tried first", width)) + "\n" +
+		dim.Render(tuilayout.Clip(windowHelp, width)) + "\n"
 	for _, v := range []string{build("\n", help), build("", help), build("", "")} {
 		if m.height <= 0 || lipgloss.Height(v) <= m.height {
 			return v, false
@@ -208,7 +228,7 @@ func (m *model) updateAliasForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyCtrlS:
 		return m, m.saveAliasForm()
 	case tea.KeyEnter:
-		if f.cursor == afTargets {
+		if f.cursor != afID {
 			return m, m.saveAliasForm()
 		}
 		m.moveAliasField(1)
@@ -246,6 +266,34 @@ func formTargetError(err error) string {
 	return strings.ReplaceAll(err.Error(), "--target ", "target ")
 }
 
+// formSaveError is a write's refusal worded for the form: SetAlias's remedy
+// for a malformed context_window is the command's flag, which the tab has not
+// got, so it names the Window field instead.
+func formSaveError(err error) string {
+	return strings.ReplaceAll(err.Error(), modeladmin.AliasSetWindowFix, "set the window field")
+}
+
+// windowRequest is the form's Window field as AliasRequest.ContextWindow: nil
+// for an empty field that started empty (the key is left as it is), a pointer
+// to 0 for an emptied pre-filled one (the key goes), else the number typed. A
+// word that is not a whole number becomes -1 so that CheckAlias, the one judge
+// of a window, refuses it in its own words.
+func (f *aliasForm) windowRequest() *int {
+	text := strings.TrimSpace(f.text[afWindow].Value())
+	switch {
+	case text == "" && !f.hadWindow:
+		return nil
+	case text == "":
+		n := 0
+		return &n
+	}
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		n = -1
+	}
+	return &n
+}
+
 // saveAliasForm checks the form with the real checks and starts the write, or
 // shows why not, or asks the shrink question. Nothing here reads a file: the
 // checks run over the config the tab last loaded, and the write checks again
@@ -275,15 +323,21 @@ func (m *model) saveAliasForm() tea.Cmd {
 	if err != nil {
 		return fail(afTargets, formTargetError(err))
 	}
-	req := modeladmin.AliasRequest{ID: id, Targets: targets}
+	req := modeladmin.AliasRequest{ID: id, Targets: targets, ContextWindow: f.windowRequest()}
 	if err := modeladmin.CheckAlias(al.cfg, req); err != nil {
 		field := afTargets
-		if strings.Contains(err.Error(), "is not \"alias/<name>\"") {
+		switch {
+		case strings.Contains(err.Error(), "is not \"alias/<name>\""):
 			field = afID
+		case strings.Contains(err.Error(), "context window must be"):
+			field = afWindow
 		}
 		return fail(field, err.Error())
 	}
-	if cur, ok := al.cfg.AliasByID(id); ok && sameTargets(al.cfg.AliasTargets(cur), targets) {
+	// A malformed alias is never "no change": it stays frozen until a save
+	// rewrites it, and SetAlias says what is wrong.
+	if cur, ok := al.cfg.AliasByID(id); ok && cur.Malformed == "" && sameTargets(al.cfg.AliasTargets(cur), targets) &&
+		(req.ContextWindow == nil || *req.ContextWindow == cur.ContextWindow) {
 		al.phase, al.form = aliasesList, nil
 		al.status, al.selectID = "no change: "+id, id
 		return nil

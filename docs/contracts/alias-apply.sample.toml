@@ -2,8 +2,12 @@
 # as registry.toml holds them, and nothing else (any other key or table is
 # refused). Each targets entry names a registry model (`wt-model model list`);
 # order is its LiteLLM order, 1 first tried, and an order left out is the
-# target's position in the list. notes is accepted and ignored. apply creates
-# no models and removes no alias absent from the file.
+# target's position in the list. notes is accepted and ignored. context_window
+# (a positive whole number of tokens) is the alias's own window; an alias
+# without the key keeps the one the registry already holds, and apply never
+# removes it (`wt-model alias set <alias> --target ID... --context-window 0` does;
+# set restates the target list, so give every target).
+# apply creates no models and removes no alias absent from the file.
 #
 # The model ids are placeholders: register your own models first, then point
 # the targets at them. Held by wt/cmd/wt-model's TestAliasApplySampleFileParses.
@@ -18,6 +22,7 @@ targets = [
 
 [[aliases]]
 id = "alias/example-fast"
+context_window = 200000
 targets = [
     { model = "openrouter/example-small" },
     { model = "openrouter/example-large" },

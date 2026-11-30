@@ -27,7 +27,7 @@ import (
 //   - The form takes the targets as free text in the command's own syntax
 //     ("model[:order], model[:order]"), validated by the real checks
 //     (modeladmin.ParseAliasTargetsText, CheckAlias), not a picker.
-//   - A save that makes the window smaller or unknown asks first, in the
+//   - A save that makes the window smaller asks first, in the
 //     command's own sentence (modeladmin.WindowChange.ShrinkSentence); only y
 //     writes.
 //   - A remove is refused, with no prompt, while a client session uses the
@@ -120,6 +120,9 @@ type aliasSavedMsg struct {
 	id      string
 	changed bool
 	err     error
+	// note is modeladmin.AliasOverrideNote for the request: advice shown with
+	// the "set" status, never a refusal.
+	note string
 }
 
 // aliasRemovedMsg reports a RemoveAliases the remove prompt confirmed.
@@ -255,10 +258,7 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 	cells := make([][]string, len(al.views))
 	targets := make([]string, len(al.views))
 	for i, v := range al.views {
-		window, sess, route := "-", "-", "?"
-		if v.Context > 0 {
-			window = strconv.Itoa(v.Context)
-		}
+		window, sess, route := modeladmin.WindowMarked(v.Context, v.ContextSource), "-", "?"
 		switch {
 		case al.sessErr != nil:
 			sess = "?"
@@ -480,14 +480,18 @@ func (m *model) aliasPromptView(question string, hints []string) string {
 }
 
 // aliasShrinkQuestion is the question over a save that makes the window
-// smaller or unknown: the command's own sentence, then the ask.
+// smaller: the command's own sentence, then the ask.
 func (m *model) aliasShrinkQuestion() string {
 	al := &m.aliases
 	count := -1
 	if al.sessErr == nil && al.sessions != nil {
 		count = al.sessions[al.pending.ID]
 	}
-	return al.wc.ShrinkSentence(visible(al.pending.ID), count) + ". Set it anyway? [y/N]"
+	q := al.wc.ShrinkSentence(visible(al.pending.ID), count) + ". "
+	if note := modeladmin.AliasOverrideNote(al.cfg, al.pending); note != "" {
+		q += visible(note) + ". "
+	}
+	return q + "Set it anyway? [y/N]"
 }
 
 // noteAliasesBusy says why a key that needs the table did nothing: a read or a
@@ -632,9 +636,10 @@ func (m *model) startAliasWrite(req modeladmin.AliasRequest) tea.Cmd {
 	al := &m.aliases
 	al.form.saving, al.form.err = true, ""
 	al.busy, al.writing = true, true
+	note := modeladmin.AliasOverrideNote(al.cfg, req)
 	return func() tea.Msg {
 		changed, err := modeladmin.SetAlias(req)
-		return aliasSavedMsg{id: req.ID, changed: changed, err: err}
+		return aliasSavedMsg{id: req.ID, changed: changed, err: err, note: note}
 	}
 }
 
@@ -646,7 +651,7 @@ func (m *model) applyAliasSaved(msg aliasSavedMsg) tea.Cmd {
 	al.busy, al.writing = false, false
 	if msg.err != nil {
 		if al.form != nil {
-			al.form.saving, al.form.err = false, "not saved: "+msg.err.Error()
+			al.form.saving, al.form.err = false, "not saved: "+formSaveError(msg.err)
 		}
 		m.refuseHeldQuit()
 		// The usual reason is another program changing the registry since the
@@ -657,6 +662,9 @@ func (m *model) applyAliasSaved(msg aliasSavedMsg) tea.Cmd {
 	if msg.changed {
 		m.registryChanged = true
 		al.status = "set " + msg.id
+		if msg.note != "" {
+			al.status += "\n" + visible(msg.note)
+		}
 		// The Models tab's rows are stale now (a model's alias guard): its
 		// next visit reads again.
 		m.models.asked = false

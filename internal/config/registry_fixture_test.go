@@ -113,7 +113,8 @@ func TestLoadRegistryMatchesSharedFixture(t *testing.T) {
 	}
 	wantAliases := []Alias{
 		{ID: "alias/fixture-cloud", Targets: []AliasTarget{{Model: "openrouter/contract-fixture:cloud", Order: 1}}},
-		{ID: "alias/fixture-group", Targets: []AliasTarget{
+		// Its own window (`context_window` in the fixture).
+		{ID: "alias/fixture-group", ContextWindow: 65536, Targets: []AliasTarget{
 			{Model: "pinned-cloud/contract-fixture:inherit", Order: 1},
 			{Model: "ollama/contract-fixture:local", Order: 2},
 		}},

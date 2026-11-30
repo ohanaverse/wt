@@ -61,10 +61,11 @@ func aliasListCmd(h *host, rec servestate.Store) *cobra.Command {
 			"  ALIAS     the alias id\n" +
 			"  TARGETS   order:model for each target, lowest order first tried (a redirect\n" +
 			"            shows the targets of the alias it redirects to)\n" +
-			"  CONTEXT   the window the alias declares: its own context_window, else the\n" +
-			"            smallest of its targets' windows (a target with none stated\n" +
-			"            counts at the default 262144), - when a target is native with\n" +
-			"            no window\n" +
+			"  CONTEXT   the window the alias declares: its own context_window when it has\n" +
+			"            one, else the smallest of its targets' windows, a target stating\n" +
+			"            none reading the 262144 default; a * after it says the window\n" +
+			"            rests on that default (a guess, not a stated window); - only when\n" +
+			"            a target is missing or native with no window\n" +
 			"  SESSIONS  client sessions of the running model server using it, - when no\n" +
 			"            server is running (read through serve's runtime record)\n" +
 			"  ROUTED    yes when LiteLLM's database has a row for it, no when it has none,\n" +
@@ -75,9 +76,13 @@ func aliasListCmd(h *host, rec servestate.Store) *cobra.Command {
 			"cannot use (malformed, or a target that names no model) is listed, and a\n" +
 			"warning says why. No output carries a route's parameters.\n\n" +
 			"Flags:\n" +
-			"  --json   print one JSON document (docs/contracts/alias-list.sample.json)\n" +
+			"  --json   print one JSON document (docs/contracts/alias-list.sample.json);\n" +
+			"           context_source says where the window comes from: set (the\n" +
+			"           alias's own), derived (the smallest of stated target windows) or\n" +
+			"           default; the key is left out when the window is unknown\n" +
 			"  --toml   print the aliases as [[aliases]] tables in the shape `alias apply`\n" +
-			"           reads, each target with an explicit order, and nothing else (no\n" +
+			"           reads, each target with an explicit order and the alias's own\n" +
+			"           context_window when it has one, and nothing else (no\n" +
 			"           server or proxy is asked): `alias list --toml > aliases.toml`\n" +
 			"           captures a machine's groups, and `alias apply aliases.toml`\n" +
 			"           replays them (`no change` for an equivalent alias the registry\n" +
@@ -138,8 +143,9 @@ func (h *host) runAliasListTOML(out, errOut io.Writer) error {
 
 // aliasListJSON is `wt-model alias list --json`'s one document (J1, J4).
 // Lists are always present (J6); a scalar that exists but is unknown is null:
-// context when a target's window is unknown, sessions with no server record,
-// routed when the database was not read.
+// context when a target is missing or native with no window (context_source
+// is then left out), sessions with no server record, routed when the database
+// was not read.
 type aliasListJSON struct {
 	Version  int            `json:"version"`
 	Aliases  []aliasListRow `json:"aliases"`
@@ -154,8 +160,11 @@ type aliasListRow struct {
 	RedirectTo *string           `json:"redirect_to"`
 	Targets    []aliasListTarget `json:"targets"`
 	Context    *int              `json:"context"`
-	Sessions   *int              `json:"sessions"`
-	Routed     *bool             `json:"routed"`
+	// ContextSource is where Context comes from: set, derived or default
+	// (windows.Source); left out with a null context.
+	ContextSource string `json:"context_source,omitempty"`
+	Sessions      *int   `json:"sessions"`
+	Routed        *bool  `json:"routed"`
 }
 
 type aliasListTarget struct {
@@ -206,6 +215,7 @@ func (h *host) runAliasList(ctx context.Context, out, errOut io.Writer, rec serv
 			}
 			if v.Context > 0 {
 				row.Context = &v.Context
+				row.ContextSource = string(v.ContextSource)
 			}
 			if sessions != nil {
 				n := sessions[v.ID]
@@ -232,10 +242,7 @@ func (h *host) runAliasList(ctx context.Context, out, errOut io.Writer, rec serv
 			for _, t := range v.Targets {
 				parts = append(parts, strconv.Itoa(t.Order)+":"+t.Model)
 			}
-			window, sess, route := "-", "-", "?"
-			if v.Context > 0 {
-				window = strconv.Itoa(v.Context)
-			}
+			window, sess, route := modeladmin.WindowMarked(v.Context, v.ContextSource), "-", "?"
 			if sessions != nil {
 				sess = strconv.Itoa(sessions[v.ID])
 			}
@@ -305,6 +312,7 @@ func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") 
 func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 	var specs []string
 	var acceptSmaller, dryRun bool
+	var contextWindow int
 	c := &cobra.Command{
 		Use:   "set <alias/name> --target ID[:ORDER]...",
 		Short: "Create an alias or replace its whole target list",
@@ -316,25 +324,36 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 			"is left is a registered model id, else the value is refused as typed. An alias targets no alias and no native model. It may have\n" +
 			"several local targets (a start starts each in turn), but no two of one\n" +
 			"exclusive family such as mtplx, which runs one model at a time.\n\n" +
-			"The window the alias declares is its own context_window when it has one, else\n" +
-			"the smallest of its targets' windows (a target with none stated counts at the\n" +
-			"default 262144). A set that makes it smaller, or none\n" +
-			"where there was one, asks first (client sessions already running keep the\n" +
-			"window they launched with); --accept-smaller-window answers yes.\n\n" +
+			"The window the alias declares is its own --context-window when it has one,\n" +
+			"else the smallest of its targets' windows (a target stating none reads the\n" +
+			"262144 default, and the dry run marks such a window with a *). A set that\n" +
+			"makes it smaller, or none where it was known, asks first (client sessions\n" +
+			"already running keep the window they launched with); --accept-smaller-window\n" +
+			"answers yes. A set without --context-window keeps the override the alias\n" +
+			"already holds; one above what its targets can hold is written and a stderr\n" +
+			"note says which target limits it, so a session may compact too late on it.\n" +
+			"An older wt-model freezes an alias holding a key it does not know: install\n" +
+			"this build on every machine that reads the registry (and restart\n" +
+			"`wt-model serve`) before the first override is written.\n\n" +
 			"The LiteLLM routes are synced once afterwards: the alias's database rows are\n" +
 			"added before the old ones are deleted, so a re-point has no gap. When the\n" +
 			"database cannot be reached the registry is still written, a warning says so,\n" +
 			"and `wt-model litellm sync` adds the rows later.\n\n" +
 			"Flags:\n" +
 			"  --target ID[:ORDER]       one target; repeat for a group\n" +
-			"  --accept-smaller-window   set it even when the window gets smaller or unknown\n" +
+			"  --context-window N        the alias's own window in tokens (a whole number\n" +
+			"                            from 1); 0 removes the override; left out, the\n" +
+			"                            alias keeps the one it has\n" +
+			"  --accept-smaller-window   set it even when the window gets smaller\n" +
 			"  --dry-run                 say what would happen and change nothing\n\n" +
 			"Exit codes:\n" +
 			"  0  done (also when the routes could not be written; a warning says so)\n" +
-			"  1  a plain error: a bad target, a refused alias, a registry write that failed\n" +
+			"  1  a plain error: a bad target or window, a refused alias, a registry write\n" +
+			"     that failed\n" +
 			"  3  approval missing: the window gets smaller and there is no terminal to ask\n" +
 			"     (or the answer was no); nothing was changed",
 		Example: "  wt-model alias set alias/main --target openrouter/x --target ollama/y:2 --dry-run\n" +
+			"  wt-model alias set alias/main --target openrouter/x --context-window 500000\n" +
 			"  wt-model alias set alias/main --target openrouter/x --target ollama/y:2\n" +
 			"  wt-model alias set alias/main --target openrouter/z --accept-smaller-window",
 		Args:         cobra.ExactArgs(1),
@@ -344,17 +363,23 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 				cmd.SilenceUsage = false
 				return errors.New("nothing to set: pass at least one --target ID[:ORDER]")
 			}
-			return h.runAliasSet(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), rec, args[0], specs, acceptSmaller, dryRun)
+			var window *int
+			if cmd.Flags().Changed("context-window") {
+				window = &contextWindow
+			}
+			return h.runAliasSet(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), rec, args[0], specs, window, acceptSmaller, dryRun)
 		},
 	}
 	c.Flags().StringArrayVar(&specs, "target", nil, "one target, a registry model id with an optional :ORDER; repeat for a group")
-	c.Flags().BoolVar(&acceptSmaller, "accept-smaller-window", false, "set it even when the alias's window gets smaller or unknown")
+	c.Flags().IntVar(&contextWindow, "context-window", 0, "the alias's own context window in tokens; 0 removes the override")
+	c.Flags().BoolVar(&acceptSmaller, "accept-smaller-window", false, "set it even when the alias's window gets smaller")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "say what would happen and change nothing")
 	return c
 }
 
-// runAliasSet is `wt-model alias set`.
-func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec servestate.Store, id string, specs []string, acceptSmaller, dryRun bool) error {
+// runAliasSet is `wt-model alias set`. window is the --context-window value,
+// nil when the flag was not given (the alias keeps its override).
+func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec servestate.Store, id string, specs []string, window *int, acceptSmaller, dryRun bool) error {
 	cfg, loadErr := h.hostConfig()
 	if loadErr != nil {
 		return config.ConfigError(loadErr)
@@ -363,7 +388,7 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 	if err != nil {
 		return err
 	}
-	req := modeladmin.AliasRequest{ID: strings.TrimSpace(id), Targets: targets}
+	req := modeladmin.AliasRequest{ID: strings.TrimSpace(id), Targets: targets, ContextWindow: window}
 	if err := modeladmin.CheckAlias(cfg, req); err != nil {
 		return err
 	}
@@ -371,9 +396,9 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 	// write checks the request again against the file under its lock. The rule
 	// itself is modeladmin.AliasWindowChange's, shared with the Aliases tab.
 	wc := modeladmin.AliasWindowChange(cfg, req)
-	after, alias, oldW, newW, had, shrinks := wc.After, wc.Alias, wc.Old, wc.New, wc.Had, wc.Shrinks
+	oldW, newW, shrinks := wc.Old, wc.New, wc.Shrinks
 	if dryRun {
-		return h.printAliasDryRun(out, after, alias, oldW, newW, had, shrinks)
+		return h.printAliasDryRun(out, wc)
 	}
 	if shrinks && !acceptSmaller {
 		count := -1
@@ -402,7 +427,21 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 		return nil
 	}
 	fmt.Fprintf(out, "set alias: %s\n", req.ID)
+	printOverrideNotes(errOut, cfg, req)
 	return h.syncAndWarn(out, errOut, nil)
+}
+
+// printOverrideNotes says, for each request that leaves its alias with a
+// window above what its targets can hold (modeladmin.AliasOverrideNote), one
+// `wt-model: note:` line on errOut (style guide N1, M4): the write went
+// through, so it is advice and never a failure. cfg is the registry as the
+// command read it before the write.
+func printOverrideNotes(errOut io.Writer, cfg *config.Config, reqs ...modeladmin.AliasRequest) {
+	for _, r := range reqs {
+		if note := modeladmin.AliasOverrideNote(cfg, r); note != "" {
+			fmt.Fprintf(errOut, "wt-model: note: %s\n", cli.VisibleID(note))
+		}
+	}
 }
 
 func aliasApplyCmd(h *host, rec servestate.Store) *cobra.Command {
@@ -413,23 +452,29 @@ func aliasApplyCmd(h *host, rec servestate.Store) *cobra.Command {
 		Long: "Create every alias the file holds, or replace its whole target list: `alias\n" +
 			"set` for many aliases at once. The file holds [[aliases]] tables exactly as\n" +
 			"registry.toml does (id = \"alias/<name>\", targets = [{ model = \"ID\", order = N }],\n" +
-			"an optional notes, which is ignored) and nothing else: any other key or table\n" +
-			"is refused. An order left out is the target's position in its list\n" +
-			"(docs/contracts/alias-apply.sample.toml is a sample). It never removes aliases\n" +
-			"absent from the file and creates no models: register the targets first.\n\n" +
+			"an optional context_window, the alias's own window in tokens, and an optional\n" +
+			"notes, which is ignored) and nothing else: any other key or table is refused.\n" +
+			"An order left out is the target's position in its list\n" +
+			"(docs/contracts/alias-apply.sample.toml is a sample). An alias without a\n" +
+			"context_window keeps the one the registry holds: apply never removes it\n" +
+			"(`alias set <alias> --target ID... --context-window 0` does). It never removes aliases absent from\n" +
+			"the file and creates no models: register the targets first.\n\n" +
 			"Every alias is checked as `alias set` checks it before anything is asked or\n" +
 			"written, and one that fails (a target that names no model, a redirect id, an\n" +
 			"id given twice) refuses the whole file. An alias whose targets already mean\n" +
-			"the same (the same models at the same orders) is `no change` and is not\n" +
-			"rewritten. The rest are written in one registry write, and the LiteLLM routes\n" +
-			"are synced once afterwards; when the database cannot be reached the registry\n" +
-			"is still written, a warning says so, and `wt-model litellm sync` adds the\n" +
-			"rows later.\n\n" +
-			"When any alias's window would get smaller, or unknown where it was known, one\n" +
+			"the same (the same models at the same orders and the same context_window, if\n" +
+			"the file gives one) is `no change` and is not rewritten. The rest are\n" +
+			"written in one registry write, and the LiteLLM routes are synced once\n" +
+			"afterwards; when the database cannot be reached the registry is still\n" +
+			"written, a warning says so, and `wt-model litellm sync` adds the rows\n" +
+			"later.\n\n" +
+			"When any alias's window would get smaller, or none where it was known, one\n" +
 			"question names each of them (client sessions already running keep the window\n" +
-			"they launched with); --accept-smaller-window answers yes.\n\n" +
+			"they launched with); --accept-smaller-window answers yes. An alias left with a\n" +
+			"window above what its targets can hold gets one stderr note naming the\n" +
+			"limiting target, as `alias set` prints.\n\n" +
 			"Flags:\n" +
-			"  --accept-smaller-window   apply it even when a window gets smaller or unknown\n" +
+			"  --accept-smaller-window   apply it even when a window gets smaller\n" +
 			"  --dry-run                 say what would happen and change nothing\n\n" +
 			"Exit codes:\n" +
 			"  0  done (also when the routes could not be written; a warning says so)\n" +
@@ -446,7 +491,7 @@ func aliasApplyCmd(h *host, rec servestate.Store) *cobra.Command {
 			return h.runAliasApply(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), rec, args[0], acceptSmaller, dryRun)
 		},
 	}
-	c.Flags().BoolVar(&acceptSmaller, "accept-smaller-window", false, "apply it even when an alias's window gets smaller or unknown")
+	c.Flags().BoolVar(&acceptSmaller, "accept-smaller-window", false, "apply it even when an alias's window gets smaller")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "say what would happen and change nothing")
 	return c
 }
@@ -457,8 +502,11 @@ func aliasApplyCmd(h *host, rec servestate.Store) *cobra.Command {
 // order the file leaves out stays 0 (written without an order key, read as
 // the position). It refuses invalid TOML, any top-level key but aliases, an
 // entry that is not a table, a malformed alias, a redirect_to (apply sets
-// targets; `alias rename` makes a redirect), a context_window (read, but not
-// written by this build), an id given twice and a file with no alias. Its errors do not name the file; the caller adds it.
+// targets; `alias rename` makes a redirect), an id given twice and a file with
+// no alias. A context_window the reader accepts (a positive whole number)
+// reaches the request; an entry without the key leaves it nil, so apply keeps
+// the stored override (it never removes one). Its errors do not name the file;
+// the caller adds it.
 func parseAliasFile(data []byte) ([]modeladmin.AliasRequest, error) {
 	doc, err := tomlw.Decode(data)
 	if err != nil {
@@ -492,14 +540,14 @@ func parseAliasFile(data []byte) ([]modeladmin.AliasRequest, error) {
 		var a config.Alias
 		_ = a.UnmarshalTOML(plain)
 		switch {
+		case plain["context_window"] == int64(0) && strings.Contains(a.Malformed, "context_window must be a positive"):
+			// The flag and the Aliases tab read 0 as "remove the override",
+			// so a file will try it: say that apply never removes one.
+			return nil, fmt.Errorf("aliases[%d]: alias %q: %s; apply never removes one: `alias set <alias> --target ID... --context-window 0` does", i, a.ID, a.Malformed)
 		case a.Malformed != "":
 			return nil, fmt.Errorf("aliases[%d]: alias %q: %s", i, a.ID, a.Malformed)
 		case a.RedirectTo != "":
 			return nil, fmt.Errorf("aliases[%d]: alias %q: redirect_to is not accepted here: apply sets targets (`wt-model alias rename` makes a redirect)", i, a.ID)
-		case a.ContextWindow > 0:
-			// The reader accepts the key, but no request carries it yet: refuse
-			// rather than drop it (PR 2 of the context-window defaults writes it).
-			return nil, fmt.Errorf("aliases[%d]: %s: context_window is not written by this build; set it once a build with alias window overrides is installed", i, a.ID)
 		}
 		if j, dup := where[a.ID]; dup {
 			return nil, fmt.Errorf("alias %q is listed more than once (aliases[%d] and aliases[%d])", a.ID, j, i)
@@ -518,7 +566,12 @@ func parseAliasFile(data []byte) ([]modeladmin.AliasRequest, error) {
 				}
 			}
 		}
-		reqs = append(reqs, modeladmin.AliasRequest{ID: a.ID, Targets: targets})
+		req := modeladmin.AliasRequest{ID: a.ID, Targets: targets}
+		if a.ContextWindow > 0 {
+			w := a.ContextWindow
+			req.ContextWindow = &w
+		}
+		reqs = append(reqs, req)
 	}
 	return reqs, nil
 }
@@ -609,8 +662,7 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 				fmt.Fprintf(out, "no change: %s\n", it.req.ID)
 				continue
 			}
-			wc := it.wc
-			h.printAliasDryRunBlock(out, wc.After, wc.Alias, wc.Old, wc.New, wc.Had, wc.Shrinks)
+			h.printAliasDryRunBlock(out, it.wc)
 		}
 		fmt.Fprintln(out, "dry run: nothing was changed")
 		return nil
@@ -625,7 +677,7 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 			}
 			sentences = append(sentences, it.wc.ShrinkSentence(it.req.ID, count))
 		}
-		question := "Applying " + path + " makes " + strconv.Itoa(len(shrinking)) + " alias window(s) smaller or unknown:\n  " +
+		question := "Applying " + path + " makes " + strconv.Itoa(len(shrinking)) + " alias window(s) smaller:\n  " +
 			strings.Join(sentences, "\n  ") + "\nApply it anyway?"
 		ok, err := h.confirmRemove(question)
 		if errors.Is(err, cli.ErrNoTerminal) {
@@ -659,6 +711,11 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 	}
 	if len(changed) == 0 {
 		return nil
+	}
+	for _, r := range reqs {
+		if slices.Contains(changed, r.ID) {
+			printOverrideNotes(errOut, cfg, r)
+		}
 	}
 	return h.syncAndWarn(out, errOut, nil)
 }
@@ -708,8 +765,8 @@ func aliasShrinkGuard(req modeladmin.AliasRequest, acceptSmaller, approvedShrink
 // probe says), so a stopped one plans no row and says so; a Claude
 // subscription target is live only while the write's subscription check is
 // clean, and is skipped with the check's own reason otherwise.
-func (h *host) printAliasDryRun(out io.Writer, cfg *config.Config, a config.Alias, oldW, newW int, had, shrinks bool) error {
-	h.printAliasDryRunBlock(out, cfg, a, oldW, newW, had, shrinks)
+func (h *host) printAliasDryRun(out io.Writer, wc modeladmin.WindowChange) error {
+	h.printAliasDryRunBlock(out, wc)
 	fmt.Fprintln(out, "dry run: nothing was changed")
 	return nil
 }
@@ -717,17 +774,21 @@ func (h *host) printAliasDryRun(out io.Writer, cfg *config.Config, a config.Alia
 // printAliasDryRunBlock is printAliasDryRun without its footer, so `alias
 // apply --dry-run` can print one block per changed alias and one footer for
 // the whole file.
-func (h *host) printAliasDryRunBlock(out io.Writer, cfg *config.Config, a config.Alias, oldW, newW int, had, shrinks bool) {
+//
+// Each window is marked with a * when it rests on the default, as the list's
+// CONTEXT column marks it.
+func (h *host) printAliasDryRunBlock(out io.Writer, wc modeladmin.WindowChange) {
+	cfg, a := wc.After, wc.Alias
 	fmt.Fprintf(out, "would set alias: %s\n", a.ID)
 	for _, t := range cfg.AliasTargets(a) {
 		fmt.Fprintf(out, "  target %s order %d\n", t.Model, t.Order)
 	}
 	old := "-"
-	if had {
-		old = modeladmin.WindowText(oldW)
+	if wc.Had {
+		old = modeladmin.WindowMarked(wc.Old, wc.OldSource)
 	}
-	line := fmt.Sprintf("context: %s -> %s", old, modeladmin.WindowText(newW))
-	if shrinks {
+	line := fmt.Sprintf("context: %s -> %s", old, modeladmin.WindowMarked(wc.New, wc.NewSource))
+	if wc.Shrinks {
 		line += " (smaller: the real run asks, or needs --accept-smaller-window)"
 	}
 	fmt.Fprintln(out, line)
