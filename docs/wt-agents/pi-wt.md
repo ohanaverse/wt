@@ -82,15 +82,19 @@ wt does not auto-detect `~/.pi/agent/pi-wrapper.sh`; the sibling spec [`2026-06-
 
 For every non-native model of the catalog and the launch target, wt keeps an
 entry under the `litellm` provider with a `contextWindow` taken from the
-catalog row's `context` (the registry `context_window`; for an alias the
-smallest of its targets, none when any has no window).
-A new entry gets that window, or 262144 when the catalog does not know one. An
+catalog row's `context` (the registry `context_window`, else the default
+262144; for an alias its own `context_window` or the smallest of its targets,
+never none).
+A new entry gets that window, or 262144 when the server sent none (a native row,
+or an older server). An
 existing entry that wt launches (`_launch: true`) is brought to the catalog's
 window when the catalog has one and it differs: the catalog is the source of
 truth, and no other field or the order changes. An entry with an unknown
 catalog window keeps whatever value it has, and a `_launch: false` entry is
-left alone. A launch of a model with no known window prints one `wt: note:`
-(`pi assumes 262144`) naming `wt-model model edit <id> --context-window N`.
+left alone. A launch of a model whose window is the default (no stated one) prints one
+`wt: note:` (`<id> has no stated context window: using the default 262144`)
+naming `wt-model model edit <id> --context-window N`; an older server that
+sends none keeps the old `has no known context window` note (`pi assumes 262144`).
 Slot profiles are claude-only, so pi has no `context` key.
 
 ### Reaching an external LiteLLM gateway (pi's own credential command)

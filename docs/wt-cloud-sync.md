@@ -29,8 +29,8 @@ or is refused does not stop the other. Every output line says which flow it
 is about (`openrouter:`, `ollama:`); the route sync's lines are `routes:`.
 
 A sync never sets a context window. A row a sync adds (a new model, or one
-listed again after it was removed) has no window until you set one with
-`wt-model model edit <id> --context-window N`, and a row that was removed
+listed again after it was removed) has no stated window until you set one with
+`wt-model model edit <id> --context-window N` (it reads the default, 262144, meanwhile), and a row that was removed
 loses a hand-set window (it is re-added without one). A retag of an existing
 row keeps its window.
 

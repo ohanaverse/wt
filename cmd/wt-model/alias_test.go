@@ -156,33 +156,38 @@ func TestAliasSetNoChange(t *testing.T) {
 }
 
 // TestAliasSetRefusesAShrinkWithoutTheFlag pins Review Focus 4 (decision 7):
-// a set whose window is smaller than the old known one, or unknown where it
-// was known, is refused with no terminal (exit 3, the registry unchanged,
-// the message naming --accept-smaller-window), and the note says how many
-// client sessions use the alias; with --accept-smaller-window it writes.
-// Running sessions keep the window they launched with, so a silent shrink
-// would make them compact too late.
+// a set whose window is smaller than the old one is refused with no terminal
+// (exit 3, the registry unchanged, the message naming --accept-smaller-window),
+// and the note says how many client sessions use the alias; with
+// --accept-smaller-window it writes. Two shrinks are checked: 262144 to a
+// stated 131072, and 1000000 to a target with no stated window (the 262144
+// default), so the default counts as a real window. Running sessions keep the
+// window they launched with, so a silent shrink would make them compact too
+// late.
 func TestAliasSetRefusesAShrinkWithoutTheFlag(t *testing.T) {
-	h, _, path := aliasEnv(t, aliasRegistry)
-	if _, _, err := execAlias(t, h, "alias", "set", "alias/x", "--target", "openrouter/big"); err != nil {
-		t.Fatal(err)
-	}
-	before := mustRead(t, path)
+	h, _, path := aliasEnv(t, aliasRegistryHuge)
 	h.confirmRemove = h.realConfirmRemove // testHost's openTTY fails: no terminal
 	stubSessions(h, map[string]int{"alias/x": 2})
-	for _, target := range []string{"openrouter/small", "openrouter/unknown"} {
-		_, errOut, err := execAlias(t, h, "alias", "set", "alias/x", "--target", target)
+	for _, tc := range []struct{ from, to string }{
+		{"openrouter/big", "openrouter/small"},
+		{"openrouter/huge", "openrouter/unknown"},
+	} {
+		if _, _, err := execAlias(t, h, "alias", "set", "alias/x", "--target", tc.from, "--accept-smaller-window"); err != nil {
+			t.Fatal(err)
+		}
+		before := mustRead(t, path)
+		_, errOut, err := execAlias(t, h, "alias", "set", "alias/x", "--target", tc.to)
 		want := "approval missing: pass --accept-smaller-window (there is no terminal to ask); nothing was changed"
 		if err == nil || err.Error() != want || exitcode.Of(err) != 3 {
-			t.Fatalf("%s: err %v (exit %d), want %q", target, err, exitcode.Of(err), want)
+			t.Fatalf("%s: err %v (exit %d), want %q", tc.to, err, exitcode.Of(err), want)
 		}
 		if !strings.Contains(errOut, "2 client session(s)") || mustRead(t, path) != before {
-			t.Fatalf("%s: stderr %q, registry changed %v", target, errOut, mustRead(t, path) != before)
+			t.Fatalf("%s: stderr %q, registry changed %v", tc.to, errOut, mustRead(t, path) != before)
 		}
-	}
-	out, _, err := execAlias(t, h, "alias", "set", "alias/x", "--target", "openrouter/small", "--accept-smaller-window")
-	if err != nil || !strings.HasPrefix(out, "set alias: alias/x\n") {
-		t.Fatalf("with the flag: err %v stdout %q", err, out)
+		out, _, err := execAlias(t, h, "alias", "set", "alias/x", "--target", tc.to, "--accept-smaller-window")
+		if err != nil || !strings.HasPrefix(out, "set alias: alias/x\n") {
+			t.Fatalf("%s with the flag: err %v stdout %q", tc.to, err, out)
+		}
 	}
 }
 
@@ -328,7 +333,8 @@ func TestAliasRmNoTerminalExit3(t *testing.T) {
 
 // TestAliasListWithoutServerOrProxy pins that `alias list` works on a host
 // with neither a running model server nor a proxy pair: SESSIONS is `-` and
-// ROUTED `?`, never an error, and CONTEXT is the smallest window or `-`.
+// ROUTED `?`, never an error, and CONTEXT is the smallest window, a target
+// with none stated reading the 262144 default.
 func TestAliasListWithoutServerOrProxy(t *testing.T) {
 	h := testHost()
 	modelHome(t, aliasRegistry+`
@@ -343,7 +349,7 @@ targets = [{ model = "openrouter/unknown" }]
 	out, errOut, err := execAlias(t, h, "alias", "list")
 	want := "ALIAS    TARGETS                              CONTEXT  SESSIONS  ROUTED\n" +
 		"alias/x  1:openrouter/big,2:openrouter/small  131072   -         ?\n" +
-		"alias/y  1:openrouter/unknown                 -        -         ?\n"
+		"alias/y  1:openrouter/unknown                 262144   -         ?\n"
 	if err != nil || out != want || errOut != "" {
 		t.Fatalf("err %v\nstdout\n%s\nwant\n%s\nstderr %q", err, out, want, errOut)
 	}
@@ -514,14 +520,14 @@ func TestAliasShrinkGuardRefusesWhenNothingWasApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := modeladmin.AliasRequest{ID: "alias/x", Targets: []config.AliasTarget{{Model: "openrouter/big", Order: 1}}}
-	// Between the check (131072 -> 262144, no shrink) and the write, big loses
-	// its window.
+	// Between the check (131072 -> 262144, no shrink) and the write, big's
+	// window drops to 100000.
 	req.Guard = aliasShrinkGuard(req, false, false, 0, 0)
-	b := strings.Replace(mustRead(t, path), "context_window = 262144", "", 1)
+	b := strings.Replace(mustRead(t, path), "context_window = 262144", "context_window = 100000", 1)
 	if err := os.WriteFile(path, []byte(b), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := modeladmin.SetAlias(req); err == nil || !strings.Contains(err.Error(), "from 131072 to - tokens (nothing was approved)") {
+	if _, err := modeladmin.SetAlias(req); err == nil || !strings.Contains(err.Error(), "from 131072 to 100000 tokens (nothing was approved)") {
 		t.Fatalf("err = %v, want a refusal that nothing was approved", err)
 	}
 }

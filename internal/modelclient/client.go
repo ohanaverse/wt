@@ -435,7 +435,7 @@ func cleanRow(r *modelapi.Row) {
 	r.ID, r.GatewayID, r.Family = clean(r.ID), clean(r.GatewayID), clean(r.Family)
 	r.ProviderID, r.ModelName, r.Location = clean(r.ProviderID), clean(r.ModelName), clean(r.Location)
 	r.State, r.Action, r.BlockReason = clean(r.State), clean(r.Action), clean(r.BlockReason)
-	r.Confidence = clean(r.Confidence)
+	r.Confidence, r.ContextSource = clean(r.Confidence), clean(r.ContextSource)
 	r.Kind, r.RedirectTo = clean(r.Kind), clean(r.RedirectTo)
 	r.IdentityName, r.IdentityFamily = clean(r.IdentityName), clean(r.IdentityFamily)
 	r.ScoreDisplay = cleanCapped(r.ScoreDisplay, modelapi.MaxScoreDisplay)
@@ -447,6 +447,7 @@ func cleanRow(r *modelapi.Row) {
 		t := &r.Targets[i]
 		t.ID, t.ProviderID = clean(t.ID), clean(t.ProviderID)
 		t.Location, t.State = clean(t.Location), clean(t.State)
+		t.ContextSource = clean(t.ContextSource)
 	}
 }
 

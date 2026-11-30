@@ -10,6 +10,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
 
 // TestProfileRowAnswersFromItsVerdict verifies that a row carrying a profile
@@ -101,5 +102,44 @@ func TestBuildBlocksAProfileTheAgentsContentRuleRefuses(t *testing.T) {
 		if row.Action() != tc.wantAction || row.BlockReason() != tc.wantReason {
 			t.Errorf("%s: action = %v, reason = %q\nwant %v, %q", tc.id, row.Action(), row.BlockReason(), tc.wantAction, tc.wantReason)
 		}
+	}
+}
+
+// TestProfileWindow pins a profile row's two windows: ModelsWindow is the
+// smallest over the slot models with the source that smallest rests on (a
+// default member at the minimum makes it "default", an unknown member makes
+// it none), and Window is the profile's own context key as "set" when it has
+// one, else ModelsWindow. A member from an older server, with no source,
+// counts as stated and never reads "default".
+func TestProfileWindow(t *testing.T) {
+	big := config.Model{ID: "a/big", HostContext: 1000000, HostContextSource: "set"}
+	guess := config.Model{ID: "a/guess", HostContext: 262144, HostContextSource: "default"}
+	p := &ProfileRow{Models: map[string]config.Model{"opus": big, "haiku": guess}}
+	if got, want := p.ModelsWindow(), (windows.Window{Tokens: 262144, Source: windows.SourceDefault}); got != want {
+		t.Errorf("ModelsWindow = %+v, want %+v", got, want)
+	}
+	if got, want := p.Window(), p.ModelsWindow(); got != want {
+		t.Errorf("Window without a context key = %+v, want ModelsWindow %+v", got, want)
+	}
+
+	p.Check.Profile.Context = 2000000
+	if got, want := p.Window(), (windows.Window{Tokens: 2000000, Source: windows.SourceSet}); got != want {
+		t.Errorf("Window with a context key = %+v, want %+v", got, want)
+	}
+	if got, want := p.ModelsWindow(), (windows.Window{Tokens: 262144, Source: windows.SourceDefault}); got != want {
+		t.Errorf("ModelsWindow with a context key = %+v, want it unchanged %+v", got, want)
+	}
+
+	unknown := &ProfileRow{Models: map[string]config.Model{"opus": big, "haiku": {ID: "a/none"}}}
+	if got := unknown.ModelsWindow(); got != (windows.Window{}) {
+		t.Errorf("ModelsWindow with an unknown member = %+v, want none", got)
+	}
+
+	old := &ProfileRow{Models: map[string]config.Model{
+		"opus":  {ID: "a/x", HostContext: 1000000},
+		"haiku": {ID: "a/y", HostContext: 200000},
+	}}
+	if got, want := old.ModelsWindow(), (windows.Window{Tokens: 200000, Source: windows.SourceDerived}); got != want {
+		t.Errorf("ModelsWindow over older-server members = %+v, want %+v", got, want)
 	}
 }

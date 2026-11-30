@@ -601,3 +601,41 @@ func TestAWriteNeverTouchesAKeyItWasNotAskedTo(t *testing.T) {
 		}
 	}
 }
+
+// TestSetAliasTargetsKeepsContextWindow pins that the alias writer leaves a
+// hand-written context_window alone when it rewrites the targets, and keeps it
+// after targets in the file: until a later change writes the key itself, the
+// only way it gets there is by hand, and the first `wt-model alias set` must
+// not erase it.
+func TestSetAliasTargetsKeepsContextWindow(t *testing.T) {
+	path := scratchRegistry(t, aliasRegistry+`
+[[aliases]]
+id = "alias/win"
+targets = [{ model = "openrouter/x" }]
+context_window = 500000
+`)
+	if _, err := UpdateRegistry(func(d *RegistryDoc) error {
+		return d.SetAliasTargets("alias/win", []map[string]any{tgt("ollama/cloud-c", 1)})
+	}); err != nil {
+		t.Fatalf("SetAliasTargets on an alias with context_window: %v", err)
+	}
+	got := readFile(t, path)
+	ti := strings.Index(got, "targets = ")
+	ci := strings.Index(got, "context_window = 500000")
+	if ci < 0 {
+		t.Fatalf("the writer dropped context_window:\n%s", got)
+	}
+	if ti < 0 || ci < ti {
+		t.Errorf("context_window is not after targets (targets at %d, context_window at %d):\n%s", ti, ci, got)
+	}
+	if !strings.Contains(got, "ollama/cloud-c") {
+		t.Errorf("the targets were not rewritten:\n%s", got)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := cfg.AliasByID("alias/win"); !ok || a.Malformed != "" || a.ContextWindow != 500000 {
+		t.Errorf("alias after the rewrite = %+v, %v", a, ok)
+	}
+}

@@ -492,7 +492,8 @@ func TestSlotLaunchRemoteNotesARenamedAlias(t *testing.T) {
 }
 
 // TestSlotLaunchRemoteNotesAnUnknownWindow pins #689: a slot profile that
-// declares no window (the default slot's model has none, no `context` key)
+// declares no window (the default slot's model has none, as an older server
+// sends it with context 0, and no `context` key)
 // prints one note naming the model; a profile with a `context` key, or one
 // whose default slot has a window, prints none.
 func TestSlotLaunchRemoteNotesAnUnknownWindow(t *testing.T) {

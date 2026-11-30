@@ -46,8 +46,9 @@ Full reference, for anything not covered here: `wt/docs/wt-cloud-sync.md`.
   included). Report the line and go on; do not add a provider row to make a
   flow run unless the user asks for that.
 - **A sync never sets a context window.** A row a sync adds (a new model, or
-  one listed again after it was removed) has no window until the user sets one
-  with `wt-model model edit <id> --context-window N`, and a row that was
+  one listed again after it was removed) has no stated window: it reads the
+  default, 262144 (marked `*` in the picker), until the user sets one with
+  `wt-model model edit <id> --context-window N`, and a row that was
   removed loses a hand-set window (it is re-added without one). A retag of an
   existing row keeps its window. Tell the user when a plan adds rows.
 - **Real local models are never touched.** Only ollama cloud entries and

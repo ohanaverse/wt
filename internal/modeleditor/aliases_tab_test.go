@@ -405,13 +405,14 @@ func TestAliasesTabShrinkAsksFirst(t *testing.T) {
 	if !m.registryChanged || !strings.Contains(tm.text(t), `{ model = "openrouter/small" }`) {
 		t.Errorf("y should write; registry:\n%s", tm.text(t))
 	}
-	// An unknown window is a shrink too.
+	// A target with no stated window reads the 262144 default, which is larger
+	// than the 131072 the alias now has: no shrink, so no question.
 	m = selectAlias(t, m, "alias/main")
 	m = press(t, m, "enter", "ctrl+u")
 	m = typeAlias(t, m, "openrouter/unknown")
 	m = press(t, m, "ctrl+s")
-	if m.aliases.phase != aliasesConfirm || !strings.Contains(flatView(m.View()), "to - tokens") {
-		t.Errorf("a window that goes unknown should ask:\n%s", m.View())
+	if m.aliases.phase == aliasesConfirm || !strings.Contains(tm.text(t), `{ model = "openrouter/unknown" }`) {
+		t.Errorf("a window that rises to the default should write without asking; registry:\n%s", tm.text(t))
 	}
 	// Sessions that cannot be read add nothing about them.
 	am := defaultAliasMachine()

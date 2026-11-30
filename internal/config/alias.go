@@ -75,7 +75,11 @@ type Alias struct {
 	// through Config.AliasTargets, never from this field.
 	RedirectTo string        `toml:"redirect_to"`
 	Targets    []AliasTarget `toml:"targets"`
-	Malformed  string        `toml:"-"`
+	// ContextWindow is the alias's own window in tokens, an operator override
+	// of the one computed from its targets; 0 means none. Set by readAlias
+	// from the optional `context_window` key, a whole number from 1.
+	ContextWindow int    `toml:"-"`
+	Malformed     string `toml:"-"`
 }
 
 // UnmarshalTOML reads an alias table and never fails; see Alias.
@@ -89,7 +93,8 @@ func (a *Alias) UnmarshalTOML(v any) error {
 // "alias/<name>", then either a non-empty targets array of tables each with a
 // non-empty string model and an optional order from 1, no target listed
 // twice, or a redirect_to "alias/<name>" (never both), an optional `notes`
-// string (ignored, not stored; #691), and no key but these.
+// string (ignored, not stored; #691), an optional context_window (a whole
+// number of tokens from 1, never on a redirect), and no key but these.
 func readAlias(v any) Alias {
 	var a Alias
 	m, ok := v.(map[string]any)
@@ -112,17 +117,29 @@ func readAlias(v any) Alias {
 	}
 	var unknown []string
 	for k := range m {
-		if k != "id" && k != "targets" && k != "redirect_to" && k != "notes" {
+		if k != "id" && k != "targets" && k != "redirect_to" && k != "notes" && k != "context_window" {
 			unknown = append(unknown, k)
 		}
 	}
 	sort.Strings(unknown)
 	for _, k := range unknown {
-		fault("unknown key %q (an alias holds id and targets, or id and redirect_to, and an optional notes)", k)
+		fault("unknown key %q (an alias holds id and targets, or id and redirect_to, and an optional notes and context_window)", k)
 	}
 	if n, hasNotes := m["notes"]; hasNotes {
 		if _, isString := n.(string); !isString {
 			fault("notes must be a string")
+		}
+	}
+	_, isRedirect := m["redirect_to"]
+	if w, hasWindow := m["context_window"]; hasWindow {
+		n, ok := w.(int64)
+		switch {
+		case isRedirect:
+			fault("a redirect holds no context_window")
+		case !ok || n < 1 || n > math.MaxInt32:
+			fault("context_window must be a positive whole number of tokens")
+		default:
+			a.ContextWindow = int(n)
 		}
 	}
 	raw, present := m["targets"]

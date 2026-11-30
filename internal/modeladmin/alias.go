@@ -81,6 +81,9 @@ func ConfigWithAlias(cfg *config.Config, r AliasRequest) (*config.Config, config
 	out := *cfg
 	out.Aliases = slices.Clone(cfg.Aliases)
 	if i := slices.IndexFunc(out.Aliases, func(o config.Alias) bool { return o.ID == a.ID }); i >= 0 {
+		// A request sets targets only: the alias's own window override, which
+		// the write leaves in its table, stays.
+		a.ContextWindow = out.Aliases[i].ContextWindow
 		out.Aliases[i] = a
 	} else {
 		out.Aliases = append(out.Aliases, a)
@@ -376,9 +379,11 @@ func RemoveAliases(ids []string) ([]string, error) {
 // AliasView is one alias as `wt-model alias list` shows it: its effective
 // targets in file order (Config.AliasTargets: a redirect shows its target
 // alias's; an order the file leaves out reads as the position), the alias it
-// redirects to (#687, "" for none) and its window (windows.Alias: the
-// smallest registry context_window over every target, 0 when any target has
-// none, Limiting the target that sets or withholds it).
+// redirects to (#687, "" for none) and its window (windows.Alias: its own
+// context_window, else the smallest effective window over its targets, a
+// target with none stated counting at the default 262144; 0 only when a
+// target is missing, fails the row check or is native with no window;
+// Limiting the target that sets the derived window or gives none).
 type AliasView struct {
 	ID         string
 	RedirectTo string
@@ -398,7 +403,8 @@ func AliasViews(cfg *config.Config) []AliasView {
 				v.Targets[i].Order = i + 1
 			}
 		}
-		v.Context, v.Limiting = windows.Alias(cfg, a)
+		w, limiting := windows.Alias(cfg, a)
+		v.Context, v.Limiting = w.Tokens, limiting
 		out = append(out, v)
 	}
 	return out
@@ -451,7 +457,13 @@ func CheckRename(cfg *config.Config, r RenameRequest) (*config.Config, config.Al
 		return nil, config.Alias{}, err
 	}
 	after, nw := ConfigWithAlias(cfg, req)
+	// A rename never changes the window: the new alias takes the old one's
+	// own window override, and the redirect holds none.
+	nw.ContextWindow = old.ContextWindow
 	for i := range after.Aliases {
+		if after.Aliases[i].ID == r.New {
+			after.Aliases[i].ContextWindow = old.ContextWindow
+		}
 		if after.Aliases[i].ID == r.Old {
 			after.Aliases[i] = config.Alias{ID: r.Old, RedirectTo: r.New}
 		}
@@ -481,6 +493,11 @@ func RenameAlias(r RenameRequest) error {
 		// order Old had even if a later edit reorders the file.
 		if err := d.SetAliasTargets(r.New, req.targetRows()); err != nil {
 			return err
+		}
+		if old.ContextWindow > 0 {
+			if err := d.SetAliasContextWindow(r.New, old.ContextWindow); err != nil {
+				return err
+			}
 		}
 		return d.RedirectAlias(r.Old, r.New)
 	})
@@ -580,8 +597,9 @@ func ParseAliasTargetsText(cfg *config.Config, text string) ([]config.AliasTarge
 
 // WindowChange is what an alias set does to the window the alias declares
 // (decision 7): Old is its window now (Had says the alias exists), New the
-// window after, 0 for unknown. Shrinks is true when the alias exists with a
-// known window and the new one is smaller or unknown: the set then asks
+// window after (windows.Alias, a default target counting at 262144), 0 when
+// there is none (a missing or native target). Shrinks is true when the alias
+// exists with a window and the new one is smaller or none: the set then asks
 // first, because client sessions keep the window they launched with. After
 // and Alias are the config with the request in place and the alias as the
 // reader reads it, for the dry run's rows.
@@ -599,10 +617,12 @@ type WindowChange struct {
 func AliasWindowChange(cfg *config.Config, req AliasRequest) WindowChange {
 	w := WindowChange{}
 	w.After, w.Alias = ConfigWithAlias(cfg, req)
-	w.New, _ = windows.Alias(w.After, w.Alias)
+	after, _ := windows.Alias(w.After, w.Alias)
+	w.New = after.Tokens
 	if old, ok := cfg.AliasByID(req.ID); ok {
 		w.Had = true
-		w.Old, _ = windows.Alias(cfg, old)
+		before, _ := windows.Alias(cfg, old)
+		w.Old = before.Tokens
 	}
 	w.Shrinks = w.Had && w.Old > 0 && (w.New <= 0 || w.New < w.Old)
 	return w

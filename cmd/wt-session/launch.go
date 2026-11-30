@@ -82,13 +82,26 @@ func runLaunch(cmd *exec.Cmd, agent string, m config.Model, cfg *config.Config, 
 	}
 	// A gateway model whose window nobody knows: a note, never a warning (a
 	// smoke run treats LaunchCmd.Warn as a failure), and none when claude's
-	// environment already declares a window (#689).
-	if agent != "claude" || !agents.EnvDeclaresWindow(cmd.Env) && !agents.EnvDeclaresWindow(os.Environ()) {
-		if note := agents.WindowNote(agent, m); note != "" {
-			fmt.Fprintf(osStderr, "wt: note: %s\n", note)
-		}
+	// environment already declares a window (#689), wt's own declaration of a
+	// default window excepted (agents.LaunchWindowNote). runAgentCmd applies
+	// the launch profile after this, so its value is read here.
+	env := append(slices.Clip(cmd.Env), launchProfileWindowEnv(agent, m, cfg, pp)...)
+	if note := agents.LaunchWindowNote(agent, m, env, os.Environ()); note != "" {
+		fmt.Fprintf(osStderr, "wt: note: %s\n", note)
 	}
 	return runAgentCmd(cmd, agent, m, cfg, pp, tail)
+}
+
+// launchProfileWindowEnv is the context-window entries the launch profile
+// matching agent and m sets (agents.ProfileWindowEnv), nil when none matches
+// or profiles.toml does not load. A profile the user then declines at the
+// confirm prompt still counts: the note is advice, read before that answer.
+func launchProfileWindowEnv(agent string, m config.Model, cfg *config.Config, pp *precomputedProfiles) []string {
+	rp, matched, err := resolveLaunchProfile(agent, m, cfg, pp)
+	if err != nil || !matched {
+		return nil
+	}
+	return agents.ProfileWindowEnv(rp)
 }
 
 // selfHealAgentConfigContentTarget checks agent's config_content file

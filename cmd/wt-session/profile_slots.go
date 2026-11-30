@@ -75,6 +75,16 @@ func slotContextSuffix(p profiles.SlotProfile) string {
 	return ", context " + windows.Short(p.Context)
 }
 
+// shortMarked is a window written short ("262k"; "-" when unknown), with
+// the "*" the picker's CTX cell puts on a window that is the server's
+// default.
+func shortMarked(win windows.Window) string {
+	if win.Tokens > 0 && win.Source == windows.SourceDefault {
+		return windows.Short(win.Tokens) + "*"
+	}
+	return windows.Short(win.Tokens)
+}
+
 // writeSlotProfileShow prints `wt profile show -M profile/<name>` for row, on
 // either path: the verdict, a blocked row's reason (and an error), the slots,
 // the driver's config_content notes and the command the agent's slot build
@@ -98,16 +108,28 @@ func writeSlotProfileShow(w io.Writer, agent, id string, row catalog.Row, origin
 	if p.Check.Alias.Rest != "" {
 		fmt.Fprintf(w, "default: %s — %s\n", sp.Default, p.Check.Alias.Doc)
 	}
-	// The window: what the slot models allow (the smallest, "-" when one is
-	// unknown) and what the session declares, with where that comes from.
+	// The window: the profile's effective one (its own `context` key, else
+	// what the slot models allow: the smallest, "-" when one is unknown) and
+	// what the session declares, with where that comes from. A window resting
+	// on the server's default is marked "*", as the picker's CTX cell is, and
+	// said in words.
+	allow := shortMarked(p.ModelsWindow())
 	if declared, source := agents.SlotWindow(p.Launch()); source != "" {
-		line := fmt.Sprintf("context: %s", windows.Short(p.Window()))
+		line := fmt.Sprintf("context: %s", shortMarked(p.Window()))
 		switch {
 		case declared > 0 && source == agents.SlotWindowFromContext:
 			// The session runs at the declared value, not at what the slot
 			// models allow: lead with it so the line does not read as two
 			// answers.
-			line = fmt.Sprintf("context: %s (set by the %s; the slot models allow %s)", windows.Short(declared), source, windows.Short(p.Window()))
+			line = fmt.Sprintf("context: %s (set by the %s; the slot models allow %s)", windows.Short(declared), source, allow)
+		case declared > 0 && p.DeclaredModelsWindow().Source == windows.SourceDefault:
+			// The declared value is a guess: say so rather than "declared
+			// from the slots", which reads as a stated window. The number is
+			// what the session declares (claudeSlotWindow's minimum over the
+			// slots that have a window, so DeclaredModelsWindow, not
+			// ModelsWindow: that one is none, and never default, while a
+			// native or unknown slot sits beside the guess).
+			line = fmt.Sprintf("context: %s* (a slot model has no stated window; default)", windows.Short(declared))
 		case declared > 0:
 			line += fmt.Sprintf(" (declared %s, from the %s)", windows.Short(declared), source)
 		default:
@@ -115,7 +137,7 @@ func writeSlotProfileShow(w io.Writer, agent, id string, row catalog.Row, origin
 		}
 		fmt.Fprintln(w, line)
 	} else {
-		fmt.Fprintf(w, "context: %s\n", windows.Short(p.Window()))
+		fmt.Fprintf(w, "context: %s\n", shortMarked(p.Window()))
 	}
 	for _, slot := range p.Check.Declared {
 		m := p.Models[slot]

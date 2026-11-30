@@ -60,9 +60,10 @@ func TestAddSubscriptionModelUsesTheBareID(t *testing.T) {
 }
 
 // TestAddSubscriptionModelNeedsContextWindow pins that a subscription model is
-// refused without a context window: claudeWindow withdraws the window
-// declaration for the whole profile when one slot has none, so a model added
-// without it would quietly shrink every session that uses it.
+// refused without a context window: without one it would read the default
+// 262144, far below the window Claude serves, and a slot profile declares the
+// smallest window over its slots, so a model added without it would quietly
+// shrink every session that uses it.
 func TestAddSubscriptionModelNeedsContextWindow(t *testing.T) {
 	scratchRegistry(t, baseRegistry)
 	for _, w := range []*int{nil, intp(0)} {

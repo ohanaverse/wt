@@ -36,22 +36,22 @@ const (
 
 // colDropOrder is the order in which columns are given up when the table is
 // wider than its list (tuilayout.Columns.DropOrder): usage from the longest
-// window to the shortest first, then cost, the score (TIER), location and
-// family. The score outlasts usage and cost because it is the guidance for
-// choosing a model and costs a few columns; the mode line still names a
-// highlighted row's price and score when their columns are gone.
+// window to the shortest first, then cost, the score (TIER), location, family
+// and last the context window (CTX). The score outlasts usage and cost because
+// it is the guidance for choosing a model and costs a few columns; the mode
+// line still names a highlighted row's price and score when their columns are
+// gone. CTX outlasts them all: it is one short cell and says whether a session
+// fits the model at all (a "*" marks a window that is the server's default,
+// ctxCell).
 // MODEL, STATUS and RUNNING are not in it: they say what a row is and whether
 // Enter launches or starts it, so they are never dropped.
-//
-// CTX, the context window (#689), is given up just before COST: it is one
-// short cell, and the mode line still names the highlighted row's window.
-var colDropOrder = []int{col30D, col7D, col1D, colCtx, colCost, colTier, colLoc, colFamily}
+var colDropOrder = []int{col30D, col7D, col1D, colCost, colTier, colLoc, colFamily, colCtx}
 
 // unratedDropOrder is colDropOrder for a table in which no row has a score to
 // display (no scores on the model server, or none for its models): TIER is a
 // column of dashes there, so it goes first and never costs a column that says
 // something.
-var unratedDropOrder = []int{colTier, col30D, col7D, col1D, colCtx, colCost, colLoc, colFamily}
+var unratedDropOrder = []int{colTier, col30D, col7D, col1D, colCost, colLoc, colFamily, colCtx}
 
 const rowPrefixWidth = 4 // ref column (2) + last-picked marker (2), composed by modelItem.Title()
 
@@ -110,23 +110,65 @@ func costCell(r tableRow) string {
 	return text
 }
 
-// windowOf is a row's context window in tokens, 0 when unknown: a model's
-// HostContext, and for a slot-profile row the smallest over its slot models
-// (ProfileRow.Window, "-" when any slot's is unknown).
-func windowOf(r tableRow) int {
+// windowOf is a row's context window and where it came from, the zero
+// Window when unknown: a model's HostContext with the server's source (an
+// empty source, from an older server, reads as stated), and for a
+// slot-profile row its effective window (ProfileRow.Window: its own `context`
+// key, else the smallest over its slot models, unknown when any slot's is).
+func windowOf(r tableRow) windows.Window {
 	if r.Profile != nil {
 		return r.Profile.Window()
 	}
-	return r.Model.HostContext
+	src := windows.Source(r.Model.HostContextSource)
+	if src == "" {
+		src = windows.SourceSet
+	}
+	return windows.Window{Tokens: r.Model.HostContext, Source: src}
 }
 
-// windowNote is the mode line's name of a row's window ("ctx 262k"), "" when
-// it is unknown.
-func windowNote(r tableRow) string {
-	if w := windowOf(r); w > 0 {
-		return "ctx " + windows.Short(w)
+// defaultMark follows a CTX cell whose window is the server's default (a
+// guess, not a stated value). It is not COST's timePricedMark ("~").
+const defaultMark = "*"
+
+// ctxCell is a row's CTX cell: its window written short ("262k", "1M"; "-"
+// when unknown), marked when it is a default ("262k*").
+func ctxCell(r tableRow) string {
+	w := windowOf(r)
+	if w.Tokens > 0 && w.Source == windows.SourceDefault {
+		return windows.Short(w.Tokens) + defaultMark
 	}
-	return ""
+	return windows.Short(w.Tokens)
+}
+
+// windowNote is the mode line's name of a row's window with its source in
+// words: "ctx 262k (default)", "ctx 262k (set)", "ctx 262k (derived)" (an
+// alias's or a profile's minimum), "ctx 262k (default, set by <target>)" for
+// an alias resting on a default target (Model.WindowLimiter, the one to fix
+// with `wt-model model edit --context-window`), "ctx 1M (profile override)"
+// for a profile's own `context` key. "" when the window is unknown.
+func windowNote(r tableRow) string {
+	w := windowOf(r)
+	if w.Tokens <= 0 {
+		return ""
+	}
+	why := string(w.Source)
+	switch {
+	case r.Profile != nil && r.Profile.Check.Profile.Context > 0:
+		why = "profile override"
+	case r.Profile == nil && w.Source == windows.SourceDefault && r.Model.WindowLimiter != "":
+		why += ", set by " + r.Model.WindowLimiter
+	}
+	return "ctx " + windows.Short(w.Tokens) + " (" + why + ")"
+}
+
+// windowShortNote is windowNote's short form, the CTX cell after "ctx "
+// ("ctx 262k*", "ctx 1M"): what the mode line shows when the whole note does
+// not fit. "" when the window is unknown.
+func windowShortNote(r tableRow) string {
+	if windowOf(r).Tokens <= 0 {
+		return ""
+	}
+	return "ctx " + ctxCell(r)
 }
 
 func padRunes(s string, w int) string { return tuilayout.PadRunes(s, w) }
@@ -191,7 +233,7 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 		tier[i] = scoreOf(r).cell(scoreW)
 		rated = rated || tier[i] != "-"
 		wT = maxRunes(wT, tier[i])
-		ctx[i] = windows.Short(windowOf(r))
+		ctx[i] = ctxCell(r)
 		ctxW = maxRunes(ctxW, ctx[i])
 		c1[i], c7[i], c30[i] = fmt.Sprint(r.counts.OneDay), fmt.Sprint(r.counts.SevenDay), fmt.Sprint(r.counts.ThirtyDay)
 		famW = maxRunes(famW, fam[i])
@@ -237,7 +279,7 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 			padRunes(runningText(r.Row), 7), padRunes(cost[i], costW), padRunes(ctx[i], ctxW),
 			padRunes(c1[i], w1), padRunes(c7[i], w7), padRunes(c30[i], w30),
 		}
-		it := &modelItem{model: r.Model, line: cols.Line(cells), cells: cells, cols: cols, marked: lastID != "" && r.Model.ID == lastID, ref: refs[r.Model.ID], cost: costNote(r), window: windowNote(r), tier: scoreOf(r).notes()}
+		it := &modelItem{model: r.Model, line: cols.Line(cells), cells: cells, cols: cols, marked: lastID != "" && r.Model.ID == lastID, ref: refs[r.Model.ID], cost: costNote(r), window: windowNote(r), windowShort: windowShortNote(r), tier: scoreOf(r).notes()}
 		switch r.Action() {
 		case catalog.ActionBlock:
 			it.blocked, it.blockedShort = r.BlockReason(), r.shortBlock
@@ -245,10 +287,10 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 			it.start = true
 		}
 		if r.Profile != nil {
-			// The slot line takes the mode line's place for this row
-			// (slotLine), so the item carries the profile and its slots'
-			// scores, and no price or score note.
-			it.profile, it.cost, it.window, it.tier, it.slotTiers = r.Profile, "", "", nil, r.slotTiers
+			// The slot line takes the mode line's place for this row, after
+			// the window (profileModeLine), so the item carries the profile
+			// and its slots' scores, and no price or score note.
+			it.profile, it.cost, it.tier, it.slotTiers = r.Profile, "", nil, r.slotTiers
 		}
 		items = append(items, it)
 	}

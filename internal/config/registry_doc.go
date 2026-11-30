@@ -55,7 +55,7 @@ var (
 		"draft":                    {"repo", "local_path"},
 	}
 	aliasSchemas = map[string][]string{
-		"":        {"id", "redirect_to", "targets", "notes"},
+		"":        {"id", "redirect_to", "targets", "context_window", "notes"},
 		"targets": {"model", "order"},
 	}
 )
@@ -653,6 +653,22 @@ func (d *RegistryDoc) SetAliasTargets(id string, targets []map[string]any) error
 	return nil
 }
 
+// SetAliasContextWindow sets the alias id's own context_window (whole tokens,
+// from 1) in the schema's place, for a rename that carries the override to the
+// new alias. It validates with the write like any alias edit.
+func (d *RegistryDoc) SetAliasContextWindow(id string, tokens int) error {
+	rows, i, err := d.aliasRow(id)
+	if err != nil {
+		return err
+	}
+	work := rows[i].Clone()
+	work.Set("context_window", int64(tokens))
+	rows[i] = reorderTable(work, aliasSchemas, "")
+	d.setRows("aliases", rows)
+	d.touchAlias(rows[i])
+	return nil
+}
+
 // rowRedirect is an alias table's redirect_to, "" when it has none.
 func rowRedirect(row *tomlw.Table) string {
 	v, _ := row.Get("redirect_to")
@@ -694,6 +710,7 @@ func (d *RegistryDoc) RedirectAlias(old, target string) error {
 	}
 	row := rows[i].Clone()
 	row.Delete("targets")
+	row.Delete("context_window") // a redirect holds none: the target alias carries it
 	row.Set("redirect_to", target)
 	rows[i] = reorderTable(row, aliasSchemas, "")
 	d.setRows("aliases", rows)

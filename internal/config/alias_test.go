@@ -394,6 +394,60 @@ targets = [{ model = "openrouter/x" }]
 	}
 }
 
+// TestReadAliasContextWindow pins the optional per-alias window override: a
+// positive whole number reads into Alias.ContextWindow on a well-formed alias,
+// and a zero, negative, string, fractional or too-large value (or one on a
+// redirect, which holds no settings of its own) marks the alias Malformed
+// naming the key, so a slip in a hand edit freezes the alias's routes instead
+// of silently declaring a wrong window to claude.
+func TestReadAliasContextWindow(t *testing.T) {
+	t.Run("positive", func(t *testing.T) {
+		scratchRegistry(t, aliasRegistry+`
+[[aliases]]
+id = "alias/a"
+targets = [{ model = "openrouter/x" }]
+context_window = 500000
+
+[[aliases]]
+id = "alias/plain"
+targets = [{ model = "openrouter/x" }]
+`)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() = %v", err)
+		}
+		a, ok := cfg.AliasByID("alias/a")
+		if !ok || a.Malformed != "" || a.ContextWindow != 500000 {
+			t.Errorf("alias/a = %+v, %v, want ContextWindow 500000 and no fault", a, ok)
+		}
+		if p, ok := cfg.AliasByID("alias/plain"); !ok || p.Malformed != "" || p.ContextWindow != 0 {
+			t.Errorf("alias/plain = %+v, %v, want ContextWindow 0 and no fault", p, ok)
+		}
+	})
+	const targets = `targets = [{ model = "openrouter/x" }]` + "\n"
+	cases := map[string]string{
+		"zero":       targets + "context_window = 0",
+		"negative":   targets + "context_window = -5",
+		"string":     targets + `context_window = "big"`,
+		"fractional": targets + "context_window = 1.5",
+		"too large":  targets + "context_window = 99999999999",
+		"redirect":   `redirect_to = "alias/other"` + "\ncontext_window = 500000",
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			scratchRegistry(t, aliasRegistry+"\n[[aliases]]\nid = \"alias/a\"\n"+body+"\n")
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() = %v, want a malformed alias to load", err)
+			}
+			a, ok := cfg.AliasByID("alias/a")
+			if !ok || !strings.Contains(a.Malformed, "context_window") {
+				t.Errorf("Malformed = %q, want it to name context_window", a.Malformed)
+			}
+		})
+	}
+}
+
 // TestAliasFaultIsARegistryEntryError pins that a cross-table fault a hand
 // edit left (two local targets, a target no model has) is a validation error
 // marked ErrRegistryEntry, so the repair hint names registry.toml, while Load

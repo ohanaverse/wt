@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,6 +25,7 @@ func realisticTable() modelTable {
 		{
 			Row: catalog.Row{
 				Model: config.Model{ID: "openrouter/anthropic/claude-sonnet-4.5-thinking", ProviderID: "openrouter", ModelName: "anthropic/claude-sonnet-4.5-thinking", Family: "sonnet",
+					HostContext: 1000000, HostContextSource: "set",
 					Cost: config.ModelCost{InputPricePerMillion: f64(3), CachePricePerMillion: f64(0.3), OutputPricePerMillion: f64(15)}},
 				Location: config.LocationCloud, Status: catalog.StatusOK,
 				Wire: &modelapi.Row{ScoreDisplay: "D52", ScoreSort: f64(51.6), ScoreLabel: "deep", ScoreRated: true},
@@ -32,7 +34,8 @@ func realisticTable() modelTable {
 		},
 		{
 			Row: catalog.Row{
-				Model:    config.Model{ID: "omlx/Qwen3.8-27B-Instruct-MLX-6bit", ProviderID: "omlx", ModelName: "Qwen3.8-27B-Instruct-MLX-6bit", Family: "qwen3.8"},
+				Model: config.Model{ID: "omlx/Qwen3.8-27B-Instruct-MLX-6bit", ProviderID: "omlx", ModelName: "Qwen3.8-27B-Instruct-MLX-6bit", Family: "qwen3.8",
+					HostContext: 262144, HostContextSource: "default"},
 				Location: config.LocationLocal, Status: catalog.StatusOK, Running: true,
 			},
 			counts: usage.UsageCounts{OneDay: 1, SevenDay: 4, ThirtyDay: 9},
@@ -48,13 +51,14 @@ func realisticTable() modelTable {
 }
 
 // The realistic table as it was rendered before columns could be dropped,
-// captured from that code, with the TIER column added after MODEL: the header
-// and the three rows' titles.
+// captured from that code, with the TIER column added after MODEL and the
+// CTX cells filled in (a stated 1M, a default 262k marked "*", a discovered
+// row's "-"): the header and the three rows' titles.
 const (
-	goldenHeader = "    FAMILY   MODEL                                            TIER  LOC    STATUS  RUNNING  COST                     CTX  1D  7D  30D"
-	goldenRow0   = "  > sonnet   openrouter/anthropic/claude-sonnet-4.5-thinking  D52   cloud  ok      -         3.0000  0.3000 15.0000  -    3   12  104"
-	goldenRow1   = "2   qwen3.8  omlx/Qwen3.8-27B-Instruct-MLX-6bit               -     local  ok      run      -                        -    1   4   9"
-	goldenRow2   = "    -        ollama/gemma4:9b                                 -     local  new     -        -                        -    0   0   0"
+	goldenHeader = "    FAMILY   MODEL                                            TIER  LOC    STATUS  RUNNING  COST                     CTX    1D  7D  30D"
+	goldenRow0   = "  > sonnet   openrouter/anthropic/claude-sonnet-4.5-thinking  D52   cloud  ok      -         3.0000  0.3000 15.0000  1M     3   12  104"
+	goldenRow1   = "2   qwen3.8  omlx/Qwen3.8-27B-Instruct-MLX-6bit               -     local  ok      run      -                        262k*  1   4   9"
+	goldenRow2   = "    -        ollama/gemma4:9b                                 -     local  new     -        -                        -      0   0   0"
 )
 
 // tablePicker is the agent flow's model picker over realisticTable in a
@@ -81,8 +85,8 @@ func shownColumns(header string) string {
 
 // TestModelTableDropsWholeColumnsInOrder pins what a model table shows when it
 // is wider than its list: whole columns go, from the right-hand end of the
-// drop order (30D, 7D, 1D, CTX, cost, tier, location, family), and MODEL, STATUS
-// and RUNNING always stay. Before this the terminal cut the row wherever its
+// drop order (30D, 7D, 1D, cost, tier, location, family, CTX), and MODEL,
+// STATUS and RUNNING always stay. Before this the terminal cut the row wherever its
 // edge fell, so on an 80-column terminal a long model id pushed STATUS and
 // RUNNING — whether Enter launches or starts — off the screen. Each width also
 // checks that every line fits the terminal, that the three kept columns are
@@ -95,9 +99,9 @@ func TestModelTableDropsWholeColumnsInOrder(t *testing.T) {
 		want  string
 	}{
 		{200, all},
-		{120, "FAMILY MODEL TIER LOC STATUS RUNNING COST"},
-		{100, "FAMILY MODEL TIER LOC STATUS RUNNING"},
-		{80, "MODEL STATUS RUNNING"},
+		{120, "FAMILY MODEL TIER LOC STATUS RUNNING CTX"},
+		{100, "FAMILY MODEL LOC STATUS RUNNING CTX"},
+		{80, "MODEL STATUS RUNNING CTX"},
 		{60, "MODEL STATUS RUNNING"},
 		{40, "MODEL STATUS RUNNING"},
 	} {
@@ -223,22 +227,51 @@ func TestModelTableColumnBoundaries(t *testing.T) {
 		// 68 columns of header (prefix 4, 47 + 6 + 7, two separators), the
 		// title bar's 3, the picker's 4.
 		{75, "MODEL STATUS RUNNING"},
-		{84, "FAMILY MODEL STATUS RUNNING"},
-		{91, "FAMILY MODEL LOC STATUS RUNNING"},
+		// CTX is the last column given up, so the first one gained: as the
+		// header's last heading it costs "CTX" and its separator.
+		{80, "MODEL STATUS RUNNING CTX"},
+		{89, "FAMILY MODEL STATUS RUNNING CTX"},
+		{96, "FAMILY MODEL LOC STATUS RUNNING CTX"},
 		// TIER is 4 columns and its separator 2.
-		{97, "FAMILY MODEL TIER LOC STATUS RUNNING"},
-		{119, "FAMILY MODEL TIER LOC STATUS RUNNING COST"},
-		// CTX (3 columns and its separator, #689) is given up just before COST.
+		{102, "FAMILY MODEL TIER LOC STATUS RUNNING CTX"},
 		{127, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX"},
-		{131, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D"},
-		{135, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D 7D"},
-		{140, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D 7D 30D"},
+		// From here CTX is no longer the last heading: it is padded to its
+		// widest cell ("262k*", 5 columns) before 1D.
+		{133, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D"},
+		{137, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D 7D"},
+		{142, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D 7D 30D"},
 		{157, "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D 7D 30D"},
 	})
 	// One column short of the first boundary the rows still fit — they need no
 	// title-bar room — and the header is what is cut.
 	if cut := tableCut(tablePicker(t, 74, 24)); cut != "the header" {
 		t.Errorf("width 74: cut = %q, want the header cut and the rows whole", cut)
+	}
+}
+
+// TestCtxIsTheLastColumnDropped pins where CTX sits in both drop orders: the
+// last column given up, after usage, cost, the score, location and family,
+// because the window is what decides whether a session fits and costs one
+// short cell. A width that used to drop CTX (120 columns, which showed COST
+// but not CTX) now keeps it, and a 40-column table still keeps MODEL, STATUS
+// and RUNNING, which are in neither order.
+func TestCtxIsTheLastColumnDropped(t *testing.T) {
+	want := []int{col30D, col7D, col1D, colCost, colTier, colLoc, colFamily, colCtx}
+	if !slices.Equal(colDropOrder, want) {
+		t.Errorf("colDropOrder = %v, want %v", colDropOrder, want)
+	}
+	unrated := append([]int{colTier}, slices.DeleteFunc(slices.Clone(want), func(c int) bool { return c == colTier })...)
+	if !slices.Equal(unratedDropOrder, unrated) {
+		t.Errorf("unratedDropOrder = %v, want %v", unratedDropOrder, unrated)
+	}
+	if header := tablePicker(t, 120, 24).models.Title; !strings.Contains(header, "CTX") {
+		t.Errorf("width 120: header %q lacks CTX", header)
+	}
+	got := shownColumns(tablePicker(t, 40, 24).models.Title)
+	for _, h := range []string{"MODEL", "STATUS", "RUNNING"} {
+		if !strings.Contains(got, h) {
+			t.Errorf("width 40: columns %q lack %s", got, h)
+		}
 	}
 }
 
@@ -344,17 +377,17 @@ func TestStandalonePickerDropsColumnsToo(t *testing.T) {
 	pm := newPickModel(pickRows(), modelapi.ScoresInfo{}, themes.Default)
 	full := pm.list.Title
 
-	// 45 is the narrowest terminal that holds the header with FAMILY: 42
-	// columns, and the 3 the list's title bar needs beyond it (this picker has
-	// no side padding).
-	next, _ := pm.Update(tea.WindowSizeMsg{Width: 45, Height: 24})
+	// 50 is the narrowest terminal that holds the header with FAMILY and CTX
+	// (the last column dropped): 47 columns, and the 3 the list's title bar
+	// needs beyond it (this picker has no side padding).
+	next, _ := pm.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
 	narrow := next.(pickModel)
-	if got := shownColumns(narrow.list.Title); got != "FAMILY MODEL STATUS RUNNING" {
-		t.Errorf("columns at 45 = %q, want survey, usage, cost and location dropped", got)
+	if got := shownColumns(narrow.list.Title); got != "FAMILY MODEL STATUS RUNNING CTX" {
+		t.Errorf("columns at 50 = %q, want survey, usage, cost and location dropped", got)
 	}
-	assertFits(t, "standalone picker", narrow.View(), 45, 24)
+	assertFits(t, "standalone picker", narrow.View(), 50, 24)
 	if view := narrow.View(); !strings.Contains(view, "omlx/qwen3.8") || !strings.Contains(view, "RUNNING") || strings.Contains(view, "RUNNING…") {
-		t.Errorf("view at 45 = %q, want the model id and the running column, whole", view)
+		t.Errorf("view at 50 = %q, want the model id and the running column, whole", view)
 	}
 
 	next, _ = narrow.Update(tea.WindowSizeMsg{Width: 160, Height: 24})

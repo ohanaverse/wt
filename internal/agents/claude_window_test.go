@@ -185,8 +185,9 @@ func aliasModel(name, loc string, context int, targets ...modelapi.AliasTarget) 
 // alias: the slot's model variable carries the alias id (the gateway routes
 // it to the alias's database rows), its _NAME the alias's bare name, and the
 // declared window is the alias's (the server's minimum over its targets)
-// under the unchanged slot rule; an alias whose window the server withholds
-// (a target unknown) declares nothing as the default slot. Over-declaring
+// under the unchanged slot rule; an alias the server sends no window for (a
+// missing or native target, or an older server's unknown one) declares
+// nothing as the default slot. Over-declaring
 // would make Claude Code compact too late on the smaller target.
 func TestClaudeSlotWithAliasDeclaresItsWindow(t *testing.T) {
 	t.Setenv(claudeContextVar, "")
@@ -246,9 +247,10 @@ func TestClaudeSlotWithTwoAliasesDeclaresTheMinimum(t *testing.T) {
 	}
 }
 
-// TestWindowNote pins #689's launch-time note: only claude and pi, only a
-// non-native gateway model with no window, naming the fix; an alias names the
-// target that has none.
+// TestWindowNote pins #689's launch-time note for an unknown window (what an
+// older server, before the window chain, sends as context 0): only claude and
+// pi, only a non-native gateway model with no window, naming the fix; an alias
+// names the target that has none.
 func TestWindowNote(t *testing.T) {
 	known := config.Model{ID: "ollama/a:cloud", HostContext: 1000}
 	unknown := config.Model{ID: "omlx/b", GatewayID: "omlx/b"}
@@ -272,5 +274,194 @@ func TestWindowNote(t *testing.T) {
 	got = WindowNote("claude", alias)
 	if !strings.Contains(got, "alias/x") || !strings.Contains(got, "wt-model model edit omlx/b --context-window N") {
 		t.Errorf("alias note = %q", got)
+	}
+}
+
+// TestWindowNoteDefaultSource pins the default-window note (context-window
+// defaults, Task 5): a non-native model whose window is the server's default
+// (HostContextSource "default") is declared like any window, but the launch
+// says it is a guess and how to state it. claude and pi say the same
+// sentence; a stated window ("set", or "" from an older server) says
+// nothing; an unknown window (HostContext 0) keeps the old note; an alias row
+// names its WindowLimiter, the target to fix, in both places.
+func TestWindowNoteDefaultSource(t *testing.T) {
+	guess := config.Model{ID: "omlx/g", GatewayID: "omlx/g", HostContext: 262144, HostContextSource: "default"}
+	want := "omlx/g has no stated context window: using the default 262144; set it with `wt-model model edit omlx/g --context-window N`"
+	for _, agent := range []string{"claude", "pi"} {
+		if got := WindowNote(agent, guess); got != want {
+			t.Errorf("%s note = %q, want %q", agent, got, want)
+		}
+	}
+	if got := WindowNote("codex", guess); got != "" {
+		t.Errorf("codex note = %q, want none", got)
+	}
+	for _, src := range []string{"set", "derived", ""} {
+		m := guess
+		m.HostContextSource = src
+		if got := WindowNote("claude", m); got != "" {
+			t.Errorf("source %q note = %q, want none", src, got)
+		}
+	}
+	native := config.Model{ID: "claude/opus", Native: true, HostContext: 262144, HostContextSource: "default"}
+	if got := WindowNote("claude", native); got != "" {
+		t.Errorf("native note = %q, want none", got)
+	}
+	unknown := config.Model{ID: "omlx/b", GatewayID: "omlx/b"}
+	if got := WindowNote("claude", unknown); !strings.Contains(got, "omlx/b has no known context window: claude assumes 200K") {
+		t.Errorf("unknown note = %q, want the old note", got)
+	}
+	alias := config.Model{ID: "alias/x", GatewayID: "alias/x", HostContext: 262144, HostContextSource: "default", WindowLimiter: "omlx/g"}
+	if got := WindowNote("claude", alias); got != want {
+		t.Errorf("alias note = %q, want %q", got, want)
+	}
+	known := config.Model{ID: "ollama/a:cloud", HostContext: 1000, HostContextSource: "set"}
+	if got := WindowNote("claude", known, guess); got != want {
+		t.Errorf("stated + default note = %q, want %q", got, want)
+	}
+}
+
+// TestEnvWindowValue pins the helper that reads the window variable out of an
+// exec.Cmd-style environment: the last entry wins (as in a process
+// environment), an absent variable is not found, and an empty value is found.
+func TestEnvWindowValue(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		env   []string
+		want  string
+		found bool
+	}{
+		{"absent", []string{"A=1", "CLAUDE_CODE_MAX_CONTEXT_TOKENS_X=2"}, "", false},
+		{"one", []string{"A=1", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=5"}, "5", true},
+		{"last wins", []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=5", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=7"}, "7", true},
+		{"empty", []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS="}, "", true},
+	} {
+		if got, found := EnvWindowValue(tc.env); got != tc.want || found != tc.found {
+			t.Errorf("%s: EnvWindowValue = (%q, %v), want (%q, %v)", tc.name, got, found, tc.want, tc.found)
+		}
+	}
+}
+
+// TestLaunchWindowNote pins when a single-model launch prints the window
+// note: a claude default-source model is noted although wt declared it in the
+// command's environment, silenced by the user's own declaration or a
+// different value in the command's environment; an unknown window is
+// silenced by any declaration; other agents follow WindowNote.
+func TestLaunchWindowNote(t *testing.T) {
+	guess := config.Model{ID: "omlx/g", HostContext: 262144, HostContextSource: "default"}
+	unknown := config.Model{ID: "omlx/b"}
+	stated := config.Model{ID: "omlx/s", HostContext: 1000, HostContextSource: "set"}
+	own := []string{claudeContextVar + "=262144"}
+	other := []string{claudeContextVar + "=100000"}
+	for _, tc := range []struct {
+		name     string
+		agent    string
+		m        config.Model
+		cmd, usr []string
+		note     bool
+	}{
+		{"default, wt declared", "claude", guess, own, nil, true},
+		{"default, user declared", "claude", guess, own, other, false},
+		{"default, cmd differs", "claude", guess, other, nil, false},
+		{"default, cmd silent", "claude", guess, nil, nil, true},
+		{"unknown, wt-less", "claude", unknown, nil, nil, true},
+		{"unknown, cmd declared", "claude", unknown, own, nil, false},
+		{"unknown, user declared", "claude", unknown, nil, own, false},
+		{"stated", "claude", stated, []string{claudeContextVar + "=1000"}, nil, false},
+		{"pi default", "pi", guess, nil, own, true},
+	} {
+		if got := LaunchWindowNote(tc.agent, tc.m, tc.cmd, tc.usr); (got != "") != tc.note {
+			t.Errorf("%s: note = %q, want note=%v", tc.name, got, tc.note)
+		}
+	}
+}
+
+// TestProfileWindowEnv pins what a launch profile adds to Claude Code's
+// context-window variable, read before the profile is applied: its env value,
+// else config_content.env's (config_defaults.env below that), as "KEY=VALUE"
+// entries in rising precedence, so LaunchWindowNote's last-entry-wins reading
+// sees the value the session gets. Without it a profile that sets its own
+// window still got "using the default 262144", false for that launch.
+func TestProfileWindowEnv(t *testing.T) {
+	if got := ProfileWindowEnv(profiles.ResolvedProfile{Env: map[string]string{"OTHER": "1"}}); len(got) != 0 {
+		t.Errorf("no window key: %v, want none", got)
+	}
+	rp := profiles.ResolvedProfile{
+		Env:            map[string]string{claudeContextVar: "100000"},
+		ConfigDefaults: map[string]any{"env": map[string]any{claudeContextVar: "150000"}},
+		ConfigContent:  map[string]any{"env": map[string]any{claudeContextVar: 120000}},
+	}
+	want := []string{claudeContextVar + "=100000", claudeContextVar + "=150000", claudeContextVar + "=120000"}
+	if got := ProfileWindowEnv(rp); !slices.Equal(got, want) {
+		t.Errorf("ProfileWindowEnv = %v, want %v", got, want)
+	}
+	guess := config.Model{ID: "omlx/g", HostContext: 262144, HostContextSource: "default"}
+	own := []string{claudeContextVar + "=262144"}
+	if got := LaunchWindowNote("claude", guess, append(own, ProfileWindowEnv(rp)...), nil); got != "" {
+		t.Errorf("a profile declaring its own window: note %q, want none", got)
+	}
+}
+
+// TestSlotWindowNoteDefaultSource pins the same note for a slot profile: a
+// profile with no `context` whose default slot (or another slot with a
+// window) rests on a default window names that model and the fix, though the
+// default is declared like any window. A profile `context` key, the user's
+// own variable in the profile env or config_content.env, or only stated
+// windows say nothing.
+func TestSlotWindowNoteDefaultSource(t *testing.T) {
+	guess := config.Model{ID: "omlx/g", HostContext: 262144, HostContextSource: "default"}
+	stated := config.Model{ID: "ollama/s", HostContext: 131072, HostContextSource: "set"}
+	other := config.Model{ID: "omlx/o", HostContext: 262144, HostContextSource: "default"}
+	want := "omlx/g has no stated context window: using the default 262144; set it with `wt-model model edit omlx/g --context-window N`"
+	launch := func(def config.Model, slots map[string]config.Model) profiles.SlotLaunch {
+		models := map[string]config.Model{}
+		for _, s := range claudeSlots {
+			models[s] = def
+		}
+		for s, m := range slots {
+			models[s] = m
+		}
+		return profiles.SlotLaunch{Agent: "claude", Models: models, Default: "opus"}
+	}
+	if got := SlotWindowNote(launch(guess, nil)); got != want {
+		t.Errorf("default slot note = %q, want %q", got, want)
+	}
+	// A default-source slot that does not set the declared window says
+	// nothing: with a 131072 default slot the session declares 131072, so
+	// "using the default 262144" for the haiku slot would name a number the
+	// session does not declare (and the picker calls the window derived).
+	if got := SlotWindowNote(launch(stated, map[string]config.Model{"haiku": other})); got != "" {
+		t.Errorf("non-binding other slot note = %q, want none", got)
+	}
+	if got := SlotWindowNote(launch(guess, map[string]config.Model{"haiku": stated})); got != "" {
+		t.Errorf("non-binding default slot note = %q, want none", got)
+	}
+	// A default-source slot that is the binding one (the smallest window,
+	// which the session declares) is still noted.
+	big := config.Model{ID: "ollama/big", HostContext: 1000000, HostContextSource: "set"}
+	wantOther := strings.ReplaceAll(want, "omlx/g", "omlx/o")
+	if got := SlotWindowNote(launch(big, map[string]config.Model{"haiku": other})); got != wantOther {
+		t.Errorf("binding other slot note = %q, want %q", got, wantOther)
+	}
+	if got := SlotWindowNote(launch(stated, nil)); got != "" {
+		t.Errorf("stated windows note = %q, want none", got)
+	}
+	sl := launch(guess, nil)
+	sl.Context = 100000
+	if got := SlotWindowNote(sl); got != "" {
+		t.Errorf("profile context note = %q, want none", got)
+	}
+	sl = launch(guess, nil)
+	sl.Env = map[string]string{claudeContextVar: "1"}
+	if got := SlotWindowNote(sl); got != "" {
+		t.Errorf("profile env note = %q, want none", got)
+	}
+	sl = launch(guess, nil)
+	sl.ConfigContent = map[string]any{"env": map[string]any{claudeContextVar: "1"}}
+	if got := SlotWindowNote(sl); got != "" {
+		t.Errorf("config_content.env note = %q, want none", got)
+	}
+	unknown := config.Model{ID: "omlx/b"}
+	if got := SlotWindowNote(launch(unknown, nil)); !strings.Contains(got, "omlx/b has no known context window") {
+		t.Errorf("unknown default note = %q, want the old note", got)
 	}
 }

@@ -853,10 +853,11 @@ Every row carries `id`, `family`, `provider_id`, `model_name`, `location`,
 | `score_rated` | True when the scorer rates the model. An entry the scorer lists with a score but does not rate is sent with its display, sort, label and summary and no `score_rated`. |
 | `score_inherited` | True only on a `local` row scored through its identity rather than by itself; never on a cloud or alias row. |
 | `confidence` | The scorer's confidence word (`high`, `medium`, `low` or `none`); sent only with a score and only when the scorer gave one. |
-| `context` | The context window in tokens: the registry's `context_window` (any location) and nothing else; the scores file is not read for it. Absent when unknown, which a cloud row added by `wt-model cloud-sync`, or by `wt-model model add` without `--context-window`, is until `wt-model model edit <id> --context-window N` sets one. |
+| `context` | The context window in tokens, from the window chain (`internal/windows`): the registry's `context_window` (any location) when it states one, else the 262144 default; the scores file is not read for it. Present on every non-native row (a cloud row added by `wt-model cloud-sync`, or by `wt-model model add` without `--context-window`, reads the default until `wt-model model edit <id> --context-window N` sets one); absent only on a native row that states no window. |
+| `context_source` | Where `context` came from: `"set"` (a stated registry `context_window`, or an alias's own), `"derived"` (an alias's smallest stated target window) or `"default"` (the 262144 default, or an alias answer resting on a default target). Absent when `context` is. Added to schema 3 without a bump. |
 | `price.time_priced` | True when the model has time-windowed prices, so the figures are those in force at `generated`. |
 | `kind` | `"alias"` on an alias row, absent on a model row. |
-| `targets` | An alias row's targets in the alias's order, each `{"id", "order", "provider_id", "location", "state", "context"}` (`context` absent when unknown). Absent on a model row. A redirect row (#687) carries its target alias's targets. |
+| `targets` | An alias row's targets in the alias's order, each `{"id", "order", "provider_id", "location", "state", "context", "context_source"}` (the target row's own window and source; both absent when its row has none). Absent on a model row. A redirect row (#687) carries its target alias's targets. |
 | `redirect_to` | An alias row's redirect target (`alias/<new>`, left by `wt-model alias rename`); absent on every other row. The row stays launchable; a client names it in a launch note and `wt profile slots repoint` moves profiles off it. Added to schema 2 without a bump. |
 
 **Alias rows** (#596). Each registry `[[aliases]]` entry is one row:
@@ -867,8 +868,8 @@ Every row carries `id`, `family`, `provider_id`, `model_name`, `location`,
 `confidence`) are copied from one target: among the targets with the lowest
 `order`, the one with the lowest `score_sort`, a target with no score counting
 as the lowest and a tie keeping the first listed. An alias row has no
-`identity_name`, `identity_family` or `score_inherited`. `context` is the smallest window over all targets, absent when any
-target's window is unknown. `location` is `local` only when the lowest-order
+`identity_name`, `identity_family` or `score_inherited`. `context` is the alias's own `context_window` when it states one (`context_source` `"set"`), else
+the smallest window over all targets (`"derived"`, or `"default"` when a default target sits at the minimum). `location` is `local` only when the lowest-order
 targets include a local target, else `cloud`. An alias may have several local
 targets (#690); the action then reads all of them. The action: `start`
 when any local target must start, or runs while the alias id is not routed

@@ -23,8 +23,10 @@ type listFrame = tuilayout.ListFrame
 
 func clip(s string, width int) string { return tuilayout.Clip(s, width) }
 
-// slotLine is the line under the model table while a slot-profile row is
-// highlighted; it takes the mode line's place and adds no line to the frame.
+// slotLine is the slots part of the line under the model table while a
+// slot-profile row is highlighted (profileModeLine puts the profile's window
+// in front of it); it takes the mode line's place and adds no line to the
+// frame.
 // A blocked row shows its reason, or short (its one-line form,
 // modelItem.blockedShort) when the reason is too wide, cut with an ellipsis
 // when even that is.
@@ -94,6 +96,39 @@ func slotLine(p *catalog.ProfileRow, shorts map[string]string, width int, short 
 	return ""
 }
 
+// modeSep separates the parts of the line under the table (remoteModeLine,
+// profileModeLine).
+const modeSep = "   "
+
+// profileModeLine is the line under the table for a highlighted slot-profile
+// row: its window (modelItem.window, "ctx 1M (profile override)"), then its
+// slots (slotLine) in the room left, so the profile's window is named even
+// where the CTX column is not drawn. The whole note is tried first, then the
+// short one (modelItem.windowShort, "ctx 1M"); when not even the slots' "+N
+// more" fits beside either, the slot line alone. A blocked profile, or one
+// with no known window, shows the slot line alone (its reason, for a blocked
+// one). Kept outside slotLine so that its signature and callers stay as they
+// are.
+func profileModeLine(it *modelItem, width int) string {
+	alone := slotLine(it.profile, it.slotTiers, width, it.blockedShort)
+	if it.window == "" || it.profile.Verdict == catalog.ActionBlock {
+		return alone
+	}
+	if width <= 0 {
+		return it.window + modeSep + alone
+	}
+	for _, w := range []string{it.window, it.windowShort} {
+		room := width - lipgloss.Width(w) - lipgloss.Width(modeSep)
+		if w == "" || room <= 0 {
+			continue
+		}
+		if slots := slotLine(it.profile, it.slotTiers, room, it.blockedShort); slots != "" {
+			return w + modeSep + slots
+		}
+	}
+	return alone
+}
+
 func listExtent(l list.Model, avail int) (width, floor int) { return tuilayout.ListExtent(l, avail) }
 
 func fitList(height, minList int, frames ...listFrame) (listFrame, int) {
@@ -150,7 +185,8 @@ func (m *model) modelFrames() []listFrame {
 				header = clip(headerStyle.Render(fmt.Sprintf("agent : %s\ntag   : %s", m.agent, m.tag)), inner) + "\n"
 			}
 			// The line under the table is the highlighted row's: a slot
-			// profile's slots or block reason (slotLine), else why the row is
+			// profile's window and slots, or its block reason
+			// (profileModeLine), else why the row is
 			// blocked or its client sessions, price and score (remoteModeLine):
 			// the COST column is given up on a narrow terminal (a table with
 			// an OpenRouter id gives it up at 80 columns), and this line is
@@ -158,7 +194,7 @@ func (m *model) modelFrames() []listFrame {
 			mode := ""
 			if it, ok := m.models.SelectedItem().(*modelItem); ok {
 				if it.profile != nil {
-					mode = slotLine(it.profile, it.slotTiers, inner, it.blockedShort)
+					mode = profileModeLine(it, inner)
 				} else {
 					mode = remoteModeLine(it, inner)
 				}
@@ -396,7 +432,7 @@ func remoteModeLine(it *modelItem, width int) string {
 				out = append(out, p)
 			}
 		}
-		return strings.Join(out, "   ")
+		return strings.Join(out, modeSep)
 	}
 	sess := ""
 	if it.ref > 0 {
@@ -409,8 +445,16 @@ func remoteModeLine(it *modelItem, width int) string {
 			break
 		}
 	}
-	if cand := join(line, it.window); lipgloss.Width(cand) <= width {
-		line = cand
+	// The window's whole note ("ctx 262k (default, set by <target>)"), else
+	// its short form ("ctx 262k*"), so a long note never costs the window.
+	for _, w := range []string{it.window, it.windowShort} {
+		if w == "" {
+			continue
+		}
+		if cand := join(line, w); lipgloss.Width(cand) <= width {
+			line = cand
+			break
+		}
 	}
 	for _, n := range it.tier {
 		if cand := join(line, n); lipgloss.Width(cand) <= width {

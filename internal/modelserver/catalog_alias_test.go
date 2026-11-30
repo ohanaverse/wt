@@ -192,8 +192,8 @@ func TestAliasRowShape(t *testing.T) {
 		t.Errorf("identity/inherited = %q %q %v, want none on an alias row", r.IdentityName, r.IdentityFamily, r.ScoreInherited)
 	}
 	want := []modelapi.AliasTarget{
-		{ID: "openrouter/c", Order: 1, ProviderID: "openrouter", Location: "cloud", State: modelapi.StateStopped, Context: 200000},
-		{ID: "omlx/a", Order: 2, ProviderID: "omlx", Location: "local", State: modelapi.StateStopped, Context: 131072},
+		{ID: "openrouter/c", Order: 1, ProviderID: "openrouter", Location: "cloud", State: modelapi.StateStopped, Context: 200000, ContextSource: "set"},
+		{ID: "omlx/a", Order: 2, ProviderID: "omlx", Location: "local", State: modelapi.StateStopped, Context: 131072, ContextSource: "set"},
 	}
 	if !reflect.DeepEqual(r.Targets, want) {
 		t.Errorf("targets = %+v", r.Targets)
@@ -343,46 +343,94 @@ func TestAliasRowContextIsTheMinimum(t *testing.T) {
 	}
 }
 
-// TestAliasRowContextWithheldWithAnUnknownTarget pins that one target with
-// an unknown window withholds the alias's window (0): a minimum over the
-// known targets alone would over-declare.
-func TestAliasRowContextWithheldWithAnUnknownTarget(t *testing.T) {
+// TestAliasRowContextReadsTheDefaultForAnUnstatedTarget pins the chain on the
+// alias row: a target with no stated window reads the 262144 default (the
+// alias is never withheld), the alias's window and source rest on it
+// ("default"), and each target row names its own window and source.
+func TestAliasRowContextReadsTheDefaultForAnUnstatedTarget(t *testing.T) {
 	cfg := aliasCfg()
+	cfg.Models[0].ContextWindow = 300000
 	cfg.Models[1].ContextWindow = 0
 	r := rowByID(t, BuildCatalog(cfg, aliasSnap(true), nil, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
-	if r.Context != 0 {
-		t.Errorf("context = %d, want 0 (withheld)", r.Context)
+	if r.Context != 262144 || r.ContextSource != "default" {
+		t.Errorf("alias window = %d/%q, want 262144/default", r.Context, r.ContextSource)
 	}
-	if r.Targets[1].Context != 0 || r.Targets[0].Context != 200000 {
-		t.Errorf("target contexts = %+v", r.Targets)
+	if r.Targets[0].Context != 300000 || r.Targets[0].ContextSource != "set" ||
+		r.Targets[1].Context != 262144 || r.Targets[1].ContextSource != "default" {
+		t.Errorf("targets = %+v", r.Targets)
 	}
 }
 
-// TestAliasRowContextIsWithheldWhenACloudTargetHasNoRegistryWindow pins that a
-// cloud target's scores context ceiling does not complete an alias: the alias
-// row and that target's entry read 0 until the registry gives the target a
-// window.
-func TestAliasRowContextIsWithheldWhenACloudTargetHasNoRegistryWindow(t *testing.T) {
+// TestAliasRowContextIgnoresAScoresCeilingForACloudTarget pins that a cloud
+// target's scores context ceiling is never its window: with no registry
+// window the target and the alias read the 262144 default whatever the
+// ceiling says, and once the registry names a window the alias takes the
+// smaller stated one, labelled derived.
+func TestAliasRowContextIgnoresAScoresCeilingForACloudTarget(t *testing.T) {
 	e := scorestest.Scored("S61", 61)
 	e.ContextCeiling = 100000
 	sc := scoringOf(scorestest.ForRows(t, scorestest.Row{Provider: "openrouter", Model: "c", Entry: e}))
 	cfg := aliasCfg()
 	cfg.Models[0].ContextWindow = 0
+	cfg.Models[1].ContextWindow = 300000
 	r := rowByID(t, BuildCatalog(cfg, aliasSnap(true), sc, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
-	if r.Context != 0 || r.Targets[0].Context != 0 || r.Targets[1].Context != 131072 {
-		t.Errorf("context = %d, targets = %+v, want the alias withheld (0) and openrouter/c unknown", r.Context, r.Targets)
+	if r.Context != 262144 || r.ContextSource != "default" || r.Targets[0].Context != 262144 || r.Targets[0].ContextSource != "default" || r.Targets[1].Context != 300000 {
+		t.Errorf("window = %d/%q, targets = %+v, want 262144/default with openrouter/c at the default, not the ceiling", r.Context, r.ContextSource, r.Targets)
 	}
 	cfg.Models[0].ContextWindow = 100000
 	r = rowByID(t, BuildCatalog(cfg, aliasSnap(true), sc, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
-	if r.Context != 100000 {
-		t.Errorf("context = %d, want the minimum 100000 once the registry names it", r.Context)
+	if r.Context != 100000 || r.ContextSource != "derived" {
+		t.Errorf("window = %d/%q, want the minimum 100000/derived once the registry names it", r.Context, r.ContextSource)
 	}
 }
 
-// TestLocalRowCarriesRegistryWindow pins decision 6 on the model rows: every
-// row carries its registry context_window and nothing else (a local server
-// serves whatever it was started with, and a scores context ceiling is not a
-// window), so a row with no registry value reads 0 whatever the ceiling says.
+// TestCatalogAliasWindowSource pins the provenance on the alias row: each
+// target's own source is copied onto its AliasTarget; a stated target below a
+// default one gives "derived", a default one at the minimum gives "default",
+// an alias's own context_window is "set" and wins, and all-set targets give
+// "derived".
+func TestCatalogAliasWindowSource(t *testing.T) {
+	build := func(cfg *config.Config) modelapi.Row {
+		return rowByID(t, BuildCatalog(cfg, aliasSnap(true), nil, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
+	}
+	cfg := aliasCfg()
+	cfg.Models[1].ContextWindow = 0 // omlx/a: default 262144; openrouter/c: set 200000
+	r := build(cfg)
+	if r.Context != 200000 || r.ContextSource != "derived" {
+		t.Errorf("set 200000 + default: window = %d/%q, want 200000/derived", r.Context, r.ContextSource)
+	}
+	if r.Targets[0].ContextSource != "set" || r.Targets[1].ContextSource != "default" {
+		t.Errorf("target sources = %q, %q, want set, default", r.Targets[0].ContextSource, r.Targets[1].ContextSource)
+	}
+	cfg.Models[0].ContextWindow = 300000
+	if r = build(cfg); r.Context != 262144 || r.ContextSource != "default" {
+		t.Errorf("set 300000 + default: window = %d/%q, want 262144/default", r.Context, r.ContextSource)
+	}
+	// A redirect to alias/x derives as alias/x does while it has no override.
+	cfg.Aliases = append(cfg.Aliases, config.Alias{ID: "alias/old", RedirectTo: "alias/x"})
+	old := func() modelapi.Row {
+		return rowByID(t, BuildCatalog(cfg, aliasSnap(true), nil, testSessions(), nil, testNow, CatalogOptions{}), "alias/old")
+	}
+	if r = old(); r.Context != 262144 || r.ContextSource != "default" {
+		t.Errorf("redirect, no override: window = %d/%q, want 262144/default", r.Context, r.ContextSource)
+	}
+	cfg.Aliases[0].ContextWindow = 500000
+	if r = build(cfg); r.Context != 500000 || r.ContextSource != "set" {
+		t.Errorf("alias override: window = %d/%q, want 500000/set", r.Context, r.ContextSource)
+	}
+	// The redirect carries its target alias's override.
+	if r = old(); r.Context != 500000 || r.ContextSource != "set" {
+		t.Errorf("redirect to an overridden alias: window = %d/%q, want 500000/set", r.Context, r.ContextSource)
+	}
+	if r = build(aliasCfg()); r.Context != 131072 || r.ContextSource != "derived" || r.Targets[0].ContextSource != "set" || r.Targets[1].ContextSource != "set" {
+		t.Errorf("all set: window = %d/%q targets %+v, want 131072/derived", r.Context, r.ContextSource, r.Targets)
+	}
+}
+
+// TestLocalRowCarriesRegistryWindow pins decision 6 on the model rows under
+// the chain: a row with a registry context_window carries it as "set", and a
+// row with none carries the 262144 default as "default" whatever a scores
+// context ceiling says (the ceiling is a hint, never a window).
 func TestLocalRowCarriesRegistryWindow(t *testing.T) {
 	ceiling := func(n int) scores.Entry {
 		e := scorestest.Scored("S61", 61)
@@ -401,9 +449,13 @@ func TestLocalRowCarriesRegistryWindow(t *testing.T) {
 	snap := aliasSnap(true)
 	snap.Entries = append(snap.Entries, omlxEntry("omlx/b", "b", true))
 	c := BuildCatalog(cfg, snap, sc, testSessions(), nil, testNow, CatalogOptions{})
-	for id, want := range map[string]int{"omlx/a": 65536, "omlx/b": 0, "openrouter/c": 0} {
-		if got := rowByID(t, c, id).Context; got != want {
-			t.Errorf("%s: context = %d, want %d", id, got, want)
+	type win struct {
+		tokens int
+		source string
+	}
+	for id, want := range map[string]win{"omlx/a": {65536, "set"}, "omlx/b": {262144, "default"}, "openrouter/c": {262144, "default"}} {
+		if r := rowByID(t, c, id); r.Context != want.tokens || r.ContextSource != want.source {
+			t.Errorf("%s: window = %d/%q, want %d/%q", id, r.Context, r.ContextSource, want.tokens, want.source)
 		}
 	}
 }

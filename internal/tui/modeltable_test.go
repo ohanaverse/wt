@@ -10,6 +10,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
 
 func tableTestRows() []tableRow {
@@ -370,5 +371,139 @@ func TestRenderTableShowsTheWindow(t *testing.T) {
 	}
 	if got := remoteModeLine(tbl.items[2], 80); strings.Contains(got, "ctx") {
 		t.Errorf("mode line = %q, want no window for an unknown one", got)
+	}
+}
+
+// ctxRow is a cloud model row whose window is tokens with the given source,
+// as the model server sends it.
+func ctxRow(id string, tokens int, source windows.Source) tableRow {
+	return tableRow{Row: catalog.Row{Model: config.Model{ID: id, HostContext: tokens, HostContextSource: string(source)}, Location: config.LocationCloud, Status: catalog.StatusOK}}
+}
+
+// ctxProfileRow is a slot-profile row whose own `context` key is ctx (0: none)
+// over slot models with the given windows.
+func ctxProfileRow(id string, ctx int, ws ...windows.Window) tableRow {
+	p := &catalog.ProfileRow{Models: map[string]config.Model{}}
+	p.Check.Profile.Context = ctx
+	for i, w := range ws {
+		p.Models[fmt.Sprint("s", i)] = config.Model{ID: fmt.Sprint(id, i), HostContext: w.Tokens, HostContextSource: string(w.Source)}
+	}
+	return tableRow{Row: catalog.Row{Model: config.Model{ID: id}, Profile: p}}
+}
+
+// TestCtxCellMarksADefault pins the CTX cell's provenance mark: a window that
+// is the server's default (a guess, not a stated value) reads "262k*", a
+// stated one (set, or an empty source from an older server) plain, an
+// unknown one "-". A profile row shows its own `context` key when it has
+// one, else the smallest over its slot models, marked when that rests on a
+// default. Without the mark a default reads as if the owner had stated it.
+func TestCtxCellMarksADefault(t *testing.T) {
+	rows := []tableRow{
+		ctxRow("a/default", 262144, windows.SourceDefault),
+		ctxRow("a/set", 262144, windows.SourceSet),
+		ctxRow("a/older", 262144, ""),
+		ctxRow("a/unknown", 0, ""),
+		ctxProfileRow("profile/override", 2000000, windows.Window{Tokens: 262144, Source: windows.SourceDefault}),
+		ctxProfileRow("profile/default", 0, windows.Window{Tokens: 262144, Source: windows.SourceDefault}, windows.Window{Tokens: 1000000, Source: windows.SourceSet}),
+	}
+	tbl := renderTable(rows, "claude", nil, "")
+	want := []string{"262k*", "262k", "262k", "-", "2M", "262k*"}
+	for i, it := range tbl.items {
+		if got := strings.TrimSpace(it.cells[colCtx]); got != want[i] {
+			t.Errorf("%s: CTX = %q, want %q", rows[i].Model.ID, got, want[i])
+		}
+	}
+}
+
+// TestModeLineWindowFallsBackToShort pins that a long window note gives way
+// to its short form rather than vanishing: an alias resting on a default
+// target with a long id makes "ctx 262k (default, set by <id>)" too wide to
+// sit beside the price at 76 columns, and "ctx 262k*" still says the window
+// and that it is a default. Where the whole note fits, it is shown.
+func TestModeLineWindowFallsBackToShort(t *testing.T) {
+	r := ctxRow("alias/long", 262144, windows.SourceDefault)
+	r.Model.WindowLimiter = "openrouter/some-vendor/a-very-long-model-name-that-fills-the-line"
+	r.Model.Cost = config.ModelCost{InputPricePerMillion: f64(0.45), OutputPricePerMillion: f64(1.9)}
+	it := renderTable([]tableRow{r}, "claude", nil, "").items[0]
+	got := remoteModeLine(it, 76)
+	if !strings.Contains(got, "cost 0.45/-/1.9") || !strings.Contains(got, "ctx 262k*") || strings.Contains(got, "set by") {
+		t.Errorf("76 columns: mode line = %q, want the price and the short window \"ctx 262k*\"", got)
+	}
+	if got := remoteModeLine(it, 200); !strings.Contains(got, "ctx 262k (default, set by "+r.Model.WindowLimiter+")") {
+		t.Errorf("200 columns: mode line = %q, want the whole window note", got)
+	}
+}
+
+// TestProfileModeLineNamesTheWindow pins the line under the table for a
+// highlighted slot-profile row: its window note leads (the CTX cell is gone
+// on a narrow terminal, and the slot line used to take the mode line's place
+// entirely, so a profile's window was shown nowhere), then the slots, which
+// still give way to "+N more" in the room left; when not even the count fits
+// beside the whole note, the short one ("ctx 1M"), and beside neither, the
+// slot line alone; a blocked profile shows only its reason. It also checks the real frame at 80 columns.
+func TestProfileModeLineNamesTheWindow(t *testing.T) {
+	prof := slotLineRow()
+	prof.Check.Profile.Context = 1000000
+	row := tableRow{Row: catalog.Row{Model: config.Model{ID: "profile/big"}, Profile: prof}}
+	tbl := renderTable([]tableRow{ctxRow("a/one", 262144, windows.SourceSet), row}, "claude", nil, "")
+	it := tbl.items[1]
+	const note = "ctx 1M (profile override)"
+	const opus = "opus* glm-5.2:cloud"
+	for _, c := range []struct {
+		width int
+		want  string
+	}{
+		{200, note + "   " + opus + " · fable kimi-k3:cloud · sonnet glm-5.3-flash:cloud · haiku qwen3.8"},
+		{76, note + "   " + opus + " · +3 more"},
+		{40, note + "   +4 more"},
+		{34, "ctx 1M   +4 more"}, // 25 + 3 + 7 = 35 does not fit: the short note
+		{15, "+4 more"},          // 6 + 3 + 7 = 16 does not either: the slot line alone
+	} {
+		if got := profileModeLine(it, c.width); got != c.want {
+			t.Errorf("width %d: profileModeLine = %q, want %q", c.width, got, c.want)
+		}
+	}
+	blocked := slotLineRow()
+	blocked.Check.Profile.Context = 1000000
+	blocked.Verdict, blocked.Reason = catalog.ActionBlock, "slot haiku: omlx/qwen3.8 is not on disk"
+	bt := renderTable([]tableRow{{Row: catalog.Row{Model: config.Model{ID: "profile/b"}, Profile: blocked}}}, "claude", nil, "")
+	if got := profileModeLine(bt.items[0], 76); got != blocked.Reason {
+		t.Errorf("blocked: profileModeLine = %q, want the reason alone", got)
+	}
+
+	m := pickerOver(t, tbl, 80, 24)
+	if view := m.View(); !strings.Contains(view, note+"   "+opus+" · +3 more") {
+		t.Errorf("80 columns: the view lacks the profile's window and its slots:\n%s", view)
+	}
+}
+
+// TestWindowNoteSources pins the mode line's window note for each source, so
+// the highlighted row says in words what the CTX cell's mark only hints at:
+// a default, a stated window, an alias's minimum, an alias resting on a
+// default target (named, so the fix is obvious), a profile's own override,
+// and nothing for an unknown window.
+func TestWindowNoteSources(t *testing.T) {
+	aliasDefault := ctxRow("alias/x", 262144, windows.SourceDefault)
+	aliasDefault.Model.WindowLimiter = "openrouter/z-ai--glm-5.3"
+	for _, tc := range []struct {
+		name string
+		row  tableRow
+		want string
+	}{
+		{"default", ctxRow("a/b", 262144, windows.SourceDefault), "ctx 262k (default)"},
+		{"set", ctxRow("a/b", 262144, windows.SourceSet), "ctx 262k (set)"},
+		{"older server", ctxRow("a/b", 262144, ""), "ctx 262k (set)"},
+		{"derived alias", ctxRow("alias/y", 262144, windows.SourceDerived), "ctx 262k (derived)"},
+		{"alias with an override", ctxRow("alias/z", 262144, windows.SourceSet), "ctx 262k (set)"},
+		{"alias on a default target", aliasDefault, "ctx 262k (default, set by openrouter/z-ai--glm-5.3)"},
+		{"derived profile", ctxProfileRow("profile/d", 0, windows.Window{Tokens: 262144, Source: windows.SourceSet}, windows.Window{Tokens: 1000000, Source: windows.SourceSet}), "ctx 262k (derived)"},
+		{"default profile", ctxProfileRow("profile/e", 0, windows.Window{Tokens: 262144, Source: windows.SourceDefault}), "ctx 262k (default)"},
+		{"profile override", ctxProfileRow("profile/o", 1000000, windows.Window{Tokens: 262144, Source: windows.SourceDefault}), "ctx 1M (profile override)"},
+		{"unknown", ctxRow("a/b", 0, ""), ""},
+		{"profile, a slot unknown", ctxProfileRow("profile/u", 0, windows.Window{Tokens: 262144, Source: windows.SourceSet}, windows.Window{}), ""},
+	} {
+		if got := windowNote(tc.row); got != tc.want {
+			t.Errorf("%s: windowNote = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

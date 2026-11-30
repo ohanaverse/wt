@@ -77,7 +77,8 @@ const KindAlias = "alias"
 // AliasTarget is one target of an alias row: a registry model id, its
 // LiteLLM deployment order (1 first; targets with equal order share the
 // requests; a lower order is tried first, measured on LiteLLM 1.109.1) and the
-// target row's provider, location, state and context window (0 unknown).
+// target row's provider, location, state and effective context window with its
+// source (ContextSource; both zero only when the target's row is missing or native).
 type AliasTarget struct {
 	ID         string `json:"id"`
 	Order      int    `json:"order"`
@@ -85,6 +86,8 @@ type AliasTarget struct {
 	Location   string `json:"location"`
 	State      string `json:"state"`
 	Context    int    `json:"context,omitempty"`
+	// ContextSource is where Context came from: "set", "derived" or "default".
+	ContextSource string `json:"context_source,omitempty"`
 }
 
 // Row is one model in the catalog.
@@ -129,9 +132,11 @@ type Row struct {
 	ScoreRated     bool     `json:"score_rated,omitempty"`
 	ScoreInherited bool     `json:"score_inherited,omitempty"`
 	Context        int      `json:"context,omitempty"`
-	Protocols      []string `json:"protocols"`
-	Price          *Price   `json:"price,omitempty"`
-	Sessions       int      `json:"sessions"`
+	// ContextSource is where Context came from: "set", "derived" or "default"; absent with Context.
+	ContextSource string   `json:"context_source,omitempty"`
+	Protocols     []string `json:"protocols"`
+	Price         *Price   `json:"price,omitempty"`
+	Sessions      int      `json:"sessions"`
 	// Kind is KindAlias for an alias row and absent for a model row.
 	Kind string `json:"kind,omitempty"`
 	// Targets are an alias row's targets, in the alias's order; absent on a

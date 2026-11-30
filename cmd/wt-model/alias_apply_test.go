@@ -317,19 +317,62 @@ func TestAliasApplyIgnoresNotes(t *testing.T) {
 	}
 }
 
-// aliasRegistryTwoBig is aliasRegistry holding alias/a and alias/b, both
-// over openrouter/big (window 262144).
-const aliasRegistryTwoBig = aliasRegistry + `
+// TestAliasApplyRefusesAContextWindow pins that a file's context_window is
+// refused, not silently dropped: the registry reader accepts the key, but this
+// build writes no alias override (PR 2 of the context-window defaults does,
+// once every machine reads it), so applying such a file used to report the
+// derived window and write none. The refusal names the alias and the key,
+// exits 1 on the real and the dry run, and changes nothing; the same file
+// without the key still applies.
+func TestAliasApplyRefusesAContextWindow(t *testing.T) {
+	h, _, path := aliasEnv(t, aliasRegistry)
+	before := mustRead(t, path)
+	syncs := stubRouteSync(h, "")
+	file := writeAliasFile(t, "[[aliases]]\nid = \"alias/w\"\ncontext_window = 123456\ntargets = [{ model = \"openrouter/big\" }]\n")
+	for _, args := range [][]string{{"alias", "apply", file, "--dry-run"}, {"alias", "apply", file}} {
+		out, _, err := execAlias(t, h, args...)
+		if err == nil || exitcode.Of(err) != 1 || !strings.Contains(err.Error(), `alias/w`) || !strings.Contains(err.Error(), "context_window is not written by this build") {
+			t.Errorf("%v: err %v (exit %d) stdout %q", args, err, exitcode.Of(err), out)
+		}
+	}
+	if mustRead(t, path) != before || *syncs != 0 {
+		t.Fatalf("a refused file changed the registry (%v) or synced (%d)", mustRead(t, path) != before, *syncs)
+	}
+	file = writeAliasFile(t, "[[aliases]]\nid = \"alias/w\"\ntargets = [{ model = \"openrouter/big\" }]\n")
+	if out, _, err := execAlias(t, h, "alias", "apply", file); err != nil || !strings.HasPrefix(out, "set alias: alias/w\n") {
+		t.Fatalf("without the key: err %v stdout %q", err, out)
+	}
+}
+
+// aliasRegistryHuge is aliasRegistry plus openrouter/huge, a model stating a
+// window (1000000) above the 262144 default, so a move to a model with no
+// stated window is a shrink.
+const aliasRegistryHuge = aliasRegistry + `
+[[models]]
+id = "openrouter/huge"
+family = "f"
+provider_id = "openrouter"
+model_name = "org/huge"
+tags = []
+context_window = 1000000
+`
+
+// aliasRegistryTwoBig is aliasRegistry holding alias/a over openrouter/big
+// (window 262144) and alias/b over openrouter/huge (window 1000000, added so
+// that moving alias/b to a target with no stated window, which reads the
+// 262144 default, is still a shrink).
+const aliasRegistryTwoBig = aliasRegistryHuge + `
 [[aliases]]
 id = "alias/a"
 targets = [{ model = "openrouter/big" }]
 
 [[aliases]]
 id = "alias/b"
-targets = [{ model = "openrouter/big" }]
+targets = [{ model = "openrouter/huge" }]
 `
 
-// shrinkBothFile makes alias/a smaller (131072) and alias/b unknown.
+// shrinkBothFile makes alias/a smaller (131072) and alias/b the default
+// window (a target with none stated, 262144, below its old 1000000).
 const shrinkBothFile = `[[aliases]]
 id = "alias/a"
 targets = [{ model = "openrouter/small" }]
@@ -355,7 +398,7 @@ func TestAliasApplyAsksOnceForSeveralShrinks(t *testing.T) {
 		t.Fatalf("declined: err %v (exit %d)", err, exitcode.Of(err))
 	}
 	if len(questions) != 1 || !strings.Contains(questions[0], "alias/a's context window would go from 262144 to 131072 tokens") ||
-		!strings.Contains(questions[0], "alias/b's context window would go from 262144 to - tokens") {
+		!strings.Contains(questions[0], "alias/b's context window would go from 1000000 to 262144 tokens") {
 		t.Fatalf("questions %q, want one naming both aliases", questions)
 	}
 	h.confirmRemove = h.realConfirmRemove // testHost's openTTY fails: no terminal
@@ -642,7 +685,7 @@ func TestAliasApplyShrinkIsRecheckedInsideTheWrite(t *testing.T) {
 	stubSessions(h, nil)
 	syncs := stubRouteSync(h, "")
 	var afterMutation string
-	// Approved: alias/a 262144 -> 131072, alias/b 262144 -> unknown. During
+	// Approved: alias/a 262144 -> 131072, alias/b 1000000 -> 262144 (default). During
 	// the question openrouter/small shrinks to 50000.
 	h.confirmRemove = func(string) (bool, error) {
 		b := strings.Replace(mustRead(t, path), "context_window = 131072", "context_window = 50000", 1)

@@ -568,6 +568,47 @@ func TestProfileShowMasksTheHeaderToken(t *testing.T) {
 	}
 }
 
+// TestProfileShowWindowLine pins the context line when a slot model's window
+// is the server's default: the number, the value the session declares, is
+// marked "*" and the line says that a slot model has no stated window, so the
+// declared value is not read as one the owner chose. A profile with its own `context` key keeps the "set by the
+// profile context key" text, with the slot models' marked minimum after it.
+func TestProfileShowWindowLine(t *testing.T) {
+	f := newFakeModelServer(t,
+		modelapi.Row{ID: "openrouter/d", GatewayID: "openrouter/d", ProviderID: "openrouter", ModelName: "d", Location: "cloud", Context: 262144, ContextSource: "default",
+			Tags: []string{"code"}, Registered: true, State: modelapi.StateRunning, Action: modelapi.ActionLaunch, Order: 1},
+		modelapi.Row{ID: "openrouter/s", GatewayID: "openrouter/s", ProviderID: "openrouter", ModelName: "s", Location: "cloud", Context: 1000000, ContextSource: "set",
+			Tags: []string{"code"}, Registered: true, State: modelapi.StateRunning, Action: modelapi.ActionLaunch, Order: 2},
+		modelapi.Row{ID: "openrouter/n", GatewayID: "openrouter/n", ProviderID: "openrouter", ModelName: "n", Location: "cloud",
+			Tags: []string{"code"}, Registered: true, State: modelapi.StateRunning, Action: modelapi.ActionLaunch, Order: 3})
+	f.Token = "sk-test-1234"
+	for _, tc := range []struct {
+		name  string
+		ctx   int
+		slots map[string]string
+		want  string
+	}{
+		{"default", 0, map[string]string{"sonnet": "openrouter/s", "haiku": "openrouter/d"}, "context: 262k* (a slot model has no stated window; default)\n"},
+		// A slot with no window at all does not withdraw the declaration, and
+		// the declared value still rests on the default beside it: the line
+		// says so though the slots' smallest (ModelsWindow) is none.
+		{"default beside unknown", 0, map[string]string{"sonnet": "openrouter/s", "haiku": "openrouter/d", "opus": "openrouter/n"}, "context: 262k* (a slot model has no stated window; default)\n"},
+		{"key wins", 90000, map[string]string{"sonnet": "openrouter/s", "haiku": "openrouter/d"}, "context: 90k (set by the profile context key; the slot models allow 262k*)\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := slotFixtureCheck(0, tc.name, "sonnet", tc.slots)
+			c.Profile.Context = tc.ctx
+			a := pointAtFake(t, f, "")
+			a.profiles = profiles.Store{Enabled: true}
+			a.slotChecks = []profiles.SlotCheck{c}
+			out, err := runProfileCmd(t, a, "show", "-A", "claude", "-M", "profile/"+tc.name)
+			if err != nil || !strings.Contains(out, tc.want) {
+				t.Errorf("err = %v; stdout lacks %q:\n%s", err, tc.want, out)
+			}
+		})
+	}
+}
+
 // TestProfileShowSlotProfileContext pins #689 for `wt profile show` and the
 // list: the context line gives the smallest window over the slot models ("-"
 // when one is unknown), the declared value and where it comes from (the

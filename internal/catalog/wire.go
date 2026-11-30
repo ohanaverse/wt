@@ -5,6 +5,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
 
 // wireAction maps the server's action to an Action. The wire is honoured as
@@ -33,14 +34,18 @@ func ToModel(r modelapi.Row) config.Model {
 		m.Cost.CachePricePerMillion = r.Price.Cache
 		m.Cost.OutputPricePerMillion = r.Price.Output
 	}
-	// Every row's window: the model's own registry context_window, whatever
-	// its location, or an alias's minimum over its targets (0 when one has
-	// none). Never a scorer's file. The server decides; claude's window rules
-	// read it (#626).
+	// Every row's window, as the server's windows chain gives it: the model's
+	// own registry context_window, whatever its location, else the default
+	// 262144 (source "default"); an alias's own context_window, else its
+	// minimum over its targets. 0 only for a native model with no window, an
+	// alias with a missing or native target, or an older server. Never a
+	// scorer's file. The server decides; claude's window rules read it (#626).
 	m.HostContext = r.Context
-	if r.Context <= 0 && r.Kind == modelapi.KindAlias {
+	m.HostContextSource = r.ContextSource
+	if r.Kind == modelapi.KindAlias {
 		for _, t := range r.Targets {
-			if t.Context <= 0 {
+			if (r.Context <= 0 && t.Context <= 0) ||
+				(r.ContextSource == string(windows.SourceDefault) && t.Context == r.Context && t.ContextSource == string(windows.SourceDefault)) {
 				m.WindowLimiter = t.ID
 				break
 			}

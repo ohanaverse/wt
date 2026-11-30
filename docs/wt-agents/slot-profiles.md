@@ -284,7 +284,7 @@ some columns omitted.
 | STATUS | `ok`. A start or blocked profile is shown as a start or blocked model row is, by its action and note |
 | RUNNING | The local model's state (`run`, `load` or `-`), on a blocked row too, whichever rule blocked it; `-` for an all-cloud profile, for a profile that names two local models, for one whose local model is not in the registry or has no row of its own, and for the one row of profiles sharing a name |
 | COST | The `default` slot model's price in force (the `sonnet` slot's for `opusplan`), with `~` when it is time-priced |
-| CTX | The smallest context window over the profile's slot models, short (`131k`, `1M`); `-` when any slot's is unknown (#689). The profile's own `context` key is not shown here: `wt profile show` says what the session declares |
+| CTX | What the session declares: the profile's own `context` key when it has one, else the smallest context window over the slot models, short (`131k`, `1M`); a window resting on a default carries `*` (`262k*`), and the mode line names the source (`ctx 1M (profile override)`, `ctx 262k (default)`, `(derived)`). `-` only when a slot is native with no window (#689). `wt profile show` prints the same value |
 | 1D / 7D / 30D | Launches of this profile |
 | In-use prefix | Blank |
 
@@ -395,13 +395,15 @@ override `ANTHROPIC_DEFAULT_HAIKU_MODEL`; wt removes it all the same.
 The `--settings` env also carries `CLAUDE_CODE_MAX_CONTEXT_TOKENS` when the
 default slot's model has a window: its registry `context_window` (any
 location, [wt-model.md](../wt-model.md#a-models-context-window); nothing
-else is read, the scores file included); an alias's window is the smallest of its
-targets', none when any target has none, so Claude Code does
+else is read, the scores file included), else the default 262144; an alias's
+window is its own `context_window` or the smallest of its targets' (a target
+with none counts at the default), so Claude Code does
 not assume 200K for an id it does not recognize. For `opusplan` the anchor is
 the smaller of the `opus` and `sonnet` slots' windows, and nothing when
-either has none. The variable is one value per session and `/model` can move
+either is a native model. The variable is one value per session and `/model` can move
 the session onto any slot, so the value is then lowered to the smallest window
-of any other slot that has one; a slot with none is ignored, not a veto. A
+of any other slot; a native slot (it has no wt window) is ignored, not a veto,
+and a slot with no stated window counts at the default 262144. A
 value in the profile's `env` or
 `config_content.env`, or exported in your shell, is left as it is. A profile's own
 `context` key (#689) is the declared value instead of the derived one, whatever
@@ -410,9 +412,14 @@ your shell). `wt profile show` prints a `context:` line with the smallest slot
 window, the value declared and where it comes from (the `context` key, the
 slots, or unknown); `wt profile list` appends `, context <N>` to a profile that
 sets the key (it asks no model server, so a derived window is only in `show`).
-A launch of a profile that declares nothing (no `context` key, and the default
-slot's model has no window) prints one `wt: note:` naming the model and
-`wt-model model edit <id> --context-window N`; the note is advice, not a
+When a slot model has no stated window, the line reads
+`context: 262k* (a slot model has no stated window; default)`: the `*` marks a
+declared value that rests on the default 262144. A launch of a profile with no
+`context` key and no window in its `env` whose binding slot (the default slot or
+another one, whose window is the value declared) has no stated window prints one
+`wt: note:` naming that model and `wt-model model edit <id> --context-window N`;
+a slot with no stated window above the declared value, and a profile that
+declares nothing (a native default slot), print none. The note is advice, not a
 warning, and `wt smoke` does not count it. See
 [claude-wt.md](claude-wt.md#context-window-of-a-gateway-model).
 

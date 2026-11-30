@@ -44,9 +44,10 @@ func TestToModelCarriesGatewayID(t *testing.T) {
 
 // TestToModelKeepsALocalRowsContext pins that the server's context window
 // becomes HostContext for every row, local and alias rows included: the
-// server now sends a local row's window only from the registry's
-// context_window (#626), and an alias's is the minimum over its targets, so
-// a session that dropped it would leave claude on its assumed 200K window.
+// server sends a local row's window from the registry's context_window, else
+// the default 262144 (#626, the window chain), and an alias's is its own
+// context_window, else the minimum over its targets, so a session that dropped
+// it would leave claude on its assumed 200K window.
 func TestToModelKeepsALocalRowsContext(t *testing.T) {
 	for _, r := range []modelapi.Row{
 		{Location: "cloud", Context: 1000},
@@ -59,6 +60,49 @@ func TestToModelKeepsALocalRowsContext(t *testing.T) {
 	}
 	if got := ToModel(modelapi.Row{Location: "local"}).HostContext; got != 0 {
 		t.Errorf("a row with no context: HostContext = %d, want 0", got)
+	}
+}
+
+// TestToModelCarriesWindowSource pins that a session keeps where a row's
+// window came from: the server's context_source becomes HostContextSource
+// (an older server sends none, which stays empty and reads as stated), and an
+// alias resting on a default window names the first target that sets it as
+// its WindowLimiter, as an alias with an unknown window already named the
+// first target with none. Without it the picker could not say which model to
+// give a window to.
+func TestToModelCarriesWindowSource(t *testing.T) {
+	m := ToModel(modelapi.Row{Location: "local", Context: 262144, ContextSource: "default"})
+	if m.HostContext != 262144 || m.HostContextSource != "default" {
+		t.Errorf("a default row: HostContext = %d, source = %q, want 262144, default", m.HostContext, m.HostContextSource)
+	}
+	m = ToModel(modelapi.Row{Location: "cloud", Context: 1000000})
+	if m.HostContext != 1000000 || m.HostContextSource != "" {
+		t.Errorf("an older server's row: HostContext = %d, source = %q, want 1000000 and no source", m.HostContext, m.HostContextSource)
+	}
+
+	alias := modelapi.Row{Kind: modelapi.KindAlias, ProviderID: "alias", Context: 262144, ContextSource: "default",
+		Targets: []modelapi.AliasTarget{
+			{ID: "a/big", Context: 1000000, ContextSource: "set"},
+			{ID: "a/stated", Context: 262144, ContextSource: "set"},
+			{ID: "a/guess", Context: 262144, ContextSource: "default"},
+		}}
+	m = ToModel(alias)
+	if m.WindowLimiter != "a/guess" || m.HostContext <= 0 {
+		t.Errorf("a default alias: WindowLimiter = %q, HostContext = %d, want a/guess and a positive window", m.WindowLimiter, m.HostContext)
+	}
+
+	// An older server's alias with an unknown window keeps the old rule.
+	old := modelapi.Row{Kind: modelapi.KindAlias, ProviderID: "alias",
+		Targets: []modelapi.AliasTarget{{ID: "a/known", Context: 1000}, {ID: "a/none"}, {ID: "a/none2"}}}
+	if got := ToModel(old).WindowLimiter; got != "a/none" {
+		t.Errorf("an older server's unknown alias: WindowLimiter = %q, want a/none", got)
+	}
+
+	// A derived alias has no limiter.
+	derived := modelapi.Row{Kind: modelapi.KindAlias, Context: 1000, ContextSource: "derived",
+		Targets: []modelapi.AliasTarget{{ID: "a/x", Context: 1000, ContextSource: "set"}}}
+	if got := ToModel(derived).WindowLimiter; got != "" {
+		t.Errorf("a derived alias: WindowLimiter = %q, want none", got)
 	}
 }
 

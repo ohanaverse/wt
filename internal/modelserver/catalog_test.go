@@ -130,13 +130,14 @@ func TestCatalogIncludesDiscoveredLocalModels(t *testing.T) {
 	}
 }
 
-// TestCatalogContextIsTheRegistryWindowOnly pins that a row's context is the
-// registry's context_window and nothing else: a scores entry's context
-// ceiling with no registry window puts no context on the wire, a registry
-// window is carried whatever the ceiling says, a larger ceiling changes
-// nothing (#470), and a malformed registry value
-// (config.MalformedContextTokens) puts no context, and no negative number, on
-// the wire. The score fields still come from the scores file beside it.
+// TestCatalogContextIsTheRegistryWindowOnly pins that a row's stated window is
+// the registry's context_window and nothing else: a scores entry's context
+// ceiling with no registry window gives the 262144 default (source "default"),
+// never the ceiling, a registry window is carried as "set" whatever the
+// ceiling says, a larger ceiling changes nothing (#470), and a malformed
+// registry value (config.MalformedContextTokens) reads as the default, never
+// a negative number or the ceiling, on the wire. The score fields still come
+// from the scores file beside it.
 func TestCatalogContextIsTheRegistryWindowOnly(t *testing.T) {
 	entry := func(ceiling int) scores.Entry {
 		e := scorestest.Scored("S61", 61)
@@ -158,8 +159,8 @@ func TestCatalogContextIsTheRegistryWindowOnly(t *testing.T) {
 	)
 	c := BuildCatalog(cfg, localmodels.Snapshot{}, scoringOf(b), testSessions(), nil, testNow, CatalogOptions{})
 	h, big, n := rowByID(t, c, "openrouter/host"), rowByID(t, c, "openrouter/big"), rowByID(t, c, "openrouter/none")
-	if h.Context != 0 {
-		t.Errorf("host row context = %d, want 0 (a context ceiling is not a window)", h.Context)
+	if h.Context != 262144 || h.ContextSource != "default" {
+		t.Errorf("host row window = %d/%q, want 262144/default (a context ceiling is not a window)", h.Context, h.ContextSource)
 	}
 	if h.ScoreDisplay != "S61" || h.ScoreSort == nil || *h.ScoreSort != 61 || h.ScoreLabel != "standard" ||
 		h.Confidence != "high" || !h.ScoreRated {
@@ -168,23 +169,23 @@ func TestCatalogContextIsTheRegistryWindowOnly(t *testing.T) {
 	if h.IdentityName != scorestest.IdentityOf("openrouter", "host") {
 		t.Errorf("host identity = %q", h.IdentityName)
 	}
-	if big.Context != 64000 || big.ScoreDisplay != "S61" {
+	if big.Context != 64000 || big.ContextSource != "set" || big.ScoreDisplay != "S61" {
 		t.Errorf("registry row = %+v, want the registry's 64000 beside the score", big)
 	}
-	if got := rowByID(t, c, "openrouter/bigless").Context; got != 0 {
-		t.Errorf("a context ceiling gave context %d, want 0", got)
+	if got := rowByID(t, c, "openrouter/bigless").Context; got != 262144 {
+		t.Errorf("a context ceiling gave context %d, want the 262144 default", got)
 	}
-	// A malformed registry value reads as unknown on the wire too: no negative
-	// context, and none borrowed from the ceiling beside it.
+	// A malformed registry value reads as the default on the wire too: no
+	// negative context, and none borrowed from the ceiling beside it.
 	g := rowByID(t, c, "openrouter/garbled")
-	if g.Context != 0 || g.ScoreDisplay != "S61" {
-		t.Errorf("malformed-window row = %+v, want Context 0 (never -1, never the ceiling 200000) and the score kept", g)
+	if g.Context != 262144 || g.ContextSource != "default" || g.ScoreDisplay != "S61" {
+		t.Errorf("malformed-window row = %+v, want the 262144 default (never -1, never the ceiling 200000) and the score kept", g)
 	}
-	if raw, err := json.Marshal(g); err != nil || strings.Contains(string(raw), `"context"`) {
-		t.Errorf("malformed-window row on the wire = %s (err %v), want no context key", raw, err)
+	if raw, err := json.Marshal(g); err != nil || !strings.Contains(string(raw), `"context":262144`) || strings.Contains(string(raw), `"context":-1`) {
+		t.Errorf("malformed-window row on the wire = %s (err %v), want context 262144 and never -1", raw, err)
 	}
-	if n.IdentityName != "" || n.IdentityFamily != "" || n.ScoreDisplay != "" || n.ScoreSort != nil || n.Confidence != "" || n.Context != 0 {
-		t.Errorf("unscored row = %+v, want no identity or score field", n)
+	if n.IdentityName != "" || n.IdentityFamily != "" || n.ScoreDisplay != "" || n.ScoreSort != nil || n.Confidence != "" || n.Context != 262144 {
+		t.Errorf("unscored row = %+v, want no identity or score field and the default window", n)
 	}
 }
 
@@ -1003,5 +1004,36 @@ func TestCatalogPricingStamp(t *testing.T) {
 	unstamped := config.Model{ID: "openrouter/c", Family: "f", ProviderID: "openrouter", ModelName: "c"}
 	if c := BuildCatalog(testCfg(unstamped), localmodels.Snapshot{}, nil, testSessions(), nil, testNow, CatalogOptions{}); c.Pricing == nil || c.Pricing.Updated != "" {
 		t.Errorf("pricing = %+v, want an empty object", c.Pricing)
+	}
+}
+
+// TestCatalogRowCarriesEffectiveWindow pins the window chain on a model row:
+// a stated registry window is the row's context with source "set", a model
+// stating none (or a malformed one) reads the 262144 default with source
+// "default", and a native model with no window keeps both absent (its window
+// belongs to its agent). Clients show the source, so it must ride with the
+// number.
+func TestCatalogRowCarriesEffectiveWindow(t *testing.T) {
+	cfg := testCfg(
+		config.Model{ID: "openrouter/set", Family: "f", ProviderID: "openrouter", ModelName: "set", ContextWindow: 131072},
+		config.Model{ID: "omlx/none", Family: "f", ProviderID: "omlx", ModelName: "none"},
+		config.Model{ID: "openrouter/bad", Family: "f", ProviderID: "openrouter", ModelName: "bad", ContextWindow: config.MalformedContextTokens},
+		config.Model{ID: "nat/m", Family: "f", ProviderID: "nat", ModelName: "m", Native: true},
+	)
+	cfg.Providers = append(cfg.Providers, config.Provider{ID: "nat", Location: config.LocationCloud})
+	snap := localmodels.Snapshot{Entries: []localmodels.Entry{omlxEntry("omlx/none", "none", false)}, Providers: map[string]localmodels.Status{"omlx": localmodels.StatusOK}}
+	c := BuildCatalog(cfg, snap, nil, testSessions(), nil, testNow, CatalogOptions{})
+	for id, want := range map[string]struct {
+		tokens int
+		source string
+	}{
+		"openrouter/set": {131072, "set"},
+		"omlx/none":      {262144, "default"},
+		"openrouter/bad": {262144, "default"},
+		"nat/m":          {0, ""},
+	} {
+		if r := rowByID(t, c, id); r.Context != want.tokens || r.ContextSource != want.source {
+			t.Errorf("%s: window = %d/%q, want %d/%q", id, r.Context, r.ContextSource, want.tokens, want.source)
+		}
 	}
 }

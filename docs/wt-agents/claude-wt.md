@@ -132,37 +132,52 @@ other id it assumes 200K tokens and prints `Model "…" isn't recognized ·
 context assumed to be 200k tokens` at startup. That notice is Claude Code's
 own message, not a wt fault.
 
-The model server reports a window as the catalog row's `context`, and its one
-source is the model's registry `context_window`, for any location, a cloud
-model and a local one alike ([wt-model.md](../wt-model.md#a-models-context-window);
-#626). An absent, `0` or malformed value is an unknown window. For an alias
-(`alias/<name>`) it is the smallest window over all its targets, none when
-any target's is unknown (a larger window would make Claude Code compact too
-late on the smaller target). When the row has a window wt also sets
-`CLAUDE_CODE_MAX_CONTEXT_TOKENS` to it, so Claude Code compacts against the real window and the notice goes away.
-No scorer's file is read for a window: a scores file may carry a
+The model server reports a window as the catalog row's `context` and where it
+came from as `context_source` (`set`, `derived` or `default`). Its chain is the
+model's registry `context_window` (`set`, for any location, a cloud model and a
+local one alike; [wt-model.md](../wt-model.md#a-models-context-window); #626),
+else the default 262144 (`default`). An absent, `0` or malformed value is not a
+stated window, so a model without one still gets a window. For an alias
+(`alias/<name>`) it is the alias's own `context_window` when the entry carries
+one (read-only for now: no command writes it yet), else the smallest window
+over all its targets (`derived`; `default` when a target on the default sits at
+the minimum), never none (a larger window would make Claude Code compact too
+late on the smaller target). wt sets `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to that
+window, so Claude Code compacts against it and the notice goes away. A native
+row (`claude/native`, ...) that states no window has none: wt declares nothing
+for it. No scorer's file is read for a window: a scores file may carry a
 `context_ceiling` for a model (the largest window the scorer saw,
 [wt-scores.md](../wt-scores.md)), but that is a hint, a window no host need
 serve, and Claude Code would compact too late against one the provider
-rejects (#470). A cloud row that
-`wt-model cloud-sync` registers, or `wt-model model add` registers without
-`--context-window`, has no window until you set one. A model with no window gets nothing from wt: give it a registry `context_window`
-(`wt-model model edit <id> --context-window N`), or set `CLAUDE_CODE_MAX_CONTEXT_TOKENS`
-yourself, in your shell or in a profile's `env`, to the window you serve.
-A single-model launch of such a gateway model prints one `wt: note:` naming it
-and that command (#689); the note is not a launch warning, and it is left out
-when `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is already in your environment.
+rejects (#470).
+
+**A model with no stated window now declares 262144, where Claude Code used to
+assume 200K.** A cloud row that `wt-model cloud-sync` registers, or
+`wt-model model add` registers without `--context-window`, is in that case. The
+default is a guess: for a local model served below 262144 Claude compacts later
+than it should, so state the window you serve with
+`wt-model model edit <id> --context-window N`, or set
+`CLAUDE_CODE_MAX_CONTEXT_TOKENS` yourself, in your shell or in a profile's
+`env`. A single-model launch of such a model prints one `wt: note:`,
+`<id> has no stated context window: using the default 262144; set it with
+`wt-model model edit <id> --context-window N``, naming the alias's limiting
+target for an alias (#689); the note is not a launch warning, and it is left
+out when `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is already in your environment. An
+older server that sends `context: 0` for an unknown window keeps the old
+`has no known context window` note and declares nothing.
 
 The variable holds one value per session. A value already exported in your
 shell is left alone (unlike the slot variables above, wt does not remove it),
 and an applied profile's `env` value wins over wt's. For a
 [slot profile](slot-profiles.md#what-claude-code-is-given) the value is the
-smallest window among the slots that have one, provided the default slot has
-one (`/model` can move the session onto any slot). A slot with no window of
-its own, a local build for instance, is ignored and can still run past a
-smaller declared value: set the variable in the profile's `env` to override,
-or give the profile a `context` key ([slot-profiles.md](slot-profiles.md)), which
-replaces the derived value (#689).
+smallest window over the slots (`/model` can move the session onto any slot).
+A native slot has no wt window and is ignored, not a veto; a slot with no
+stated window, a local build for instance, counts at the default 262144, which
+can sit above what that model really serves, so the session can still run past
+the window the model holds: set the variable in the profile's `env` to
+override, or give the profile a `context` key
+([slot-profiles.md](slot-profiles.md)), which replaces the derived value
+(#689).
 
 wt sets nothing else for the slots: no `modelOverrides` (a slot profile
 may set its own under `config_content`, a table checked as in

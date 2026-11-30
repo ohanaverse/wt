@@ -172,8 +172,10 @@ func TestSetAliasRechecksInsideTheWrite(t *testing.T) {
 }
 
 // TestAliasViews pins the listing's model of an alias: its targets in file
-// order and decision 6's window (the smallest over all targets, withheld
-// with the limiting target named when one is unknown).
+// order and the window chain's answer (the smallest over all targets, a
+// target with no stated window reading the 262144 default, so the window is
+// never withheld), with the limiting target named: on a tie with a stated
+// window it is the default target, since that is what the answer rests on.
 func TestAliasViews(t *testing.T) {
 	scratchRegistry(t, aliasRegistry+`
 [[aliases]]
@@ -181,13 +183,18 @@ id = "alias/known"
 targets = [{ model = "openrouter/big" }, { model = "openrouter/small" }]
 
 [[aliases]]
-id = "alias/withheld"
+id = "alias/defaulted"
 targets = [{ model = "openrouter/big" }, { model = "openrouter/unknown" }]
+
+[[aliases]]
+id = "alias/under"
+targets = [{ model = "openrouter/small" }, { model = "openrouter/unknown" }]
 `)
 	views := AliasViews(loadCfg(t))
 	want := []AliasView{
 		{ID: "alias/known", Targets: targets("openrouter/big", 1, "openrouter/small", 2), Context: 131072, Limiting: "openrouter/small"},
-		{ID: "alias/withheld", Targets: targets("openrouter/big", 1, "openrouter/unknown", 2), Context: 0, Limiting: "openrouter/unknown"},
+		{ID: "alias/defaulted", Targets: targets("openrouter/big", 1, "openrouter/unknown", 2), Context: 262144, Limiting: "openrouter/unknown"},
+		{ID: "alias/under", Targets: targets("openrouter/small", 1, "openrouter/unknown", 2), Context: 131072, Limiting: "openrouter/small"},
 	}
 	if len(views) != len(want) {
 		t.Fatalf("views = %+v", views)
@@ -368,8 +375,9 @@ func TestAliasTargetsTextRoundTrips(t *testing.T) {
 }
 
 // TestAliasWindowChange pins decision 7's shrink rule in its one home: a new
-// alias never shrinks, a smaller or unknown window over a known one does, an
-// equal or larger one does not.
+// alias never shrinks, a smaller window does, an equal or larger one does not,
+// and a target with no stated window counts as the 262144 default (so
+// re-pointing a 262144 alias at one is "same", not a lost window).
 func TestAliasWindowChange(t *testing.T) {
 	path := scratchRegistry(t, aliasRegistry)
 	_ = path
@@ -386,7 +394,7 @@ func TestAliasWindowChange(t *testing.T) {
 	}{
 		"new alias":    {"alias/y", targets("openrouter/small", 1), false, false, 0, 131072},
 		"smaller":      {"alias/x", targets("openrouter/small", 1), true, true, 262144, 131072},
-		"unknown":      {"alias/x", targets("openrouter/unknown", 1), true, true, 262144, 0},
+		"default":      {"alias/x", targets("openrouter/unknown", 1), false, true, 262144, 262144},
 		"same":         {"alias/x", targets("openrouter/big", 1), false, true, 262144, 262144},
 		"min of group": {"alias/x", targets("openrouter/big", 1, "openrouter/small", 2), true, true, 262144, 131072},
 	} {
@@ -404,37 +412,76 @@ func TestAliasWindowChange(t *testing.T) {
 	}
 }
 
-// TestShrinkGuardIsSilentWhenTheOldWindowIsZero documents the limit of the
-// shrink guard: an alias whose existing target has no registry window has an
-// old window of 0, which is unknown, so moving it to a target with a window
-// reports no shrink and asks nothing (the guard compares known windows only).
-func TestShrinkGuardIsSilentWhenTheOldWindowIsZero(t *testing.T) {
+// TestAliasWindowChangeWithATargetTheRegistryCannotUse exercises the zero-window
+// terms of the shrink rule (`Old > 0`, `New <= 0`), which since the window chain
+// only cover a target the registry cannot use (here one id on two model rows,
+// which fails CheckModelRow and so has no window): moving an alias that had a
+// window onto such a target loses it and is a shrink, and an alias whose old
+// window is already 0 moving to a usable target is not.
+func TestAliasWindowChangeWithATargetTheRegistryCannotUse(t *testing.T) {
+	scratchRegistry(t, aliasRegistry)
+	for _, r := range []AliasRequest{
+		{ID: "alias/x", Targets: targets("openrouter/big", 1)},
+		{ID: "alias/y", Targets: targets("openrouter/small", 1)},
+	} {
+		if _, err := SetAlias(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := loadCfg(t)
+	for _, m := range cfg.Models {
+		if m.ID == "openrouter/small" {
+			cfg.Models = append(cfg.Models, m) // the same id on a second row
+			break
+		}
+	}
+	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("openrouter/small", 1)})
+	if !wc.Shrinks || wc.Old != 262144 || wc.New != 0 {
+		t.Errorf("onto an unusable target: %+v, want a shrink, old 262144, new 0", wc)
+	}
+	wc = AliasWindowChange(cfg, AliasRequest{ID: "alias/y", Targets: targets("openrouter/big", 1)})
+	if wc.Shrinks || !wc.Had || wc.Old != 0 || wc.New != 262144 {
+		t.Errorf("off an unusable target: %+v, want no shrink, had, old 0, new 262144", wc)
+	}
+}
+
+// TestShrinkGuardAsksWhenADefaultWindowFallsToASmallerStatedOne pins that the
+// shrink guard reads a default window as a real one: an alias whose existing
+// target states no window reads the 262144 default (the old "unknown, so
+// silent" case no longer arises), so moving it to a target that states a
+// smaller window is a shrink and asks, naming 262144 as the old window.
+func TestShrinkGuardAsksWhenADefaultWindowFallsToASmallerStatedOne(t *testing.T) {
 	scratchRegistry(t, aliasRegistry)
 	if _, err := SetAlias(AliasRequest{ID: "alias/x", Targets: targets("openrouter/unknown", 1)}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := loadCfg(t)
 	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("openrouter/small", 1)})
-	if wc.Shrinks || !wc.Had || wc.Old != 0 || wc.New != 131072 {
-		t.Errorf("%+v, want no shrink, had, old 0, new 131072", wc)
+	if !wc.Shrinks || !wc.Had || wc.Old != 262144 || wc.New != 131072 {
+		t.Errorf("%+v, want a shrink, had, old 262144, new 131072", wc)
 	}
 }
 
-// TestShrinkGuardIsSilentWhenOldAndNewWindowsAreBothZero documents the same
-// limit from the other side, and pins the `Old > 0` term of the guard: an alias
-// whose existing target has no registry window (old 0) re-pointed to another
-// target with none (new 0) is not a shrink, because unknown to unknown loses
-// no known window. Without the term, new 0 would read as "the window goes
-// away" and the guard would ask about a window nobody had.
-func TestShrinkGuardIsSilentWhenOldAndNewWindowsAreBothZero(t *testing.T) {
+// TestShrinkGuardIsSilentWhenTheWindowRisesToOrStaysAtTheDefault pins the
+// silent side of the chain: a stated window re-pointed at a target with none
+// (the 262144 default, larger) is no shrink, and two default windows
+// (openrouter/unknown to ollama/qwen3:8b, both stating none) are equal, so
+// nothing is asked about a window that did not change.
+func TestShrinkGuardIsSilentWhenTheWindowRisesToOrStaysAtTheDefault(t *testing.T) {
 	scratchRegistry(t, aliasRegistry)
-	if _, err := SetAlias(AliasRequest{ID: "alias/x", Targets: targets("openrouter/unknown", 1)}); err != nil {
-		t.Fatal(err)
+	for _, id := range []struct{ alias, target string }{{"alias/s", "openrouter/small"}, {"alias/d", "openrouter/unknown"}} {
+		if _, err := SetAlias(AliasRequest{ID: id.alias, Targets: targets(id.target, 1)}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cfg := loadCfg(t)
-	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("ollama/qwen3:8b", 1)})
-	if wc.Shrinks || !wc.Had || wc.Old != 0 || wc.New != 0 {
-		t.Errorf("%+v, want no shrink, had, old 0, new 0", wc)
+	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/s", Targets: targets("openrouter/unknown", 1)})
+	if wc.Shrinks || !wc.Had || wc.Old != 131072 || wc.New != 262144 {
+		t.Errorf("stated to default: %+v, want no shrink, had, old 131072, new 262144", wc)
+	}
+	wc = AliasWindowChange(cfg, AliasRequest{ID: "alias/d", Targets: targets("ollama/qwen3:8b", 1)})
+	if wc.Shrinks || !wc.Had || wc.Old != 262144 || wc.New != 262144 {
+		t.Errorf("default to default: %+v, want no shrink, had, old 262144, new 262144", wc)
 	}
 }
 
@@ -841,5 +888,36 @@ func TestAliasesTOMLSkipsRedirectsMalformedAndFaulty(t *testing.T) {
 	}
 	if !strings.Contains(text, `"alias/a"`) || !strings.Contains(text, `"alias/b"`) {
 		t.Errorf("export lacks the good aliases:\n%s", text)
+	}
+}
+
+// TestAliasWindowOverrideSurvivesSetAndRename pins that an alias's own
+// context_window (hand-edited; no command writes it yet) is not lost by the
+// commands that rewrite its table: a set plans its window change over it (no
+// spurious shrink), and a rename moves it to the new alias and leaves the
+// redirect without one (a redirect holding a context_window is malformed).
+func TestAliasWindowOverrideSurvivesSetAndRename(t *testing.T) {
+	scratchRegistry(t, aliasRegistry+`
+[[aliases]]
+id = "alias/old"
+context_window = 1000000
+targets = [{ model = "openrouter/big", order = 2 }, { model = "openrouter/small" }]
+`)
+	cfg := loadCfg(t)
+	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/old", Targets: targets("openrouter/big", 1)})
+	if wc.Old != 1000000 || wc.New != 1000000 || wc.Shrinks {
+		t.Errorf("window change = %+v, want the override kept on both sides, no shrink", wc)
+	}
+	if err := RenameAlias(RenameRequest{Old: "alias/old", New: "alias/new"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadCfg(t)
+	nw, _ := cfg.AliasByID("alias/new")
+	old, _ := cfg.AliasByID("alias/old")
+	if nw.Malformed != "" || nw.ContextWindow != 1000000 {
+		t.Errorf("alias/new = %+v, want the override moved to it", nw)
+	}
+	if old.Malformed != "" || old.RedirectTo != "alias/new" || old.ContextWindow != 0 {
+		t.Errorf("alias/old = %+v, want a clean redirect with no window", old)
 	}
 }

@@ -147,10 +147,12 @@ func wireRow(cfg *config.Config, r catalog.Row, join scores.Joiner, sessions int
 	if join != nil {
 		wireScore(&row, join(m.ProviderID, m.ModelName), r.Location == config.LocationLocal)
 	}
-	// The window rule is windows.Model's: the registry's context_window for
-	// any location and nothing else (a scores entry's context ceiling is a
-	// hint, never a window).
-	row.Context = windows.Model(m)
+	// The window is the chain's (windows.Effective): the registry's
+	// context_window for any location, else the default floor, each with its
+	// source; a native model with none has neither (a scores entry's context
+	// ceiling is a hint, never a window).
+	w := windows.Effective(m)
+	row.Context, row.ContextSource = w.Tokens, string(w.Source)
 	if p := m.Cost.PriceAt(now); p.Input != nil || p.Cache != nil || p.Output != nil {
 		row.Price = &modelapi.Price{Input: p.Input, Cache: p.Cache, Output: p.Output, TimePriced: len(m.Cost.TimePrices) > 0}
 	}

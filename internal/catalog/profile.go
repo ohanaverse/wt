@@ -62,17 +62,46 @@ func (p *ProfileRow) Cloud() []config.Model {
 	return out
 }
 
-// Window is the smallest context window over the profile's slot models, in
-// tokens, 0 when any slot's is unknown (the claudeSlotWindow rule: a minimum
-// over the known ones alone would over-state it). It is what the picker's CTX
-// column and `wt profile show` report for the models; the profile's own
-// `context` key is a separate, declared value (SlotLaunch.Context).
-func (p *ProfileRow) Window() int {
-	ws := make([]int, 0, len(p.Models))
+// ModelsWindow is the smallest context window over the profile's slot
+// models, with the source it rests on (windows.Smallest: "default" when a
+// default member sits at the minimum, else "derived"), the zero Window when
+// any slot's is unknown (the claudeSlotWindow rule: a minimum over the known
+// ones alone would over-state it). A member from an older server, whose
+// source is empty, counts as stated.
+func (p *ProfileRow) ModelsWindow() windows.Window {
+	ws := make([]windows.Window, 0, len(p.Models))
 	for _, m := range p.Models {
-		ws = append(ws, m.HostContext)
+		ws = append(ws, windows.Window{Tokens: m.HostContext, Source: windows.Source(m.HostContextSource)})
 	}
-	return windows.Min(ws...)
+	return windows.Smallest(ws...)
+}
+
+// DeclaredModelsWindow is the smallest window over the slot models that have
+// one, with the source it rests on: what a claude session declares from the
+// slots (claudeSlotWindow skips a slot with no window, a native one or an older
+// server's unknown, rather than withdrawing the declaration). ModelsWindow is
+// none when any slot has no window; this is not, so it says whether the
+// declared value rests on the default even then. The zero Window when no slot
+// has one.
+func (p *ProfileRow) DeclaredModelsWindow() windows.Window {
+	ws := make([]windows.Window, 0, len(p.Models))
+	for _, m := range p.Models {
+		if m.Native || m.HostContext <= 0 {
+			continue
+		}
+		ws = append(ws, windows.Window{Tokens: m.HostContext, Source: windows.Source(m.HostContextSource)})
+	}
+	return windows.Smallest(ws...)
+}
+
+// Window is the profile's effective window: its own `context` key, stated, when
+// it has one, else what the slot models allow (ModelsWindow). It is what the
+// picker's CTX column reports for a profile row.
+func (p *ProfileRow) Window() windows.Window {
+	if n := p.Check.Profile.Context; n > 0 {
+		return windows.Window{Tokens: n, Source: windows.SourceSet}
+	}
+	return p.ModelsWindow()
 }
 
 // Launch is the profile as an agent's slot build takes it. Models is a copy,
