@@ -1,0 +1,72 @@
+# Captured 2026-11-29 from modeltiers/src/modeltiers/data/aliases.toml at 5b8e3b78: the inventory pairs only (no source ids, no epoch ignore). Evidence strings are verbatim. After PR3 splits aliases.toml this file is the record; do not re-capture.
+
+[[alias]]
+canonical = "deepseek/deepseek-v4-pro-0813"
+note = "ollama :cloud and :0813-cloud shared digest 6ed7420bc3a4 on 2026-10-12; the registry config for :cloud names remote_model deepseek-v4-pro:0813; Epoch's runs of DeepSeek V4 Pro 0813 are all under model_version deepseek-v4-pro-0813; Arena publishes no model id, so its row is matched on the snapshot date in Arena's own label, (0813), which this key alone carries among the three deepseek-v4-pro keys"
+inventory = [{ provider_id = "ollama", model_name = "deepseek-v4-pro:cloud" }]
+
+[[alias]]
+canonical = "google/gemma-4-31b-it"
+note = "the ollama registry config for gemma4:cloud names remote_model gemma4:31b, and its manifest is byte for byte :31b-cloud's (sha256 ef09f235533c), read 2026-10-12"
+inventory = [{ provider_id = "ollama", model_name = "gemma4:cloud" }]
+
+[[alias]]
+canonical = "mistral/mistral-large-2512"
+note = "the ollama registry config names remote_model mistral-large-3:675b, read 2026-10-12; models.dev's Bedrock row mistral.mistral-large-3-675b-instruct, the same model and size, carries this key"
+inventory = [{ provider_id = "ollama", model_name = "mistral-large-3:675b-cloud" }]
+
+[[alias]]
+canonical = "nvidia/nemotron-3.5-lightning"
+note = "ollama :30b-mlx and :30b-a3b-mlx shared digest 8b1474be6e54 on 2026-10-12; models.dev has one Nemotron 3.5 Lightning key, this one"
+inventory = [{ provider_id = "ollama", model_name = "nemotron-3.5-lightning:30b-mlx" }]
+
+[[alias]]
+canonical = "deepreinforce/ornith-1.5-35b-a3b"
+note = "the ollama library ornith-1.5 has three tags, 397b, 35b and 9b, and its readme names three models, Ornith-1.5-397B, Ornith-1.5-35B-A3B and Ornith-1.5-9B, read 2026-10-12; this is models.dev's only Ornith 1.5 key"
+inventory = [{ provider_id = "ollama", model_name = "ornith-1.5:35b" }]
+
+[[alias]]
+canonical = "alibaba/qwen3.6-35b-a3b"
+note = "ollama :35b-mlx and :35b-a3b-nvfp4 shared digest e92a3e94bbca on 2026-10-12. The MTPLX repo's mtplx_runtime.json names base_trunk mlx-community/Qwen3.6-35B-A3B-6bit and a forge_recipe that is a quantization (body_bits 6, source_format mlx_affine); that repo's Hugging Face base_model is Qwen/Qwen3.6-35B-A3B, relation quantized"
+inventory = [{ provider_id = "ollama", model_name = "qwen3.6:35b-mlx" }, { provider_id = "mtplx", model_name = "Youssofal/Qwen3.6-35B-A3B-MTPLX-Optimized-Balance" }]
+
+[[alias]]
+canonical = "alibaba/qwen3.6-27b"
+note = "The MTPLX repo's mtplx_build_metadata.json and mtplx_upload_manifest.json name base repo mlx-community/Qwen3.6-27B-8bit (revision c5a593c1475a746e43a543b0a02bd2b357e5745f), and its README and mtplx_runtime.json describe a flat 8-bit affine group64 quantization with an added MTP draft sidecar; its README names the base model Qwen/Qwen3.6-27B. mlx-community/Qwen3.6-27B-8bit has Hugging Face base_model Qwen/Qwen3.6-27B, relation quantized. The repo's own card gives no base_model. idkeys Qwen3.6-27B gave alibaba/qwen3.6-27b x25 (and one row with no key). Read 2026-10-21"
+inventory = [{ provider_id = "mtplx", model_name = "Youssofal/Qwen3.6-27B-MTPLX-Optimized-Quality" }]
+
+[[alias]]
+canonical = "alibaba/qwen3.8-27b"
+note = "Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized, read 2026-10-12"
+inventory = [{ provider_id = "mtplx", model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality" }]
+
+[[alias]]
+canonical = "alibaba/qwen3.8-27b"
+note = "Hugging Face base_model is Qwen/Qwen3.8-27B with relation quantized (tag base_model:quantized:Qwen/Qwen3.8-27B); the repo's mtplx_runtime.json names source_repo Qwen--Qwen3.8-27B with an 8-bit affine forge_recipe (a quantization), and MTPLX_FP16_CONVERSION_MANIFEST.json states a bf16-to-fp16 tensor conversion with quantized tensors preserved; same base as the aliased ...Optimized-Quality row, read 2026-10-21"
+inventory = [{ provider_id = "mtplx", model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality-FP16" }]
+
+[[alias]]
+canonical = "alibaba/qwen3.8-27b"
+note = "Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized (tag base_model:quantized:Qwen/Qwen3.8-27B), and the repo's mtplx_runtime.json names base_trunk Qwen/Qwen3.8-27B; models.dev rows with id Qwen/Qwen3.8-27B all carry this one key, read 2026-10-21"
+inventory = [{ provider_id = "mtplx", model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed" }]
+
+[[alias]]
+canonical = "recursive/flint"
+note = "the ollama library page for flint (https://ollama.com/library/flint) states 'Flint is a 39.8 billion-parameter mixture-of-experts model from Recursive' and links Recursive's Hugging Face repo RecursiveSI/flint, whose card has no base_model (the publisher's own release, not a fine-tune); flint:40b and flint:latest share manifest digest 39fc172e198d, its config has no remote_model (a local build), and the library's other tags (40b-a2b-gguf-nvfp4, -mlx-bf16, -q4_1, -qat-int4) are the same model at other encodings; models.dev has one Flint key, this one (row flint-40b-free), read 2026-10-21"
+inventory = [{ provider_id = "ollama", model_name = "flint:40b" }]
+
+[[ignore]]
+reason = "embedding model"
+inventory = { provider_id = "ollama", model_name = "nomic-embed-text:latest" }
+
+[[ignore]]
+reason = "medical fine-tune of Gemma 3 (ollama arch gemma3, 27.4B); models.dev has no key for it and no source scores it (checked 2026-10-12)"
+inventory = { provider_id = "ollama", model_name = "medgemma:27b" }
+
+[[ignore]]
+reason = "models.dev has an Ornith 1.5 key for the 35B only and no source scores the 9B (checked 2026-10-12)"
+inventory = { provider_id = "ollama", model_name = "ornith-1.5:9b" }
+
+[[ignore]]
+reason = "models.dev's OpenRouter row has no canonical id, no key exists for Nex N2.5 and no source scores it (checked 2026-10-12)"
+inventory = { provider_id = "openrouter", model_name = "nex-agi/nex-n2.5-pro:free" }

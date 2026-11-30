@@ -6,7 +6,7 @@
 # pins them equal): change both together.
 # Bump `version` on every change to this file; scoring files carry it.
 schema = 1
-version = "2026-11-29.2"
+version = "2026-11-29.3"
 
 [[identity]]
 identity_name = "beam-1.0-501b-a23b"
@@ -95,6 +95,18 @@ evidence = "claude-subscription/claude-sonnet-5-5: modeltiers resolved this row 
   [[identity.rows]]
   provider_id = "openrouter"
   model_name = "anthropic/claude-sonnet-5.5"
+
+[[identity]]
+identity_name = "ornith-1.5-35b"
+identity_family = "ornith-1.5"
+vendor = "deepreinforce"
+models_dev_key = "deepreinforce/ornith-1.5-35b-a3b"
+checked_on = "2026-11-29"
+evidence = "ollama/ornith-1.5:35b: the ollama library ornith-1.5 has three tags, 397b, 35b and 9b, and its readme names three models, Ornith-1.5-397B, Ornith-1.5-35B-A3B and Ornith-1.5-9B, read 2026-10-12; this is models.dev's only Ornith 1.5 key; identity_family ornith-1.5 is the one release the ollama library page names three sizes under; moved from modeltiers' aliases.toml 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "ornith-1.5:35b"
 
 [[identity]]
 identity_name = "deepseek-v4-flash-0731"
@@ -221,6 +233,18 @@ evidence = "ollama/minimax-m3.1-flash:cloud: modeltiers resolved this row throug
   model_name = "minimax/minimax-m3.1-flash"
 
 [[identity]]
+identity_name = "mistral-large-3"
+identity_family = "mistral-large-3"
+vendor = "mistral"
+models_dev_key = "mistral/mistral-large-2512"
+checked_on = "2026-11-29"
+evidence = "ollama/mistral-large-3:675b-cloud: the ollama registry config names remote_model mistral-large-3:675b, read 2026-10-12; models.dev's Bedrock row mistral.mistral-large-3-675b-instruct, the same model and size, carries this key; identity_name follows the ollama tag and models.dev's Bedrock row, since the key's tail is a date; identity_family mistral-large-3 mirrors mistral-large-4; moved from modeltiers' aliases.toml 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "mistral-large-3:675b-cloud"
+
+[[identity]]
 identity_name = "mistral-large-4"
 identity_family = "mistral-large-4"
 vendor = "mistral"
@@ -311,6 +335,18 @@ evidence = "modeltiers resolved this row through the models.dev ollama-cloud hos
   [[identity.rows]]
   provider_id = "ollama"
   model_name = "nemotron-3-ultra:cloud"
+
+[[identity]]
+identity_name = "nemotron-3.5-lightning"
+identity_family = "nemotron-3.5"
+vendor = "nvidia"
+models_dev_key = "nvidia/nemotron-3.5-lightning"
+checked_on = "2026-11-29"
+evidence = "ollama/nemotron-3.5-lightning:30b-mlx: ollama :30b-mlx and :30b-a3b-mlx shared digest 8b1474be6e54 on 2026-10-12; models.dev has one Nemotron 3.5 Lightning key, this one; identity_family nemotron-3.5 is a guess by the point-release rule (one family per X.Y release), the same as nemotron-3.5-bolt; moved from modeltiers' aliases.toml 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "nemotron-3.5-lightning:30b-mlx"
 
 [[identity]]
 identity_name = "gpt-oss-120b"
@@ -532,12 +568,17 @@ identity_family = "qwen3.8"
 vendor = "alibaba"
 models_dev_key = "alibaba/qwen3.8-27b"
 checked_on = "2026-11-29"
-evidence = "mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality: Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized, read 2026-10-12; mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed: Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized (tag base_model:quantized:Qwen/Qwen3.8-27B), and the repo's mtplx_runtime.json names base_trunk Qwen/Qwen3.8-27B; models.dev rows with id Qwen/Qwen3.8-27B all carry this one key, read 2026-10-21; ollama/qwen3.8:27b-mlx, omlx/Qwen3.8-27B-8bit, omlx/mlx-community/Qwen3.8-27B-4bit: modeltiers resolved these rows by name normalization (a unique token-sequence match to alibaba/qwen3.8-27b) and they are on its review list; read 2026-11-29; openrouter/qwen/qwen3.8-27b: modeltiers resolved this row through the models.dev openrouter host row (alibaba/qwen3.8-27b); read 2026-11-29 from tiers.toml"
+evidence = "mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality: Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized, read 2026-10-12; mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed: Hugging Face base_model is Qwen/Qwen3.8-27B with base_model_relation quantized (tag base_model:quantized:Qwen/Qwen3.8-27B), and the repo's mtplx_runtime.json names base_trunk Qwen/Qwen3.8-27B; models.dev rows with id Qwen/Qwen3.8-27B all carry this one key, read 2026-10-21; ollama/qwen3.8:27b-mlx, omlx/Qwen3.8-27B-8bit, omlx/mlx-community/Qwen3.8-27B-4bit: modeltiers resolved these rows by name normalization (a unique token-sequence match to alibaba/qwen3.8-27b) and they are on its review list; read 2026-11-29; openrouter/qwen/qwen3.8-27b: modeltiers resolved this row through the models.dev openrouter host row (alibaba/qwen3.8-27b); read 2026-11-29 from tiers.toml; mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality-FP16: Hugging Face base_model is Qwen/Qwen3.8-27B with relation quantized (tag base_model:quantized:Qwen/Qwen3.8-27B); the repo's mtplx_runtime.json names source_repo Qwen--Qwen3.8-27B with an 8-bit affine forge_recipe (a quantization), and MTPLX_FP16_CONVERSION_MANIFEST.json states a bf16-to-fp16 tensor conversion with quantized tensors preserved; same base as the aliased ...Optimized-Quality row, read 2026-10-21; moved from modeltiers' aliases.toml 2026-11-29"
 
   [[identity.rows]]
   provider_id = "mtplx"
   model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality"
   build = "8bit+mtp"
+
+  [[identity.rows]]
+  provider_id = "mtplx"
+  model_name = "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality-FP16"
+  build = "8bit+mtp+fp16"
 
   [[identity.rows]]
   provider_id = "mtplx"
@@ -589,7 +630,7 @@ evidence = "no registry row and no score on 2026-11-29; the draft names this row
 identity_name = "nex-n2.5-pro"
 identity_family = "nex-n2.5"
 checked_on = "2026-11-29"
-evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29"
+evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29; modeltiers' aliases.toml [[ignore]] reason: models.dev's OpenRouter row has no canonical id, no key exists for Nex N2.5 and no source scores it (checked 2026-10-12); moved 2026-11-29"
 
   [[identity.rows]]
   provider_id = "openrouter"
@@ -625,3 +666,33 @@ evidence = "registered row with no score today; identity proposed in docs/superp
   provider_id = "ollama"
   model_name = "inkling-2-mini:26b-a5b-nvfp4"
   build = "nvfp4"
+
+[[identity]]
+identity_name = "nomic-embed-text"
+identity_family = "nomic-embed-text"
+checked_on = "2026-11-29"
+evidence = "ollama/nomic-embed-text:latest: embedding model; identity_family nomic-embed-text is the model's own name, there is no lineage to name; moved from modeltiers' aliases.toml 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "nomic-embed-text:latest"
+
+[[identity]]
+identity_name = "medgemma-27b"
+identity_family = "medgemma"
+checked_on = "2026-11-29"
+evidence = "ollama/medgemma:27b: medical fine-tune of Gemma 3 (ollama arch gemma3, 27.4B); models.dev has no key for it and no source scores it (checked 2026-10-12); identity_family medgemma is a guess, the registry's family; the alternative is gemma-3, but a fine-tune is not its base's identity; moved from modeltiers' aliases.toml 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "medgemma:27b"
+
+[[identity]]
+identity_name = "ornith-1.5-9b"
+identity_family = "ornith-1.5"
+checked_on = "2026-11-29"
+evidence = "ollama/ornith-1.5:9b: models.dev has an Ornith 1.5 key for the 35B only and no source scores the 9B (checked 2026-10-12); identity_family ornith-1.5 is the one release the ollama library page names three sizes under, as for ornith-1.5-35b; moved from modeltiers' aliases.toml 2026-11-29"
+
+  [[identity.rows]]
+  provider_id = "ollama"
+  model_name = "ornith-1.5:9b"

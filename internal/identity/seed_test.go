@@ -64,8 +64,8 @@ func TestShippedCatalogHasNoProblems(t *testing.T) {
 	if len(l.Notes) != 0 {
 		t.Fatalf("notes = %v", l.Notes)
 	}
-	if n := len(l.Catalog.Entries()); n < 40 {
-		t.Errorf("shipped catalog has %d entries, want at least 40", n)
+	if n := len(l.Catalog.Entries()); n < 48 {
+		t.Errorf("shipped catalog has %d entries, want at least 48", n)
 	}
 }
 
