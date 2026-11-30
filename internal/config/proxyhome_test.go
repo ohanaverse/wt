@@ -79,7 +79,17 @@ func TestProxyHomeFixtureMatchesTheTypes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fixture does not decode into proxyHomeDoc: %v", err)
 	}
-	if undecoded := md.Undecoded(); len(undecoded) != 0 {
+	// Scoring is an any (so a non-table value can be told from an absent
+	// one), and the decoder does not mark the keys inside an any as decoded:
+	// they are skipped here, and the [scoring] file key is asserted below.
+	var undecoded []toml.Key
+	for _, k := range md.Undecoded() {
+		if len(k) > 1 && k[0] == "scoring" {
+			continue
+		}
+		undecoded = append(undecoded, k)
+	}
+	if len(undecoded) != 0 {
 		t.Fatalf("fixture has keys the type does not name: %v", undecoded)
 	}
 	if doc.Litellm == nil {
@@ -95,6 +105,16 @@ func TestProxyHomeFixtureMatchesTheTypes(t *testing.T) {
 	}
 	if gc, warns := gatewayFromDoc(doc); gc.SubscriptionPassthrough || len(warns) != 0 {
 		t.Errorf("fixture [gateway] reads as %+v, %q; want off with no warning", gc, warns)
+	}
+	// The hand-edited [scoring] table names the scores file; the fixture's
+	// value reads back whole with no warning.
+	const wantScores = "/Users/user_name/.config/local-ai/scores.toml"
+	scoringTable, _ := doc.Scoring.(map[string]any)
+	if v, ok := scoringTable["file"]; !ok || v != wantScores {
+		t.Errorf("[scoring] file = %#v (present %t), want %q", v, ok, wantScores)
+	}
+	if sh, warns := scoringFromDoc(doc); sh != (ScoringHome{File: wantScores}) || len(warns) != 0 {
+		t.Errorf("fixture [scoring] reads as %+v, %q; want %q with no warning", sh, warns, wantScores)
 	}
 	if !bytes.HasPrefix(raw, []byte(proxyHomeHeader)) {
 		t.Errorf("fixture does not open with the header SetProxy writes:\n%s", proxyHomeHeader)
@@ -1594,5 +1614,172 @@ func TestGatewaySettingsWithoutAHomeCreatesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "wt-model")); !os.IsNotExist(err) {
 		t.Errorf("the wt-model home exists after a read (%v)", err)
+	}
+}
+
+// TestScoringSettings pins how the home's [scoring] file is read: absent is
+// the zero value (and nothing is created, lock file included), a string is
+// returned as written after a leading ~ is expanded (a relative path is not
+// refused), and a wrong type or a blank value is "" with one pinned warning
+// that names the key and the type, never the value. ScoringFile is the same
+// answer with no warning and no error, "" on any of them.
+func TestScoringSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       func(home string) string
+		warn       func(path string) string
+		wantErr    bool
+	}{
+		{name: "no table", body: "[litellm]\nurl = \"http://localhost:4000\"\n"},
+		{name: "empty table", body: "[scoring]\n"},
+		{name: "absolute", body: "[scoring]\nfile = \"/x/s.toml\"\n",
+			want: func(string) string { return "/x/s.toml" }},
+		{name: "tilde", body: "[scoring]\nfile = \"~/s.toml\"\n",
+			want: func(home string) string { return filepath.Join(home, "s.toml") }},
+		{name: "relative kept as written", body: "[scoring]\nfile = \"rel/s.toml\"\n",
+			want: func(string) string { return "rel/s.toml" }},
+		{name: "wrong type", body: "[scoring]\nfile = 3\n",
+			warn: func(p string) string {
+				return "[scoring] file in " + p + " must be a string, not an integer; the default scores file is used"
+			}},
+		{name: "blank", body: "[scoring]\nfile = \"  \"\n",
+			warn: func(p string) string {
+				return "[scoring] file in " + p + " is empty; the default scores file is used"
+			}},
+		{name: "scoring is not a table", body: "scoring = 3\n[litellm]\nurl = \"http://localhost:4000\"\n",
+			warn: func(p string) string {
+				return "[scoring] in " + p + " must be a table, not an integer; the default scores file is used"
+			}},
+		{name: "scoring is a string path", body: "scoring = \"/x/s.toml\"\n",
+			warn: func(p string) string {
+				return "[scoring] in " + p + " must be a table, not a string; the default scores file is used"
+			}},
+		{name: "syntax error", body: "[scoring]\nfile = \"/SECRETPATH/s.toml\n", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := proxyEnv(t, "")
+			path := writeProxyHome(t, home, tc.body)
+			got, warns, err := ScoringSettings()
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("ScoringSettings on a syntax error = nil, want an error")
+				}
+				if strings.Contains(err.Error(), "SECRETPATH") {
+					t.Errorf("error quotes a value: %v", err)
+				}
+				if got != (ScoringHome{}) || len(warns) != 0 {
+					t.Errorf("ScoringSettings = %+v, %q; want the zero value beside the error", got, warns)
+				}
+				if f := ScoringFile(); f != "" {
+					t.Errorf("ScoringFile = %q on an error, want empty", f)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ScoringSettings err = %v", err)
+			}
+			want := ""
+			if tc.want != nil {
+				want = tc.want(home)
+			}
+			if got.File != want {
+				t.Errorf("File = %q, want %q", got.File, want)
+			}
+			if tc.warn == nil {
+				if len(warns) != 0 {
+					t.Errorf("warnings = %q, want none", warns)
+				}
+			} else if len(warns) != 1 || warns[0] != tc.warn(path) {
+				t.Errorf("warnings = %q, want exactly %q", warns, tc.warn(path))
+			}
+			if f := ScoringFile(); f != got.File {
+				t.Errorf("ScoringFile = %q, want %q", f, got.File)
+			}
+		})
+	}
+
+	// No home config.toml: the zero value, and the read creates nothing (no
+	// wt-model directory, no lock file).
+	t.Run("no file creates nothing", func(t *testing.T) {
+		home := proxyEnv(t, "")
+		got, warns, err := ScoringSettings()
+		if err != nil || len(warns) != 0 || got != (ScoringHome{}) {
+			t.Fatalf("ScoringSettings = %+v, %q, %v; want the zero value", got, warns, err)
+		}
+		if f := ScoringFile(); f != "" {
+			t.Errorf("ScoringFile = %q, want empty", f)
+		}
+		if _, err := os.Stat(filepath.Join(home, "wt-model")); !os.IsNotExist(err) {
+			t.Errorf("the read created the wt-model home (stat err %v)", err)
+		}
+	})
+}
+
+// TestScoringTableRoundTripsThroughBothHomeWriters pins that the hand-edited
+// [scoring] table survives SetProxy and SetGatewayPassthrough, both of which
+// re-encode the whole home: a writer that dropped it would point wt-model at
+// the default scores file behind the operator's back. A wrong-typed value is
+// kept as written too (ScoringSettings, not the writer, interprets it).
+func TestScoringTableRoundTripsThroughBothHomeWriters(t *testing.T) {
+	for _, tc := range []struct {
+		name, line string
+		want       any
+	}{
+		{"string", `file = "/x/s.toml"`, "/x/s.toml"},
+		{"wrong type kept", "file = 3", int64(3)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := proxyEnv(t, "")
+			writeProxyHome(t, home, "[litellm]\nurl = \"http://localhost:4000\"\nkey_file = \"litellm.key\"\n\n[gateway]\nsubscription_passthrough = false\n\n[scoring]\n"+tc.line+"\n")
+			writeProxyKey(t, home, "sk-old", 0o600)
+			check := func(after string) {
+				t.Helper()
+				body, err := os.ReadFile(ProxyHomePath())
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got map[string]map[string]any
+				if _, err := toml.Decode(string(body), &got); err != nil {
+					t.Fatalf("home after %s does not parse: %v\n%s", after, err, body)
+				}
+				if v, ok := got["scoring"]["file"]; !ok || v != tc.want {
+					t.Errorf("after %s: [scoring] file = %#v (present %t), want %#v kept as written:\n%s", after, v, ok, tc.want, body)
+				}
+				if tc.want == "/x/s.toml" {
+					if f := ScoringFile(); f != "/x/s.toml" {
+						t.Errorf("after %s: ScoringFile = %q, want /x/s.toml", after, f)
+					}
+				}
+			}
+			if err := SetProxy(ptr("http://localhost:4002"), ptr("sk-new")); err != nil {
+				t.Fatal(err)
+			}
+			check("SetProxy")
+			if _, err := SetGatewayPassthrough(true); err != nil {
+				t.Fatal(err)
+			}
+			check("SetGatewayPassthrough")
+		})
+	}
+}
+
+// TestScoringParseErrorNamesOnlyTheKey pins that a bad [scoring] line fails
+// the home's parse with a value-free error naming the line and the key (file
+// is one of proxyHomeKeys), for the scoring reader and the pair's reader
+// alike, so a pasted path or token never reaches a message.
+func TestScoringParseErrorNamesOnlyTheKey(t *testing.T) {
+	home := proxyEnv(t, "")
+	writeProxyHome(t, home, "[scoring]\nfile = 1x\n")
+	for name, f := range map[string]func() error{
+		"ScoringSettings": func() error { _, _, err := ScoringSettings(); return err },
+		"ResolveProxy":    func() error { _, err := ResolveProxy(); return err },
+	} {
+		err := f()
+		if err == nil || !strings.Contains(err.Error(), "line 2") || !strings.Contains(err.Error(), "file") {
+			t.Fatalf("%s: err = %v, want the line and the key named", name, err)
+		}
+		if strings.Contains(err.Error(), "1x") || strings.Contains(err.Error(), "may hold a secret") {
+			t.Errorf("%s: err = %v, want no value and the neutral suffix", name, err)
+		}
 	}
 }

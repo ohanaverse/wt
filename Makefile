@@ -82,7 +82,7 @@ go-format-check:        # Fail if any Go file is not gofmt-clean
 # print-single-p-pkgs) all read it. TestEveryGoroutineWaitingPackageIsInTheSingleP
 # in internal/gitenv enforces it: a package whose tests start a goroutine,
 # call time.Sleep or receive from time.After must be here, or the test fails.
-SINGLE_P_PKGS := ./cmd/wt-session ./internal/tui ./internal/removal ./internal/lifecycle ./internal/sessioneditor ./internal/modeleditor ./internal/config ./internal/litellm ./internal/cloudsync ./internal/localmodels ./internal/profiles ./internal/sessionclaim ./internal/smoke ./internal/spend ./internal/survey ./internal/usage ./internal/cleanup ./internal/modelserver ./internal/modeljobs ./internal/modelgateway ./internal/sessionreg ./internal/modelclient ./internal/modelsetup ./internal/modelmode ./cmd/wt-model ./internal/agents ./internal/claudelogin ./internal/cli ./internal/modelping ./internal/servestate
+SINGLE_P_PKGS := ./cmd/wt-session ./internal/tui ./internal/removal ./internal/lifecycle ./internal/sessioneditor ./internal/modeleditor ./internal/config ./internal/litellm ./internal/cloudsync ./internal/localmodels ./internal/profiles ./internal/sessionclaim ./internal/smoke ./internal/spend ./internal/survey ./internal/usage ./internal/cleanup ./internal/modelserver ./internal/modeljobs ./internal/modelgateway ./internal/sessionreg ./internal/modelclient ./internal/modelsetup ./internal/modelmode ./cmd/wt-model ./internal/agents ./internal/claudelogin ./internal/cli ./internal/modelping ./internal/servestate ./internal/scores
 
 # -count=1 is load-bearing: `go test`'s cache does not account for
 # GOMAXPROCS (verified — a single-core run after a parallel one reports

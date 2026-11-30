@@ -22,6 +22,7 @@ var adminBanned = []string{
 	"internal/modeljobs", "internal/sessionreg", "internal/candidates",
 	"internal/hoststop", "internal/modelsetup", "internal/servestate",
 	"internal/modeleditor", "internal/usagereport", "internal/identity",
+	"internal/scores",
 }
 
 // sessionBanned is the set cmd/wt-model must not link: the session half.

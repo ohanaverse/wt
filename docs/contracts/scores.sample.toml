@@ -1,0 +1,364 @@
+schema = 1
+scorer = "modeltiers"
+generated_at = "2026-10-12T15:58:00Z"
+catalog_version = "fixture-1"
+contracts_version = "fixture-1"
+
+[inventory]
+registry = "/home/owner/.config/local-ai/registry.toml"
+
+[inventory.providers]
+mtplx = "partial"
+ollama = "ok"
+omlx = "ok"
+
+[sources.modelsdev]
+status = "ok"
+fetched_at = "2026-10-12T15:58:00Z"
+records = 12
+attribution = "models.dev (https://models.dev), MIT"
+
+[sources.openrouter]
+status = "ok"
+fetched_at = "2026-10-12T15:58:00Z"
+records = 6
+unresolved = 1
+attribution = "Source: Artificial Analysis (artificialanalysis.ai) via OpenRouter (openrouter.ai/rankings)."
+
+[sources.arena]
+status = "ok"
+fetched_at = "2026-10-12T15:58:00Z"
+records = 6
+unresolved = 1
+attribution = "Arena (arena.ai), dataset lmarena-ai/leaderboard-dataset, CC BY 4.0"
+
+[sources.epoch]
+status = "ok"
+fetched_at = "2026-10-12T15:58:00Z"
+records = 6
+unresolved = 0
+attribution = "Epoch AI, 'Capabilities & benchmarking', https://epoch.ai/benchmarks, CC BY 4.0"
+
+[alignment]
+floor = 33.7
+ceiling = 57.6
+
+[alignment.arena_agent]
+slope = 103.59921841274206
+intercept = 41.88951209043778
+shared = 3
+typical_miss = 1.0978083098775118
+
+[alignment.eci]
+slope = 1.0793397112615362
+intercept = -123.82658665394834
+shared = 3
+typical_miss = 1.056222524320934
+
+[[models]]
+identity_name = "glm-5.3"
+identity_family = "glm-5.3"
+display = "S44"
+sort = 44.3
+
+[models.attributes]
+open_weights = true
+tool_call = true
+context_ceiling = 1048576
+
+[models.assessment]
+rated = true
+label = "standard"
+summary = "score 44 (3 sources) · high confidence"
+confidence = "high"
+
+[models.details]
+models_dev_key = "zhipuai/glm-5.3"
+rows = [
+    "ollama/glm-5.3:cloud",
+    "openrouter/z-ai/glm-5.3",
+]
+chosen_row = "ollama/glm-5.3:cloud"
+tier = "standard"
+code = "S"
+basis = "measured"
+aligned_score = 44.3
+aligned_sources = [
+    "intelligence_index",
+    "arena_agent",
+    "eci",
+]
+context = 1048576
+context_basis = "host"
+card_kind = "huggingface"
+card_url = "https://huggingface.co/zai-org/GLM-5.3"
+notes = []
+
+[models.details.votes]
+intelligence_index = "standard"
+arena_agent = "standard"
+eci = "standard"
+
+[models.details.efforts]
+arena_agent = "max"
+
+[models.details.scores]
+intelligence_index = 44.8
+coding_index = 74.8
+agentic_index = 53.1
+arena_agent = 0.02147446416824893
+arena_agent_ci_lower = 0.014306504009895325
+eci = 155.61
+
+[[models]]
+identity_name = "deepseek-v4-pro-0813"
+identity_family = "deepseek-v4"
+display = "S44"
+sort = 43.5
+
+[models.attributes]
+open_weights = true
+tool_call = true
+context_ceiling = 1048576
+
+[models.assessment]
+rated = true
+label = "standard"
+summary = "score 44 (2 sources) · high confidence"
+confidence = "high"
+
+[models.details]
+models_dev_key = "deepseek/deepseek-v4-pro-0813"
+rows = [
+    "ollama/deepseek-v4-pro:cloud",
+]
+chosen_row = "ollama/deepseek-v4-pro:cloud"
+tier = "standard"
+code = "S"
+basis = "measured"
+aligned_score = 43.5
+aligned_sources = [
+    "arena_agent",
+    "eci",
+]
+context = 1048576
+context_basis = "host"
+notes = []
+
+[models.details.votes]
+arena_agent = "standard"
+eci = "standard"
+
+[models.details.efforts]
+arena_agent = "high"
+
+[models.details.scores]
+arena_agent = 0.013425874696272922
+arena_agent_ci_lower = -0.0031749129284354416
+eci = 155.31
+
+[[models]]
+identity_name = "qwen3.8-27b"
+identity_family = "qwen3.8"
+display = "S34"
+sort = 33.7
+
+[models.attributes]
+open_weights = true
+tool_call = true
+
+[models.assessment]
+rated = true
+label = "standard"
+summary = "score 34 (1 source) · low confidence"
+confidence = "low"
+
+[models.details]
+models_dev_key = "alibaba/qwen3.8-27b"
+rows = [
+    "ollama/qwen3.8:27b-mlx",
+]
+chosen_row = "ollama/qwen3.8:27b-mlx"
+tier = "standard"
+code = "S"
+basis = "inherited"
+aligned_score = 33.7
+aligned_sources = [
+    "intelligence_index",
+]
+card_kind = "huggingface"
+card_url = "https://huggingface.co/Qwen/Qwen3.8-27B"
+notes = [
+    "local build: served context unknown; context gate skipped",
+]
+
+[models.details.votes]
+intelligence_index = "standard"
+
+[models.details.efforts]
+
+[models.details.scores]
+intelligence_index = 33.7
+coding_index = 68.1
+agentic_index = 45.8
+
+[[models]]
+identity_name = "medgemma-27b"
+identity_family = "medgemma"
+display = "-"
+
+[models.assessment]
+rated = false
+label = "unrated"
+confidence = "none"
+
+[models.details]
+models_dev_key = "google/medgemma-27b"
+rows = [
+    "ollama/medgemma:27b",
+]
+chosen_row = "ollama/medgemma:27b"
+tier = "unrated"
+code = "-"
+reason = "no_votes"
+basis = "inherited"
+notes = [
+    "local build: served context unknown; context gate skipped",
+]
+
+[models.details.votes]
+
+[models.details.efforts]
+
+[models.details.scores]
+
+[[models]]
+identity_name = "minimax-m3"
+identity_family = "minimax-m3"
+display = "Q35"
+sort = 34.7
+
+[models.attributes]
+open_weights = true
+tool_call = true
+context_ceiling = 512000
+
+[models.assessment]
+rated = true
+label = "quick"
+summary = "score 35 (2 sources) · high confidence"
+confidence = "high"
+
+[models.details]
+models_dev_key = "minimax/MiniMax-M3"
+rows = [
+    "ollama/minimax-m3:cloud",
+]
+chosen_row = "ollama/minimax-m3:cloud"
+tier = "quick"
+code = "Q"
+basis = "measured"
+aligned_score = 34.7
+aligned_sources = [
+    "arena_agent",
+    "eci",
+]
+context = 512000
+context_basis = "host"
+notes = [
+    "host row has no canonical id; matched by name",
+]
+
+[models.details.votes]
+arena_agent = "quick"
+eci = "quick"
+
+[models.details.efforts]
+
+[models.details.scores]
+arena_agent = -0.06954648731246331
+arena_agent_ci_lower = -0.07855233102193303
+eci = 146.95
+
+[[candidates]]
+canonical = "anthropic/claude-opus-5-5"
+resolved_by = "host"
+tier = "marathon"
+code = "M"
+confidence = "high"
+open_weights = false
+tool_call = true
+context = 1000000
+context_basis = "largest_row"
+card_kind = "vendor"
+card_url = "https://vendor.example/anthropic/models"
+aligned_score = 57.0
+aligned_sources = [
+    "intelligence_index",
+    "arena_agent",
+    "eci",
+]
+notes = [
+    "context is the largest among the key's models.dev rows",
+]
+
+[candidates.votes]
+intelligence_index = "deep"
+arena_agent = "deep"
+eci = "deep"
+
+[candidates.efforts]
+arena_agent = "high"
+
+[candidates.scores]
+intelligence_index = 57.6
+arena_agent = 0.14331280058415052
+arena_agent_ci_lower = 0.12150663912969831
+eci = 167.33
+
+[[candidates]]
+canonical = "anthropic/claude-fable-5"
+resolved_by = "host"
+tier = "deep"
+code = "D"
+confidence = "high"
+open_weights = false
+tool_call = true
+context = 1000000
+context_basis = "largest_row"
+card_kind = "vendor"
+card_url = "https://vendor.example/anthropic/models"
+aligned_score = 50.6
+aligned_sources = [
+    "intelligence_index",
+    "arena_agent",
+    "eci",
+]
+notes = [
+    "context is the largest among the key's models.dev rows",
+]
+
+[candidates.votes]
+intelligence_index = "deep"
+arena_agent = "deep"
+eci = "deep"
+
+[candidates.efforts]
+arena_agent = "high"
+
+[candidates.scores]
+intelligence_index = 49.6
+coding_index = 76.5
+agentic_index = 50.7
+arena_agent = 0.08937936055727591
+arena_agent_ci_lower = 0.0766906485538394
+eci = 162.06
+
+[[unmatched]]
+provider_id = "ollama"
+model_name = "gemma4:31b-mlx"
+
+[[unresolved]]
+source = "arena"
+id = "Qwen3.8 Max"
+score = 0.023467932612357068

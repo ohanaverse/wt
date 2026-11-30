@@ -2,9 +2,13 @@
 # and `wt litellm set`; the api key is never here — it lives in the 0600 file
 # that key_file names. [gateway] subscription_passthrough is written only by
 # `wt-model gateway`; tls_cert and tls_key are hand-edited; serve reads it once, at start.
+# [scoring] file names the scores file wt-model reads (hand-edited; WT_SCORES_FILE overrides it).
 [litellm]
 url = "http://localhost:4000"
 key_file = "litellm.key"
 
 [gateway]
 subscription_passthrough = false
+
+[scoring]
+file = "/Users/user_name/.config/local-ai/scores.toml"

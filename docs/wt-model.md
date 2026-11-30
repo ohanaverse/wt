@@ -19,6 +19,7 @@ wt-model model edit <id> [--family F] [--tags a,b] [--location local|cloud] [--s
 wt-model model rm <id>... [--yes]
 wt-model alias list|set|rm ...    # registry aliases and priority groups; see "wt-model alias" below
 wt-model identity list|resolve|add|suggest   # which registry rows are the same model; see "wt-model identity" below
+                                  # (a scorer's scores.toml joins through it: wt-scores.md)
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
 wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
 ```
@@ -689,7 +690,8 @@ reviewed claim with the evidence it rests on, kept in a catalog, so a tool that
 meets the model under three ids can join them. It is not the registry's
 `family` (the hand-set grouping `-F` filters on); the catalog has its own two
 keys and they are always spelled `identity_name` and `identity_family`, never
-bare `name` or `family`.
+bare `name` or `family`. A scorer's `scores.toml` joins to the registry through
+the identity's name; the file's format is [wt-scores.md](wt-scores.md).
 
 ```text
 wt-model identity list [--json]

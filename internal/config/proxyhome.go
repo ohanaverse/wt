@@ -55,23 +55,30 @@ type ProxyPair struct {
 const proxyHomeHeader = "# wt-model's configuration. [litellm] is written only by `wt-model litellm set`\n" +
 	"# and `wt litellm set`; the api key is never here — it lives in the 0600 file\n" +
 	"# that key_file names. [gateway] subscription_passthrough is written only by\n" +
-	"# `wt-model gateway`; tls_cert and tls_key are hand-edited; serve reads it once, at start.\n"
+	"# `wt-model gateway`; tls_cert and tls_key are hand-edited; serve reads it once, at start.\n" +
+	"# [scoring] file names the scores file wt-model reads (hand-edited; WT_SCORES_FILE overrides it).\n"
 
 // defaultProxyKeyFile is the key file's name when key_file is absent.
 const defaultProxyKeyFile = "litellm.key"
 
 // proxyHomeDoc is the whole document of the home's config.toml: the
-// [litellm] table and the [gateway] table (tls_cert and tls_key hand-edited,
-// subscription_passthrough written by SetGatewayPassthrough), which SetProxy
-// and SetGatewayPassthrough re-encode in full (a real write drops comments and
+// [litellm] table, the [gateway] table (tls_cert and tls_key hand-edited,
+// subscription_passthrough written by SetGatewayPassthrough) and the
+// hand-edited [scoring] table (file), which SetProxy and
+// SetGatewayPassthrough re-encode in full (a real write drops comments and
 // any key outside this type). The pointer distinguishes a present-but-empty [litellm] table —
 // authoritative, an empty pair — from absence, which falls back to the
-// legacy table. Gateway is a plain map so SetProxy round-trips whatever the
-// operator wrote, and a wrong-typed value there never breaks the [litellm]
-// decode: GatewaySettings interprets it (decision 1 of the phase 3 plan).
+// legacy table. Gateway and Scoring are plain maps so SetProxy round-trips
+// whatever the operator wrote, and a wrong-typed value there never breaks the
+// [litellm] decode: GatewaySettings and ScoringSettings interpret them
+// (decision 1 of the phase 3 plan).
 type proxyHomeDoc struct {
 	Litellm *proxyHomeLitellm `toml:"litellm"`
 	Gateway map[string]any    `toml:"gateway,omitempty"`
+	// Scoring is any, not a map: a top-level `scoring = 3` would otherwise
+	// decode to a nil map with no error, and the misconfiguration could not
+	// be told from an absent table. scoringFromDoc reads it.
+	Scoring any `toml:"scoring,omitempty"`
 }
 
 // proxyHomeLitellm is the home's [litellm] table: the proxy base URL and the
@@ -588,8 +595,102 @@ const (
 
 // proxyHomeKeys is every key the home's config.toml knows, the one list a
 // value-free parse error may name (valueFreeParseError): [litellm]'s url and
-// key_file and [gateway]'s keys. A key added to either table goes here.
-var proxyHomeKeys = []string{"url", "key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey}
+// key_file, [gateway]'s keys and [scoring]'s file. A key added to any table
+// goes here.
+var proxyHomeKeys = []string{"url", "key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey, scoringFileKey}
+
+// ScoringHome is the home's [scoring] table as wt-model reads it: the
+// interpreted value, not the decode target (the doc holds a plain map, so a
+// wrong-typed file never breaks the [litellm] decode).
+type ScoringHome struct {
+	// File is the scores file the table names (a leading ~ expanded, any
+	// other path as written, a relative one included), "" when unset or not
+	// usable. The scores package adds the environment override and the
+	// default path.
+	File string
+}
+
+// scoringFileKey is the one [scoring] key.
+const scoringFileKey = "file"
+
+// ScoringSettings reads the wt-model home's [scoring] table (ProxyHomePath,
+// through decodeProxyHome, under the same shared lock as the pair). No home
+// or no config.toml is the zero value and creates nothing, lock file
+// included. A file that is not a string, or is blank, is "" plus one warning
+// naming the key and the type, never the value. A file that does not parse
+// is an error, worded without any value from it. Nothing writes the table:
+// it is hand-edited, and the two home writers keep it as written.
+func ScoringSettings() (ScoringHome, []string, error) {
+	home := ProxyHomePath()
+	if home == "" {
+		return ScoringHome{}, nil, nil
+	}
+	if _, serr := os.Stat(home); os.IsNotExist(serr) {
+		if _, lerr := os.Lstat(home); os.IsNotExist(lerr) {
+			return ScoringHome{}, nil, nil
+		}
+	}
+	var doc proxyHomeDoc
+	err := WithFileLockShared(home+".lock", func() error {
+		var derr error
+		doc, _, derr = decodeProxyHome(home)
+		return derr
+	})
+	if err != nil {
+		return ScoringHome{}, nil, err
+	}
+	sh, warns := scoringFromDoc(doc)
+	return sh, warns, nil
+}
+
+// ScoringFile is the home's [scoring] file, or "" when it is unset, unusable
+// or the home cannot be read: it never fails, and the caller's default path
+// (scores.Path) takes over. It drops ScoringSettings' warnings and error, so
+// a misconfigured [scoring] falls back to the default file with nothing said:
+// a caller that can print (the model server's startup, a command's stderr)
+// uses ScoringSettings and shows them, and ScoringFile is for one that cannot.
+func ScoringFile() string {
+	sh, warns, err := ScoringSettings()
+	if err != nil || len(warns) != 0 {
+		return ""
+	}
+	return sh.File
+}
+
+// scoringFromDoc interprets a decoded home document's [scoring] table: file a
+// non-empty string after trimming, a leading ~ expanded, nothing else checked
+// (a relative path stays as written; under launchd it reads as no scores file,
+// the visible failure).
+func scoringFromDoc(doc proxyHomeDoc) (ScoringHome, []string) {
+	if doc.Scoring == nil {
+		return ScoringHome{}, nil
+	}
+	table, isTable := doc.Scoring.(map[string]any)
+	if !isTable {
+		return ScoringHome{}, []string{fmt.Sprintf("[scoring] in %s must be a table, not %s; the default scores file is used",
+			ProxyHomePath(), tomlTypeName(doc.Scoring))}
+	}
+	v, ok := table[scoringFileKey]
+	if !ok {
+		return ScoringHome{}, nil
+	}
+	s, isString := v.(string)
+	if !isString {
+		return ScoringHome{}, []string{fmt.Sprintf("[scoring] %s in %s must be a string, not %s; the default scores file is used",
+			scoringFileKey, ProxyHomePath(), tomlTypeName(v))}
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ScoringHome{}, []string{fmt.Sprintf("[scoring] %s in %s is empty; the default scores file is used",
+			scoringFileKey, ProxyHomePath())}
+	}
+	p, err := ExpandHome(s)
+	if err != nil {
+		return ScoringHome{}, []string{fmt.Sprintf("[scoring] %s in %s starts with ~ and the home directory is not known; the default scores file is used",
+			scoringFileKey, ProxyHomePath())}
+	}
+	return ScoringHome{File: p}, nil
+}
 
 // GatewayKeyError is a [gateway] key serve cannot start with: a TLS key that
 // is not a string, empty, or set without the other. Msg names the key and
