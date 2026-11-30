@@ -106,11 +106,7 @@ func runStartRemote(ctx context.Context, out io.Writer, ms *modelSession, theme 
 		if len(local) == 0 {
 			return exitcode.New(1, errors.New("the model server lists no local model; nothing was started"), false)
 		}
-		models := make([]config.Model, len(local))
-		for i, r := range local {
-			models[i] = catalog.ToModel(r)
-		}
-		m, ok, perr := pickStartModelTUI(models, theme)
+		m, ok, perr := pickStartModelTUI(local, cat.Scores, theme)
 		if perr != nil {
 			return exitcode.New(1, perr, false)
 		}

@@ -452,7 +452,7 @@ type Model struct {
 	// this model is served with (#626). 0 is absent; a negative value is
 	// refused on write (validateModelRow). It is the only source of the
 	// window wt declares for a model of any location (windows.Model): never
-	// tiers.toml.
+	// a scorer's file.
 	ContextWindow ContextTokens `toml:"context_window,omitempty"`
 	// Fetch and Draft say where a local model's weights come from: the
 	// registry's [models.fetch] table, and [models.draft] for the draft half

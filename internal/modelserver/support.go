@@ -13,13 +13,13 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usagereport"
 )
 
 // candidates answers GET /control/v1/candidates?open_only=BOOL&provider=a,b&
 // near=ID&per_provider=N: the registry's models ranked for a slot, with the
-// tiers file's age. per_provider without near is a 400, as in the CLI.
+// scores file's status and stale sources. per_provider without near is a
+// 400, as in the CLI.
 func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	q := candidates.Query{Near: qv.Get("near")}
@@ -50,37 +50,35 @@ func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	out := modelapi.CandidateList{StaleSources: []string{}, Candidates: []modelapi.Candidate{}}
-	// One read of the tiers file per request (the entries Rank ranks by come
-	// from the same read as the freshness; a second parse would re-read a file
-	// that may have changed and buy nothing — wt/CLAUDE.md's "read each input
-	// file once per command").
-	var ix tiers.Index
-	if s.d.TiersFile != nil {
-		var f tiers.Freshness
-		var ok bool
-		ix, f, ok = s.d.TiersFile()
-		if ok {
-			out.TiersGenerated = f.GeneratedAt.UTC().Format(time.RFC3339)
-			if len(f.StaleSources) > 0 {
-				out.StaleSources = f.StaleSources
-			}
-		}
-	} else if s.d.Rank != nil {
-		ix = s.d.Tiers()
+	// One read of the scores per request: Rank ranks with the Joiner of the
+	// same read the status comes from (a second read could see a file that
+	// changed in between — wt/CLAUDE.md's "read each input file once per
+	// command").
+	sc := s.scoring()
+	out := modelapi.CandidateList{
+		Scores:       scoresInfoWire(sc.Result),
+		StaleSources: make([]string, 0, len(sc.Result.Info.StaleSources)),
+		Candidates:   []modelapi.Candidate{},
+	}
+	for _, src := range sc.Result.Info.StaleSources {
+		out.StaleSources = append(out.StaleSources, wireText(src, modelapi.MaxScoresName))
 	}
 	if s.d.Rank != nil {
-		for _, c := range s.d.Rank(s.d.Config(), ix, q) {
+		for _, c := range s.d.Rank(s.d.Config(), sc.Join, q) {
 			out.Candidates = append(out.Candidates, wireCandidate(c))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
+// wireCandidate is c on the wire; the scorer's label and display are clamped
+// like every score string the host sends.
 func wireCandidate(c candidates.Candidate) modelapi.Candidate {
 	wc := modelapi.Candidate{
-		ID: c.ID, Provider: c.Provider, Location: c.Location, Tier: c.Tier, Confidence: c.Confidence,
-		Rated: c.Rated, OpenWeights: c.OpenWeights, Context: c.Context,
+		ID: c.ID, Provider: c.Provider, Location: c.Location, Confidence: c.Confidence,
+		Label:        wireText(c.Label, modelapi.MaxScoreLabel),
+		ScoreDisplay: wireText(c.ScoreDisplay, modelapi.MaxScoreDisplay),
+		Rated:        c.Rated, OpenWeights: c.OpenWeights, Context: c.Context,
 		OutputPerMillion: c.OutputPerMillion, Subscription: c.Subscription, SubscriptionPeriod: c.SubscriptionPeriod,
 		Flags: c.Flags,
 	}

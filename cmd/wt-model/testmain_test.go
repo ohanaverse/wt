@@ -11,18 +11,18 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/gitenv"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 )
 
 // TestMain isolates the process from the developer's machine before any test
-// runs: no config home, git repository, tiers file or model process may be
+// runs: no config home, git repository, scores file or model process may be
 // reached from a wt-model test. The command seams are the host's (testHost
 // isolates them per test); the LiteLLM proxy readiness probe is litellm's
 // own package seam, so it is stubbed once here.
 func TestMain(m *testing.M) {
 	_, rmConfigHome := config.IsolateConfigHomeForTest()
 	gitenv.IsolateForTest()
-	tiers.IsolateForTest()
+	scores.IsolateForTest()
 	lifecycle.IsolateProcessesForTest()
 	// The readiness half of the proxy restart a route sync makes (#379): the
 	// restart itself is the test's WT_LITELLM_RESTART_CMD, but the probe

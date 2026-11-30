@@ -279,7 +279,7 @@ some columns omitted.
 |---|---|
 | FAMILY | `profile` |
 | MODEL | `profile/<name>` |
-| TIER | `-`; the slots' tiers are on the line under the table |
+| TIER | `-`; the slots' scores are on the line under the table |
 | LOC | `cloud`, `local`, or `mixed` |
 | STATUS | `ok`. A start or blocked profile is shown as a start or blocked model row is, by its action and note |
 | RUNNING | The local model's state (`run`, `load` or `-`), on a blocked row too, whichever rule blocked it; `-` for an all-cloud profile, for a profile that names two local models, for one whose local model is not in the registry or has no row of its own, and for the one row of profiles sharing a name |
@@ -290,12 +290,12 @@ some columns omitted.
 
 - **The line under the table** lists the highlighted profile's slots: the
   default first, marked `*`, then the rest in the agent's order, each with
-  the model's provider-side name and, when `tiers.toml` rates that model,
-  its tier code and score
+  the model's provider-side name and, when the scorer rates that model, its
+  short score text (`score_display`)
   (`opus* glm-5.3:cloud S44 · haiku qwen3.8:27b-mlx S34`, an illustrative
   line). There is no LiteLLM mode to name: the model server routes.
   An `opusplan` profile's line starts with `opusplan`, then
-  `sonnet*`. It shows whole entries only, giving up the tiers before an entry;
+  `sonnet*`. It shows whole entries only, giving up the scores before an entry;
   what does not fit becomes `+N more`.
   `wt profile show` gives the full list. On a blocked row the line is the
   reason.
@@ -395,7 +395,7 @@ override `ANTHROPIC_DEFAULT_HAIKU_MODEL`; wt removes it all the same.
 The `--settings` env also carries `CLAUDE_CODE_MAX_CONTEXT_TOKENS` when the
 default slot's model has a window: its registry `context_window` (any
 location, [wt-model.md](../wt-model.md#a-models-context-window); nothing
-else is read, `tiers.toml` included); an alias's window is the smallest of its
+else is read, the scores file included); an alias's window is the smallest of its
 targets', none when any target has none, so Claude Code does
 not assume 200K for an id it does not recognize. For `opusplan` the anchor is
 the smaller of the `opus` and `sonnet` slots' windows, and nothing when
@@ -588,11 +588,18 @@ wt profile slots candidates [--json] [--open-only] [--provider <id>[,<id>]] [--n
   and 30 days, its last launch and its leading comment. Usage history is
   pruned at 30 days, so zero in the 30-day column means "not launched in 30
   days", not "never".
-- `candidates` ranks registry models by `tiers.toml` score (open weights
-  first, then score, then price) and prints how old `tiers.toml` is. With
-  `--near <model-id>` it lists, per provider, the models scoring nearest to
-  that one. Advisory only: nothing routes on a rank. `--json` also reports
-  `tiers_generated_at` and `stale_sources`.
+- `candidates` ranks registry models by the scorer's score (open weights
+  first, then score, then price) and prints how old the scores are, as the
+  table's first line: `scores: <scorer>, generated <age> ago`, or
+  `scores: <reason>` when the model server has no scores to rank by. Scores
+  compare only within one scorer, and the TIER column's label is the scorer's
+  descriptive word, not a rank. The SCORE column is the scorer's `score_display`;
+  CONTEXT is the registry's served window (`-` when unknown). With
+  `--near <model-id>` it lists, per provider, the rated models scoring nearest
+  to that one (the reference itself may be unrated but scored). Advisory only:
+  nothing routes on a rank. `--json` also reports `scores_generated_at` and
+  `stale_sources`; each candidate carries `label`, `score_display` and the raw
+  `score` (no `tier` key).
 
 ### Repointing a renamed alias
 
@@ -724,15 +731,16 @@ the client's own config home.
 
 | Command | Needs the model server |
 |---|---|
-| `wt profile slots candidates` | yes: the ranking runs on the model-server host, which holds the registry and `tiers.toml`. Same `--json` document (`tiers_generated_at`, `stale_sources`, `candidates`) |
+| `wt profile slots candidates` | yes: the ranking runs on the model-server host, which holds the registry and the scores file. Same `--json` document (`scores_generated_at`, `stale_sources`, `candidates`) |
 | `wt profile slots add`, `set` | yes: a slot id must be a row of the server's catalog, a model or an alias (otherwise `profile "<name>" slot <slot> names "<id>", which is not a model or alias on the model server`). A server that does not answer fails the command (exit 1, `…; nothing was changed`) and the file is not touched |
 | `wt profile show -A <agent> -M profile/<name>` | yes: the verdict is resolved against the catalog. The preview shows the gateway origin and the client token masked (`***` plus its last four characters); the `[litellm]` url and key are never read |
 | `wt profile slots repoint` | only when a profile uses the old id (otherwise it says `no change` offline): the new id must be a row of the server's catalog and not itself a redirect |
 | `wt profile slots rm`, `usage` | no: both work offline, with no server and no registry |
 | `wt profile list` | no: it reports the static check only |
 
-`modeltiers run` (which refreshes `tiers.toml`) runs on the model-server
-host, not on the client's machine.
+The scorer's own refresh command (for modeltiers, `modeltiers run`, which
+writes the scores file) runs on the model-server host, not on the client's
+machine.
 
 A launch (`-M profile/<name>`, or Enter on the profile's row in the picker)
 does, in order: one catalog read; the profile resolved against it; one

@@ -140,11 +140,11 @@ model and a local one alike ([wt-model.md](../wt-model.md#a-models-context-windo
 any target's is unknown (a larger window would make Claude Code compact too
 late on the smaller target). When the row has a window wt also sets
 `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to it, so Claude Code compacts against the real window and the notice goes away.
-`tiers.toml` is not read for a window: modeltiers writes a `context` for
-cloud models from models.dev, but for a cloud model whose host has no row of
-its own it is the largest among the model's rows (`context_basis =
-"largest_row"`), a window no host serves, and Claude Code would compact too
-late against one the provider rejects (#470). A cloud row that
+No scorer's file is read for a window: a scores file may carry a
+`context_ceiling` for a model (the largest window the scorer saw,
+[wt-scores.md](../wt-scores.md)), but that is a hint, a window no host need
+serve, and Claude Code would compact too late against one the provider
+rejects (#470). A cloud row that
 `wt-model cloud-sync` registers, or `wt-model model add` registers without
 `--context-window`, has no window until you set one. A model with no window gets nothing from wt: give it a registry `context_window`
 (`wt-model model edit <id> --context-window N`), or set `CLAUDE_CODE_MAX_CONTEXT_TOKENS`

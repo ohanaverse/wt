@@ -36,10 +36,10 @@ const (
 
 // colDropOrder is the order in which columns are given up when the table is
 // wider than its list (tuilayout.Columns.DropOrder): usage from the longest
-// window to the shortest first, then cost, the tier, location and family. The
-// tier outlasts usage and cost because it is the guidance for choosing a
-// model and costs four or five columns; the mode line still names a
-// highlighted row's price and tier when their columns are gone.
+// window to the shortest first, then cost, the score (TIER), location and
+// family. The score outlasts usage and cost because it is the guidance for
+// choosing a model and costs a few columns; the mode line still names a
+// highlighted row's price and score when their columns are gone.
 // MODEL, STATUS and RUNNING are not in it: they say what a row is and whether
 // Enter launches or starts it, so they are never dropped.
 //
@@ -47,9 +47,9 @@ const (
 // short cell, and the mode line still names the highlighted row's window.
 var colDropOrder = []int{col30D, col7D, col1D, colCtx, colCost, colTier, colLoc, colFamily}
 
-// unratedDropOrder is colDropOrder for a table in which no row has a tier or
-// a score (no tiers.toml, or none of its models in it): TIER is a column of
-// dashes there, so it goes first and never costs a column that says
+// unratedDropOrder is colDropOrder for a table in which no row has a score to
+// display (no scores on the model server, or none for its models): TIER is a
+// column of dashes there, so it goes first and never costs a column that says
 // something.
 var unratedDropOrder = []int{colTier, col30D, col7D, col1D, colCtx, colCost, colLoc, colFamily}
 
@@ -169,12 +169,9 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 	wS, wT := len("STATUS"), len("TIER")
 	tier := make([]string, len(rows))
 	timePriced, rated := false, false
-	// Every TIER cell pads its score to the widest score in the table, so
-	// the digits line up on the right.
-	digits := 0
-	for _, r := range rows {
-		digits = max(digits, r.tier.ScoreDigits())
-	}
+	// Every TIER cell right-aligns its display to the widest display in the
+	// table, so the scores line up on the right.
+	scoreW := scoreWidth(rows)
 	for i, r := range rows {
 		fam[i] = r.Model.Family
 		if r.Profile != nil {
@@ -188,9 +185,10 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 			cost[i] = costCell(r)
 			timePriced = timePriced || r.timePriced()
 		}
-		// A slot-profile row's tier is "-": its slots' tiers are on its
-		// slot line (slotLine).
-		tier[i] = r.tier.Cell(digits)
+		// A slot-profile row's cell is "-": its slots' scores are on its
+		// slot line (slotLine). An unrated but scored row shows its display
+		// ("  9"), so the column is kept for it.
+		tier[i] = scoreOf(r).cell(scoreW)
 		rated = rated || tier[i] != "-"
 		wT = maxRunes(wT, tier[i])
 		ctx[i] = windows.Short(windowOf(r))
@@ -239,7 +237,7 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 			padRunes(runningText(r.Row), 7), padRunes(cost[i], costW), padRunes(ctx[i], ctxW),
 			padRunes(c1[i], w1), padRunes(c7[i], w7), padRunes(c30[i], w30),
 		}
-		it := &modelItem{model: r.Model, line: cols.Line(cells), cells: cells, cols: cols, marked: lastID != "" && r.Model.ID == lastID, ref: refs[r.Model.ID], cost: costNote(r), window: windowNote(r), tier: r.tier.Notes()}
+		it := &modelItem{model: r.Model, line: cols.Line(cells), cells: cells, cols: cols, marked: lastID != "" && r.Model.ID == lastID, ref: refs[r.Model.ID], cost: costNote(r), window: windowNote(r), tier: scoreOf(r).notes()}
 		switch r.Action() {
 		case catalog.ActionBlock:
 			it.blocked, it.blockedShort = r.BlockReason(), r.shortBlock
@@ -249,7 +247,7 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 		if r.Profile != nil {
 			// The slot line takes the mode line's place for this row
 			// (slotLine), so the item carries the profile and its slots'
-			// tiers, and no price or tier note.
+			// scores, and no price or score note.
 			it.profile, it.cost, it.window, it.tier, it.slotTiers = r.Profile, "", "", nil, r.slotTiers
 		}
 		items = append(items, it)

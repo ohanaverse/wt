@@ -85,10 +85,12 @@ func ModelRow(cfg *config.Config, m config.Model) Row {
 	return r
 }
 
-// ModelRows is ModelRow over models, in order: the rows of a picker that
+// ModelRows is ModelRow over models, in order: the rows of a caller that
 // reads no inventory (every local row reads as not running, status ok, and
 // startable — the fail-open reading localmodels.CatalogRows gives a nil
 // Inventory). Discovered rows exist only with an inventory, so none appear.
+// No picker builds its rows this way since the standalone pickers took the
+// model server's rows; localmodels' tests pin it to CatalogRows.
 func ModelRows(cfg *config.Config, models []config.Model) []Row {
 	rows := make([]Row, len(models))
 	for i, m := range models {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
@@ -382,17 +383,17 @@ func TestSmokeRemoteServerGoneStopsTheRun(t *testing.T) {
 	}
 }
 
-// stubPickModel replaces the smoke picker with fn and records the models it
-// was offered, until the test ends.
-func stubPickModel(t *testing.T, fn func([]config.Model) (config.Model, bool, error)) *[]string {
+// stubPickModel replaces the smoke picker with fn and records the ids of the
+// rows it was offered, until the test ends.
+func stubPickModel(t *testing.T, fn func([]modelapi.Row, modelapi.ScoresInfo) (config.Model, bool, error)) *[]string {
 	t.Helper()
 	var offered []string
 	old := pickModelTUI
-	pickModelTUI = func(models []config.Model, _ themes.Theme) (config.Model, bool, error) {
-		for _, m := range models {
-			offered = append(offered, m.ID)
+	pickModelTUI = func(rows []modelapi.Row, scores modelapi.ScoresInfo, _ themes.Theme) (config.Model, bool, error) {
+		for _, r := range rows {
+			offered = append(offered, r.ID)
 		}
-		return fn(models)
+		return fn(rows, scores)
 	}
 	t.Cleanup(func() { pickModelTUI = old })
 	return &offered
@@ -425,7 +426,7 @@ func TestSmokeRemoteWithoutAModelID(t *testing.T) {
 		blocked.BlockReason = "no route"
 		r := newRemoteRig(t, blocked)
 		stubStdinTTY(t, true)
-		stubPickModel(t, func([]config.Model) (config.Model, bool, error) {
+		stubPickModel(t, func([]modelapi.Row, modelapi.ScoresInfo) (config.Model, bool, error) {
 			t.Fatal("the picker opened with nothing to test")
 			return config.Model{}, false, nil
 		})
@@ -438,10 +439,10 @@ func TestSmokeRemoteWithoutAModelID(t *testing.T) {
 		r := newRemoteRig(t, wireRow("openrouter/a", modelapi.ActionLaunch, 1), wireRow("openrouter/b", modelapi.ActionLaunch, 2))
 		stubGatewayRows(t, r, passRows)
 		stubStdinTTY(t, true)
-		offered := stubPickModel(t, func(models []config.Model) (config.Model, bool, error) {
-			for _, m := range models {
-				if m.ID == "openrouter/b" {
-					return m, true, nil
+		offered := stubPickModel(t, func(rows []modelapi.Row, _ modelapi.ScoresInfo) (config.Model, bool, error) {
+			for _, r := range rows {
+				if r.ID == "openrouter/b" {
+					return catalog.ToModel(r), true, nil
 				}
 			}
 			return config.Model{}, false, nil
@@ -464,10 +465,61 @@ func TestSmokeRemoteWithoutAModelID(t *testing.T) {
 			return smoke.ExecOutcome{}
 		})
 		stubStdinTTY(t, true)
-		stubPickModel(t, func([]config.Model) (config.Model, bool, error) { return config.Model{}, false, nil })
+		stubPickModel(t, func([]modelapi.Row, modelapi.ScoresInfo) (config.Model, bool, error) {
+			return config.Model{}, false, nil
+		})
 		run := smokeOnFake(t, r)
 		if run.err == nil || !strings.Contains(run.err.Error(), "model selection cancelled") {
 			t.Fatalf("err = %v, want model selection cancelled", run.err)
 		}
 	})
+}
+
+// TestSmokePickerIsOfferedTheCandidateRows pins that `wt smoke` with no model
+// id hands the picker the candidates' own wire rows, as the model server
+// sent them: the same ids and the score fields intact, so the picker can
+// show and sort by the scores. While it handed over config.Models the scores
+// never reached the picker.
+func TestSmokePickerIsOfferedTheCandidateRows(t *testing.T) {
+	a := wireRow("openrouter/a", modelapi.ActionLaunch, 1)
+	sort := 44.3
+	a.ScoreDisplay, a.ScoreSort, a.ScoreLabel, a.ScoreRated = "S44", &sort, "standard", true
+	b := wireRow("openrouter/b", modelapi.ActionLaunch, 2)
+	r := newRemoteRig(t, a, b)
+	stubStdinTTY(t, true)
+	var got []modelapi.Row
+	stubPickModel(t, func(rows []modelapi.Row, _ modelapi.ScoresInfo) (config.Model, bool, error) {
+		got = rows
+		return config.Model{}, false, nil
+	})
+	_ = smokeOnFake(t, r)
+	byID := map[string]modelapi.Row{}
+	for _, row := range got {
+		byID[row.ID] = row
+	}
+	if len(got) != 2 || byID["openrouter/a"].ID == "" || byID["openrouter/b"].ID == "" {
+		t.Fatalf("offered rows = %+v, want openrouter/a and openrouter/b", got)
+	}
+	if ra := byID["openrouter/a"]; ra.ScoreDisplay != "S44" || ra.ScoreSort == nil || *ra.ScoreSort != 44.3 || ra.ScoreLabel != "standard" || !ra.ScoreRated {
+		t.Errorf("openrouter/a offered as %+v, want its score fields as the server sent them", ra)
+	}
+}
+
+// TestSmokePickerIsOfferedTheCatalogsScores pins Ruling P5 for `wt smoke`:
+// the picker is handed the scores status of the catalog the run read, so a
+// catalog with no scores file says so in the picker instead of showing a
+// column of dashes with no reason.
+func TestSmokePickerIsOfferedTheCatalogsScores(t *testing.T) {
+	r := newRemoteRig(t, wireRow("openrouter/a", modelapi.ActionLaunch, 1))
+	r.f.Scores = modelapi.ScoresInfo{Problem: "no scores file"}
+	stubStdinTTY(t, true)
+	var got modelapi.ScoresInfo
+	stubPickModel(t, func(_ []modelapi.Row, scores modelapi.ScoresInfo) (config.Model, bool, error) {
+		got = scores
+		return config.Model{}, false, nil
+	})
+	_ = smokeOnFake(t, r)
+	if want := (modelapi.ScoresInfo{Problem: "no scores file"}); got != want {
+		t.Errorf("picker was handed scores %+v, want %+v", got, want)
+	}
 }

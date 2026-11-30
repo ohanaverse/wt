@@ -350,7 +350,7 @@ func TestCatalogFetchFailureShowsStatusAndRetries(t *testing.T) {
 // only a test sets.
 func TestWireTableRowsSortsAnAliasIntoItsBand(t *testing.T) {
 	rows := []modelapi.Row{
-		wireRow("openrouter/top", "top", func(r *modelapi.Row) { r.Aligned = f64(90) }),
+		wireRow("openrouter/top", "top", func(r *modelapi.Row) { r.ScoreDisplay, r.ScoreSort, r.ScoreRated = "S90", f64(90), true }),
 		wireRow("alias/group", "alias", func(r *modelapi.Row) { r.Kind = modelapi.KindAlias }),
 	}
 	tr := wireTableRows(rows, time.Time{})
@@ -359,18 +359,18 @@ func TestWireTableRowsSortsAnAliasIntoItsBand(t *testing.T) {
 }
 
 // TestTableRowsFromWire pins what a wire row draws: the price the server
-// stated and its `~` marker with the cost legend, the tier cell from tier_code
-// or the bare score, the native band first, and the in-use digit from the
+// stated and its `~` marker with the cost legend, the TIER cell from the
+// scorer's score_display (a rated code and score, or an unrated bare score), the native band first, and the in-use digit from the
 // server's client session count.
 func TestTableRowsFromWire(t *testing.T) {
 	at := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
 	rows := []modelapi.Row{
 		wireRow("openrouter/zeta", "zeta", func(r *modelapi.Row) {
-			r.TierCode, r.Tier, r.Aligned = "S", "standard", f64(44)
+			r.ScoreDisplay, r.ScoreSort, r.ScoreLabel, r.ScoreRated = "S44", f64(44), "standard", true
 			r.Price = &modelapi.Price{Input: f64(0.5), Cache: f64(0.1), Output: f64(2), TimePriced: true}
 			r.Sessions = 3
 		}),
-		wireRow("openrouter/alpha", "alpha", func(r *modelapi.Row) { r.Aligned = f64(61) }),
+		wireRow("openrouter/alpha", "alpha", func(r *modelapi.Row) { r.ScoreDisplay, r.ScoreSort = "61", f64(61) }),
 		wireRow("claude/sonnet", "claude", func(r *modelapi.Row) { r.Native = true; r.Location = "native" }),
 		wireRow("openrouter/none", "none", nil),
 	}
@@ -411,7 +411,7 @@ func TestTableRowsFromWire(t *testing.T) {
 	}
 	alpha := line("openrouter/alpha")
 	if !strings.Contains(alpha, "61") || strings.Contains(alpha, "S61") {
-		t.Errorf("alpha row = %q, want the bare score 61 for a row with no tier code", alpha)
+		t.Errorf("alpha row = %q, want the bare score 61 the scorer displays for an unrated row", alpha)
 	}
 	if none := line("openrouter/none"); strings.Contains(none, "~") {
 		t.Errorf("none row = %q, want no price mark", none)
@@ -535,6 +535,37 @@ func TestWireRowsDefendTheirOwnCells(t *testing.T) {
 	}
 	if got := tr[0].BlockReason(); strings.ContainsAny(got, "\n\x1b") {
 		t.Errorf("block reason = %q, want one printable line", got)
+	}
+}
+
+// TestCleanWireRowClampsScoreStrings pins the second wall on the score
+// strings and identity keys: a row that reached the table without the
+// client's cleaning still draws each as one printable line, the score strings
+// no longer than the wire's caps (display 12, label 24, summary 120 runes).
+func TestCleanWireRowClampsScoreStrings(t *testing.T) {
+	r := cleanWireRow(modelapi.Row{
+		ScoreDisplay:   "S44\x1b[31m" + strings.Repeat("9", 20),
+		ScoreLabel:     strings.Repeat("l", 20) + "\n" + strings.Repeat("l", 19),
+		ScoreSummary:   strings.Repeat("s", 200),
+		IdentityName:   "qwen\x1b]0;pwn\x07-27b",
+		IdentityFamily: "qwen\nFORGED",
+	})
+	for _, c := range []struct {
+		name, got string
+		most      int
+	}{
+		{"display", r.ScoreDisplay, modelapi.MaxScoreDisplay},
+		{"label", r.ScoreLabel, modelapi.MaxScoreLabel},
+		{"summary", r.ScoreSummary, modelapi.MaxScoreSummary},
+		{"identity name", r.IdentityName, 1 << 20},
+		{"identity family", r.IdentityFamily, 1 << 20},
+	} {
+		if strings.ContainsAny(c.got, "\n\r\x1b\x07") {
+			t.Errorf("%s = %q, want one printable line", c.name, c.got)
+		}
+		if n := len([]rune(c.got)); n > c.most {
+			t.Errorf("%s has %d runes, want at most %d", c.name, n, c.most)
+		}
 	}
 }
 

@@ -224,8 +224,13 @@ reader resolves it — the key is never printed, only masked.
   string, or is blank, is ignored with one warning naming the key and the
   type (never the value) and the default file is used; a `scoring` that is
   not a table at all (`scoring = 3`) gets one warning of the same kind. The
-  warnings come from `config.ScoringSettings`; `config.ScoringFile`, the bare
-  path, drops them, so a caller that can print uses the former. `litellm set` and
+  warnings come from `config.ScoringSettings`: `wt-model model list` prints
+  each as a `scores:` line on stderr (it reads `[scoring]` on every run, as
+  serve does on every request, so an edit needs no restart). `config.ScoringFile`,
+  the bare path, drops them, so a caller that can print uses the former.
+  Serve prints nothing but tells sessions: while it ignores the setting, the
+  scores status they read carries a fixed, path-free problem sentence (see the
+  `scores` object below). `litellm set` and
   `wt-model gateway` keep the table as written; an older `wt-model litellm
   set` or `wt litellm set` drops it, as it does `[gateway]`.
 - The key is the file's content with surrounding whitespace trimmed. A
@@ -799,9 +804,9 @@ All control paths are under `/control/v1/` and answer JSON.
 | Method and path | Meaning |
 |---|---|
 | `GET /control/v1/ping` | Liveness and version: `api_major`, `schema`, `server`, and `subscription_passthrough: true` when the server accepts the gateway's header mode (`x-wt-model-token` beside the client's own claude.ai login; `[gateway] subscription_passthrough = true` in the wt-model home's `config.toml`, read once at `serve` start). The key is omitted when the mode is off, so an off server and an older one answer alike. `tls_off` is set only when TLS was configured and serve fell back to plain HTTP on the certificate's dates ([Native TLS](#native-tls)), holding the fixed reason (`certificate expired 2026-11-01`, `certificate not valid until <date>`): a date, never certificate bytes; it is omitted otherwise. A client refuses a server whose `api_major` or `schema` differs from its own: a newer `schema` needs a newer wt, an older one is a `wt-model` still running from before wt was updated (`bin/update-tools` does not restart it), and the error says `restart wt-model`. |
-| `GET /control/v1/catalog` | Every model and every registry alias: state, action, tier, price, protocols, and how many live client sessions use it. Slot-profile rows are not included. |
+| `GET /control/v1/catalog` | Every model and every registry alias: state, action, identity and score, price, protocols, and how many live client sessions use it, with the catalog's `scores` status object. Slot-profile rows are not included. |
 | `GET /control/v1/resolve?model=ID` | One catalog row, or a 404 `unknown_model` naming why. |
-| `GET /control/v1/candidates` | The registry's models ranked for a slot, as `wt profile slots candidates --json` ranks them. Query: `open_only=BOOL`, `provider=a,b`, `near=ID`, `per_provider=N` (needs `near`, else 400 `bad_request`). Answers `{"tiers_generated", "stale_sources", "candidates"}`: `tiers_generated` is the RFC 3339 time of the tiers file and is absent when there is none; `stale_sources` and `candidates` are always present. A candidate carries `id`, `provider`, `location`, `flags` (always a list) and, where they apply, `tier`, `confidence`, `score` (absent when unscored), `rated`, `open_weights`, `context`, `output_per_million`, `subscription`, `subscription_period`. |
+| `GET /control/v1/candidates` | The registry's models ranked for a slot, as `wt profile slots candidates --json` ranks them. Query: `open_only=BOOL`, `provider=a,b`, `near=ID`, `per_provider=N` (needs `near`, else 400 `bad_request`). Answers `{"scores", "stale_sources", "candidates"}`: `scores` is the same status object the catalog carries ([Catalog rows](#catalog-rows); a host with no scores file sends `{"problem": "no scores file"}`); `stale_sources` and `candidates` are always present. A candidate carries `id`, `provider`, `location`, `flags` (always a list) and, where they apply, `label` (the scorer's label), `score_display`, `confidence`, `score` (the raw sort number; absent when unscored), `rated`, `open_weights`, `context` (the registry's served window; absent when unknown), `output_per_million`, `subscription`, `subscription_period`. |
 | `GET /control/v1/spend?start=T&end=T` | Per-model request, token and spend totals from LiteLLM's spend log, for the window between two RFC 3339 times (fractional seconds allowed; both required, else 400 `bad_request`; a `+` in an RFC 3339 offset must be URL-encoded as `%2B`, since a bare `+` decodes to a space and the request is a 400): `{"rows", "unattributed"}`, `rows` always present, `unattributed` the requests logged without a model. No current `wt` client calls it (`wt usage` asks `GET /control/v1/usage` instead); older `wt` builds, whose `wt stats` did, still can, so the endpoint stays. The database address is read on the host and never sent; see the 503 codes below. |
 | `GET /control/v1/usage?since=SECONDS` | The usage report `wt usage` prints ([wt-usage.md](wt-usage.md)): every registry alias's chain joined with what LiteLLM's spend log says each target served, then the served models. `since` is required, whole seconds from 60 to 7776000 (1 minute to 90 days); the server computes the window `(as_of - since, as_of]` from its own clock and returns `as_of`. Answers 200 `modelapi.UsageReport` (`version`, `as_of`, `since_seconds`, `usage_status`, `usage_reason`, `aliases`, `models`; `aliases` and `models` always present) with `usage_status` `ok`, `not_configured` (nothing names the database; no `usage_reason`, since the cause can name host paths) or `unavailable` (named, the query failed or gave no answer within 8 s, a bound under the client's 10 s per-call timeout; `usage_reason` says which): the chains are listed with zero counts and `models` is `[]` even when the database is unreadable, so the database's state is never an HTTP error here (unlike `spend`'s 503s). A missing, non-integer or out-of-range `since` is a 400 `bad_request`. A server that predates the endpoint answers 404 `not_found`, which `wt usage` reads as "predates usage". It did not bump `schema`. |
 | `POST /control/v1/start` | Start a local model. Body `{"model", "allow_replace", "others"}`. Answers 202 with a job id. While a start of the same model is queued or running, the answer is that job's id instead of a new job (see [Jobs and client sessions](#jobs-and-client-sessions)). An alias id starts the alias's local target (below). |
@@ -841,9 +846,14 @@ Every row carries `id`, `family`, `provider_id`, `model_name`, `location`,
 | `gateway_id` | The id to send through the gateway. Empty for a native row (`native: true`), which never goes through the gateway. |
 | `order` | The model's registry index; discovered rows follow the registry's, by id. Rows are sorted by `id`, so a client that lists in registry order sorts on this. Always present. |
 | `routed` | Whether LiteLLM lists the model. Three states: `true`, `false`, and **absent** when the server could not ask LiteLLM (a proxy restart). Absent means unknown, never "not routed". The same goes for `resolve`. The server asks LiteLLM at most once per 2 seconds. |
-| `tier`, `tier_code`, `confidence` | Present for a rated model only. |
-| `aligned`, `tier_sources` | The aligned score and how many scores it was made from; present for any model the tiers file has them for, rated or not. |
-| `context` | The context window in tokens: the registry's `context_window` (any location) and nothing else; the tiers file is not read for it. Absent when unknown, which a cloud row added by `wt-model cloud-sync`, or by `wt-model model add` without `--context-window`, is until `wt-model model edit <id> --context-window N` sets one. |
+| `identity_name`, `identity_family` | The identity catalog's keys for the row ([wt-model.md](wt-model.md#wt-model-identity)); absent for a row the catalog does not know, and always absent on an alias row. `identity_family` never appears without `identity_name`. |
+| `score_display` | The scorer's cell text for the row (at most 12 runes, one printable line); absent when the scorer has no score for it. Every other `score_*` key below needs it. |
+| `score_sort` | The number rows order by (`0` is a score; absent when the scorer wrote none, which sorts the row last). |
+| `score_label`, `score_summary` | The scorer's words for the score (at most 24 and 120 runes). |
+| `score_rated` | True when the scorer rates the model. An entry the scorer lists with a score but does not rate is sent with its display, sort, label and summary and no `score_rated`. |
+| `score_inherited` | True only on a `local` row scored through its identity rather than by itself; never on a cloud or alias row. |
+| `confidence` | The scorer's confidence word (`high`, `medium`, `low` or `none`); sent only with a score and only when the scorer gave one. |
+| `context` | The context window in tokens: the registry's `context_window` (any location) and nothing else; the scores file is not read for it. Absent when unknown, which a cloud row added by `wt-model cloud-sync`, or by `wt-model model add` without `--context-window`, is until `wt-model model edit <id> --context-window N` sets one. |
 | `price.time_priced` | True when the model has time-windowed prices, so the figures are those in force at `generated`. |
 | `kind` | `"alias"` on an alias row, absent on a model row. |
 | `targets` | An alias row's targets in the alias's order, each `{"id", "order", "provider_id", "location", "state", "context"}` (`context` absent when unknown). Absent on a model row. A redirect row (#687) carries its target alias's targets. |
@@ -852,9 +862,12 @@ Every row carries `id`, `family`, `provider_id`, `model_name`, `location`,
 **Alias rows** (#596). Each registry `[[aliases]]` entry is one row:
 `id` and `gateway_id` are the alias id, `provider_id` and `family` are
 `alias`, `model_name` is the name after `alias/`, `registered` is true,
-`order` follows every model's, there is no `price`, and the tier fields are
-the lowest-order target's (the lowest tier among targets that share that
-order). `context` is the smallest window over all targets, absent when any
+`order` follows every model's, there is no `price`, and the score fields
+(`score_display`, `score_sort`, `score_label`, `score_summary`, `score_rated`,
+`confidence`) are copied from one target: among the targets with the lowest
+`order`, the one with the lowest `score_sort`, a target with no score counting
+as the lowest and a tie keeping the first listed. An alias row has no
+`identity_name`, `identity_family` or `score_inherited`. `context` is the smallest window over all targets, absent when any
 target's window is unknown. `location` is `local` only when the lowest-order
 targets include a local target, else `cloud`. An alias may have several local
 targets (#690); the action then reads all of them. The action: `start`
@@ -880,25 +893,27 @@ allowed every provider (each agent a session synthesizes) finds it eligible,
 so a launch with no `-M` counts it among the launchable models (one model plus
 an alias over it is then "multiple models match"), and
 a launch of it goes to the gateway under the alias id, which LiteLLM routes;
-an agent whose `config.toml` listed its providers never saw it (that older behavior is gone: a current client derives eligibility from the row, and offers an alias to every agent but agy, to claude alone when a target is on the subscription). A server from before aliases sends a local row's
-`context` from the tiers file, not the registry, and a server from before
-registry-only windows also a cloud row's, so update the server before
-its clients: a newer client against an older server may declare a window for
-claude that no registry value set.
+an agent whose `config.toml` listed its providers never saw it (that older behavior is gone: a current client derives eligibility from the row, and offers an alias to every agent but agy, to claude alone when a target is on the subscription).
 
-**Upgrading a host.** From this version a window is the registry's
-`context_window` alone, so a cloud row that had its window only from the tiers
-file loses it when the server is updated unless its window was imported first:
-its catalog `context` disappears, and a client shows `-`, assumes claude's
-default window and prints a `wt: note:`. Before installing, run the one-time
-import (Part A of `docs/superpowers/plans/2026-11-29-registry-context-windows.md`)
-or, for each cloud row with no registry window, set `context_window` to that
-row's `context` from `tiers.toml` **only when its `context_basis = "host"`** — a
-`largest_row` value is a model ceiling no host serves (#470) and must not be
-written — with `wt-model model edit <id> --context-window N`; the update then
-changes nothing. After updating the server, a cloud row whose `context` has
-disappeared from `wt model list --server --json`, or an alias whose CONTEXT has
-turned to `-` in `wt-model alias list`, is an affected row: set it the same way.
+A newer client against an older server may declare a window for claude that
+no registry value set, so update the server before its clients.
+
+The catalog's `scores` object is always present: `{"scorer", "generated_at",
+"problem"}`, each key omitted when empty, so `{}` means there is nothing to report
+(a host with no scores file sends `{"problem": "no scores file"}`). `scorer` and `generated_at` come from the scores file's header
+([wt-scores.md](wt-scores.md)); `problem` is one line saying why scores are
+missing or partly unusable (`no scores file`, `scores file cannot be read`,
+`scores file is not a regular file`, `scores file is over 16 MiB`,
+`scores file is not valid TOML`, `scores file has no integer schema (wt reads
+schema 1)`, `scores file schema N is not supported (wt reads schema 1)`,
+`scores file has no usable entries`, or `scores file was written against
+identity catalog "A", this one is "B"`; and, appended after a `; ` to any of
+these or alone, `the host's [scoring] file setting is unusable (see wt-model
+model list); the default scores file is used` while serve ignores a refused
+`[scoring]` setting). The key list is the host's: the
+file's path never goes on the wire, and a path a problem line might name is
+replaced by `the scores file`. Every string is one printable line (`scorer` and
+`generated_at` at most 40 runes, `problem` at most 200).
 
 The catalog's `pricing` object is present exactly when some model is priced
 from OpenRouter; its `updated` is the RFC 3339 time of the newest price stamp

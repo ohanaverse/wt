@@ -731,7 +731,7 @@ func TestEveryListPhaseFitsTheTerminal(t *testing.T) {
 		}},
 		{"standalone picker", func(t *testing.T, width, height int) string {
 			stubUsageStore(t)
-			next, _ := newPickModel(pickModels(), themes.Default).Update(tea.WindowSizeMsg{Width: width, Height: height})
+			next, _ := newPickModel(pickRows(), modelapi.ScoresInfo{}, themes.Default).Update(tea.WindowSizeMsg{Width: width, Height: height})
 			return next.View()
 		}},
 		{"standalone picker, notice", func(t *testing.T, width, height int) string {
@@ -739,7 +739,7 @@ func TestEveryListPhaseFitsTheTerminal(t *testing.T) {
 			// The notice is raised the way a user raises it — Enter on a blocked
 			// row — so the list is fitted to the frame that carries it: the
 			// picker sizes its list in Update, like every other screen here.
-			pm := newPickModel(pickModels(), themes.Default)
+			pm := newPickModel(pickRows(), modelapi.ScoresInfo{}, themes.Default)
 			pm.list.SelectedItem().(*modelItem).blocked = "omlx/qwen3.8 cannot be used here: " + strings.Repeat("a long reason ", 8)
 			next, _ := pm.Update(tea.WindowSizeMsg{Width: width, Height: height})
 			next, _ = next.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -930,7 +930,7 @@ func TestCostNote(t *testing.T) {
 	// discovered row.
 	row := timedTableRows(ollamaPeak)[0]
 	row.Model.Cost.CachePricePerMillion, row.Model.Cost.TimePrices[0].CachePricePerMillion = nil, nil
-	row = row.pricedAt(ollamaPeak)
+	row = row.resolvedAt(ollamaPeak)
 	if got := costNote(row); got != "cost~ 0.66/-/1.98" {
 		t.Errorf("costNote with no cached-input price = %q", got)
 	}

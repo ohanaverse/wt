@@ -32,14 +32,14 @@ func clip(s string, width int) string { return tuilayout.Clip(s, width) }
 // on first and marked "*" (a default that is an alias, such as claude's
 // opusplan, leads the line by name, as an entry of its own), the rest in the
 // agent's declared order, each with its model's
-// provider-side name and, when the tiers file rates that model, its short form
-// (tiers.Entry.Short: "opus* glm-5.3:cloud S44"; tiers, by slot). Entries are shown whole or not
+// provider-side name and, when the scorer rates that model, its score
+// (scoreView.short: "opus* glm-5.3:cloud S44"; shorts, by slot). Entries are shown whole or not
 // at all, as the mode line's price is (modeLine): the longest run of leading
 // entries that fits width is shown and the rest are counted as "+N more".
-// For each run the entries are tried with their tiers first and then without,
-// so the tiers go before a slot does. It is "" when not even the count fits.
+// For each run the entries are tried with their scores first and then without,
+// so the scores go before a slot does. It is "" when not even the count fits.
 // A width that is not positive cuts nothing.
-func slotLine(p *catalog.ProfileRow, tiers map[string]string, width int, short string) string {
+func slotLine(p *catalog.ProfileRow, shorts map[string]string, width int, short string) string {
 	if p == nil {
 		return ""
 	}
@@ -69,7 +69,7 @@ func slotLine(p *catalog.ProfileRow, tiers map[string]string, width int, short s
 		}
 		entry := label + " " + p.Models[s].ModelName
 		plain = append(plain, entry)
-		if short := tiers[s]; short != "" {
+		if short := shorts[s]; short != "" {
 			entry += " " + short
 			anyRated = true
 		}
@@ -151,7 +151,7 @@ func (m *model) modelFrames() []listFrame {
 			}
 			// The line under the table is the highlighted row's: a slot
 			// profile's slots or block reason (slotLine), else why the row is
-			// blocked or its client sessions, price and tier (remoteModeLine):
+			// blocked or its client sessions, price and score (remoteModeLine):
 			// the COST column is given up on a narrow terminal (a table with
 			// an OpenRouter id gives it up at 80 columns), and this line is
 			// not. There is no LiteLLM mode to name: the model server routes.
@@ -371,8 +371,14 @@ func (m *model) fitTo(l *list.Model, frames ...listFrame) {
 
 // remoteModeLine is the line under the table for the highlighted row: why it
 // is blocked, else how many client sessions use it and
-// its price, then its tier when there is room. There is no LiteLLM mode to name
-// (the server routes), and every part is shown whole or not at all.
+// its price, then its score's longest note that fits (scoreView.notes), then
+// the catalog's scores problem (modelItem.scoresNote) when it fits after
+// them. A blocked row's line stops at the reason and deliberately carries no
+// scores note (R11): the block matters more, and the note is the same for
+// every row (the problem still shows on every unblocked row). There is no
+// LiteLLM mode to name (the server routes), and every part
+// is shown whole or not at all: the score's note keeps its room before the
+// problem is given any.
 func remoteModeLine(it *modelItem, width int) string {
 	if it.blocked != "" {
 		// The whole reason while it fits; else its one-line form, which says
@@ -408,7 +414,13 @@ func remoteModeLine(it *modelItem, width int) string {
 	}
 	for _, n := range it.tier {
 		if cand := join(line, n); lipgloss.Width(cand) <= width {
-			return cand
+			line = cand
+			break
+		}
+	}
+	if it.scoresNote != "" {
+		if cand := join(line, it.scoresNote); lipgloss.Width(cand) <= width {
+			line = cand
 		}
 	}
 	return line

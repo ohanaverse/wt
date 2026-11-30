@@ -89,6 +89,8 @@ type fakeModelServer struct {
 	Providers map[string]string
 	Pricing   *modelapi.Pricing
 	ClockSkew time.Duration
+	// Scores is the catalog's scores status (modelapi.Catalog.Scores).
+	Scores modelapi.ScoresInfo
 	// Usage is the report GET usage answers; UsageCode, when set, answers it
 	// with a 404 carrying that code instead (an older server, which has no
 	// such endpoint, answers not_found).
@@ -178,7 +180,7 @@ func (f *fakeModelServer) serve(w http.ResponseWriter, r *http.Request) {
 	case "/control/v1/ping":
 		_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: f.APIMajor, Schema: f.Schema, Server: "wt-model", SubscriptionPassthrough: f.Passthrough, TLSOff: f.TLSOff})
 	case "/control/v1/catalog":
-		_ = json.NewEncoder(w).Encode(modelapi.Catalog{Schema: f.Schema, Generated: f.Generated, Providers: f.Providers, Rows: f.Rows, Pricing: f.Pricing})
+		_ = json.NewEncoder(w).Encode(modelapi.Catalog{Schema: f.Schema, Generated: f.Generated, Providers: f.Providers, Rows: f.Rows, Pricing: f.Pricing, Scores: f.Scores})
 	case "/control/v1/usage":
 		if f.UsageCode != "" {
 			f.apiErr(w, http.StatusNotFound, f.UsageCode, modelapi.MsgNotFound)

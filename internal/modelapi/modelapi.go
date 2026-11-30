@@ -9,7 +9,11 @@
 // unknown response fields.
 package modelapi
 
-import "time"
+import (
+	"strings"
+	"time"
+	"unicode"
+)
 
 const (
 	// APIMajor is the wire API's major version; a client refuses a server
@@ -17,8 +21,9 @@ const (
 	APIMajor = 1
 	// SchemaVersion is the catalog document's schema version. A client refuses
 	// a server older than it (the new fields and endpoints it relies on are
-	// absent there) as well as one newer.
-	SchemaVersion = 2
+	// absent there) as well as one newer. Schema 3 replaced the tier fields
+	// of a row and a candidate with the score_* fields.
+	SchemaVersion = 3
 )
 
 // Ping is the reply to the server's liveness/version probe.
@@ -106,16 +111,27 @@ type Row struct {
 	State       string   `json:"state"`
 	Action      string   `json:"action"`
 	BlockReason string   `json:"block_reason,omitempty"`
-	Tier        string   `json:"tier,omitempty"`
-	TierCode    string   `json:"tier_code,omitempty"`
 	Confidence  string   `json:"confidence,omitempty"`
-	Aligned     *float64 `json:"aligned,omitempty"`
-	// TierSources is how many scores the aligned score was made from.
-	TierSources int      `json:"tier_sources,omitempty"`
-	Context     int      `json:"context,omitempty"`
-	Protocols   []string `json:"protocols"`
-	Price       *Price   `json:"price,omitempty"`
-	Sessions    int      `json:"sessions"`
+	// IdentityName and IdentityFamily are the identity catalog's keys for the
+	// row; empty for an unmatched row and for an alias.
+	IdentityName   string `json:"identity_name,omitempty"`
+	IdentityFamily string `json:"identity_family,omitempty"`
+	// The score fields come from the scores file. ScoreDisplay is the cell
+	// text (at most MaxScoreDisplay runes), ScoreSort the number rows order by
+	// (a pointer: 0 is a score), ScoreLabel and ScoreSummary the scorer's
+	// words (MaxScoreLabel and MaxScoreSummary runes). ScoreRated is whether
+	// the scorer rates the model; ScoreInherited marks a local row scored
+	// through its identity rather than by itself.
+	ScoreDisplay   string   `json:"score_display,omitempty"`
+	ScoreSort      *float64 `json:"score_sort,omitempty"`
+	ScoreLabel     string   `json:"score_label,omitempty"`
+	ScoreSummary   string   `json:"score_summary,omitempty"`
+	ScoreRated     bool     `json:"score_rated,omitempty"`
+	ScoreInherited bool     `json:"score_inherited,omitempty"`
+	Context        int      `json:"context,omitempty"`
+	Protocols      []string `json:"protocols"`
+	Price          *Price   `json:"price,omitempty"`
+	Sessions       int      `json:"sessions"`
 	// Kind is KindAlias for an alias row and absent for a model row.
 	Kind string `json:"kind,omitempty"`
 	// Targets are an alias row's targets, in the alias's order; absent on a
@@ -144,6 +160,55 @@ type Catalog struct {
 	Rows      []Row             `json:"rows"`
 	// Pricing is present exactly when some model is priced from OpenRouter.
 	Pricing *Pricing `json:"pricing,omitempty"`
+	// Scores says what the scores file gave: always present, empty when there
+	// is nothing to report.
+	Scores ScoresInfo `json:"scores"`
+}
+
+// Caps on the score strings, in runes. The host clamps to them and a client
+// clamps again (the server is a remote party), both through ClampScore.
+const (
+	MaxScoreDisplay  = 12
+	MaxScoreLabel    = 24
+	MaxScoreSummary  = 120
+	MaxScoresProblem = 200
+	MaxScoresName    = 40
+)
+
+// ScoresInfo is the scores file's status: the scorer that wrote it, when, and
+// one line saying why there are no usable scores or what looks off. Every key
+// is absent when empty.
+type ScoresInfo struct {
+	Scorer      string `json:"scorer,omitempty"`
+	GeneratedAt string `json:"generated_at,omitempty"`
+	Problem     string `json:"problem,omitempty"`
+}
+
+// ClampScore makes s one printable line of at most max runes: tab, newline and
+// carriage return become a space, every other control rune and every bidi
+// control rune is dropped, runs of white space collapse, and the result is cut
+// to max runes, with a space the cut leaves at the end dropped (max <= 0 gives ""). It is modelping.Clean's algorithm plus the
+// cut; modelping imports this package, so the rule is carried here and a test
+// in modelping pins the two together. The host, the client wall and the
+// session screens all call it.
+func ClampScore(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	s = strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\r' {
+			return ' '
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > max {
+		s = strings.TrimRight(string(r[:max]), " ")
+	}
+	return s
 }
 
 // OthersAnswer names the other resident models the caller agrees to stop.
@@ -227,10 +292,13 @@ type JobResult struct {
 // Candidate is one ranked registry model, the answer's row of
 // GET /control/v1/candidates. Score is absent for an unscored model.
 type Candidate struct {
-	ID                 string   `json:"id"`
-	Provider           string   `json:"provider"`
-	Location           string   `json:"location"`
-	Tier               string   `json:"tier,omitempty"`
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	Location string `json:"location"`
+	// Label and ScoreDisplay are the scorer's label (MaxScoreLabel runes) and
+	// cell text (MaxScoreDisplay runes); Score stays the raw sort.
+	Label              string   `json:"label,omitempty"`
+	ScoreDisplay       string   `json:"score_display,omitempty"`
 	Confidence         string   `json:"confidence,omitempty"`
 	Score              *float64 `json:"score,omitempty"`
 	Rated              bool     `json:"rated,omitempty"`
@@ -243,13 +311,14 @@ type Candidate struct {
 	Flags []string `json:"flags"`
 }
 
-// CandidateList is the answer of GET /control/v1/candidates. TiersGenerated
-// is the RFC 3339 time of the tiers file, absent when there is none;
-// StaleSources and Candidates are always present.
+// CandidateList is the answer of GET /control/v1/candidates. Scores is always
+// present ({}, only when there is nothing to report: a host whose scores file
+// is missing sends {"problem": "no scores file"}, not {}); StaleSources and
+// Candidates are always present.
 type CandidateList struct {
-	TiersGenerated string      `json:"tiers_generated,omitempty"`
-	StaleSources   []string    `json:"stale_sources"`
-	Candidates     []Candidate `json:"candidates"`
+	Scores       ScoresInfo  `json:"scores"`
+	StaleSources []string    `json:"stale_sources"`
+	Candidates   []Candidate `json:"candidates"`
 }
 
 // SpendRow is one model's totals in the window.

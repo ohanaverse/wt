@@ -414,11 +414,12 @@ func TestALoadingRowIsAStartRow(t *testing.T) {
 }
 
 // TestCatalogRowsWithoutInventoryEqualsModelRows pins that CatalogRows with a
-// nil Inventory is exactly catalog.ModelRows: the standalone picker builds its
-// rows with ModelRows (no admin import), every other caller through
-// CatalogRows, and the two must give the same rows for cloud, mapped,
-// unmapped, native and local models alike. A drift would make the picker and
-// `wt smoke` disagree about a model's location or whether it can launch.
+// nil Inventory is exactly catalog.ModelRows (each a catalog.ModelRow, the
+// start CatalogRows refines from an inventory), for cloud, mapped, unmapped,
+// native and local models alike. A drift would make a row with no inventory
+// read disagree with ModelRow about a model's location or whether it can
+// launch. No picker builds rows this way any more (they show the model
+// server's rows); ModelRows is kept for this pin.
 func TestCatalogRowsWithoutInventoryEqualsModelRows(t *testing.T) {
 	cfg := &config.Config{Providers: []config.Provider{
 		{ID: "openrouter", Location: config.LocationCloud, Auth: config.AuthConfig{Type: "api_key"}},

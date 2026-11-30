@@ -10,8 +10,8 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
 )
 
@@ -26,9 +26,9 @@ func realisticTable() modelTable {
 				Model: config.Model{ID: "openrouter/anthropic/claude-sonnet-4.5-thinking", ProviderID: "openrouter", ModelName: "anthropic/claude-sonnet-4.5-thinking", Family: "sonnet",
 					Cost: config.ModelCost{InputPricePerMillion: f64(3), CachePricePerMillion: f64(0.3), OutputPricePerMillion: f64(15)}},
 				Location: config.LocationCloud, Status: catalog.StatusOK,
+				Wire: &modelapi.Row{ScoreDisplay: "D52", ScoreSort: f64(51.6), ScoreLabel: "deep", ScoreRated: true},
 			},
 			counts: usage.UsageCounts{OneDay: 3, SevenDay: 12, ThirtyDay: 104},
-			tier:   tiers.Entry{Tier: "deep", Code: "D", Confidence: "high", Aligned: 51.6, HasAligned: true, Sources: 3},
 		},
 		{
 			Row: catalog.Row{
@@ -341,7 +341,7 @@ func TestModelTableFilterMatchesHiddenColumns(t *testing.T) {
 // give the full table back when widened.
 func TestStandalonePickerDropsColumnsToo(t *testing.T) {
 	stubUsageStore(t)
-	pm := newPickModel(pickModels(), themes.Default)
+	pm := newPickModel(pickRows(), modelapi.ScoresInfo{}, themes.Default)
 	full := pm.list.Title
 
 	// 45 is the narrowest terminal that holds the header with FAMILY: 42

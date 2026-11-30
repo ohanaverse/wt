@@ -57,13 +57,13 @@ func candidatesFixture(t *testing.T, list modelapi.CandidateList) *app {
 // candScore is a pointer to v, for a candidate's score.
 func candScore(v float64) *float64 { return &v }
 
-// candidatesFromServer is what the model server ranks from candTiers (the
-// ranking is the server's since the flip, internal/candidates): its
-// generation time and stale source, and the openrouter models, best first.
+// candidatesFromServer is what the model server ranks from a scores file (the
+// ranking is the server's, internal/candidates): the scorer and its
+// generation time, a stale source, and the openrouter models, best first.
 func candidatesFromServer(generated string) modelapi.CandidateList {
-	return modelapi.CandidateList{TiersGenerated: generated, StaleSources: []string{"arena"}, Candidates: []modelapi.Candidate{
-		{ID: "openrouter/a", Provider: "openrouter", Location: "cloud", Tier: "deep", Confidence: "high", Score: candScore(60), Rated: true, Flags: []string{}},
-		{ID: "openrouter/b", Provider: "openrouter", Location: "cloud", Tier: "standard", Confidence: "high", Score: candScore(50), Rated: true, Flags: []string{}},
+	return modelapi.CandidateList{Scores: modelapi.ScoresInfo{Scorer: "modeltiers", GeneratedAt: generated}, StaleSources: []string{"arena"}, Candidates: []modelapi.Candidate{
+		{ID: "openrouter/a", Provider: "openrouter", Location: "cloud", Label: "deep", ScoreDisplay: "D60", Confidence: "high", Score: candScore(60), Rated: true, Flags: []string{}},
+		{ID: "openrouter/b", Provider: "openrouter", Location: "cloud", Label: "standard", ScoreDisplay: "S50", Confidence: "high", Score: candScore(50), Rated: true, Flags: []string{}},
 	}}
 }
 
@@ -433,7 +433,7 @@ func TestSlotsUsageIncludesLeadingComment(t *testing.T) {
 }
 
 type candOut struct {
-	GeneratedAt *string  `json:"tiers_generated_at"`
+	GeneratedAt *string  `json:"scores_generated_at"`
 	Stale       []string `json:"stale_sources"`
 	Candidates  []struct {
 		ID    string   `json:"id"`
@@ -442,43 +442,9 @@ type candOut struct {
 	} `json:"candidates"`
 }
 
-const candTiers = `generated_at = "2026-10-12T15:58:00Z"
-
-[sources.arena]
-status = "stale"
-
-[[models]]
-provider_id = "openrouter"
-model_name = "a"
-tier = "deep"
-code = "D"
-confidence = "high"
-aligned_score = 60
-tool_call = true
-
-[[models]]
-provider_id = "omlx"
-model_name = "q"
-tier = "standard"
-code = "S"
-confidence = "high"
-aligned_score = 55
-tool_call = true
-
-[[models]]
-provider_id = "openrouter"
-model_name = "b"
-tier = "standard"
-code = "S"
-confidence = "high"
-aligned_score = 50
-tool_call = true
-`
-
-// TestSlotsCandidatesJSONIncludesFreshness checks that --json reports
-// tiers.toml's generation time and stale sources beside the ranking, ranked
-// open-weights-first: the skill refuses to trust a stale file it cannot see
-// the age of.
+// TestSlotsCandidatesJSONIncludesFreshness checks that --json reports the
+// scores file's generation time and stale sources beside the ranking: the
+// skill refuses to trust a stale file it cannot see the age of.
 func TestSlotsCandidatesJSONIncludesFreshness(t *testing.T) {
 	a := candidatesFixture(t, candidatesFromServer("2026-10-12T15:58:00Z"))
 	out, err := runProfileCmd(t, a, "slots", "candidates", "--json", "--provider", "openrouter")
@@ -499,22 +465,22 @@ func TestSlotsCandidatesJSONIncludesFreshness(t *testing.T) {
 		t.Errorf("candidates = %+v", r.Candidates)
 	}
 	table, err := runProfileCmd(t, a, "slots", "candidates", "--provider", "openrouter")
-	if err != nil || !strings.HasPrefix(table, "tiers.toml: ") || !strings.Contains(table, "stale sources: arena") {
+	if err != nil || !strings.HasPrefix(table, "scores: modeltiers, generated ") || !strings.Contains(table, "stale sources: arena") {
 		t.Errorf("table = %q, %v", table, err)
 	}
 }
 
-// TestSlotsCandidatesNoTiersFile checks the missing-tiers.toml path: every
-// model is listed as unrated (score null, flagged) and the report says the
-// file was not found — a degraded ranking, never a failed command.
-func TestSlotsCandidatesNoTiersFile(t *testing.T) {
-	// No tiers file on the server: no generation time, every candidate
-	// unrated.
+// TestSlotsCandidatesProblemIsTheFreshnessLine checks the no-scores path:
+// every model is listed as unrated (score null, flagged), the table's first
+// line is the scores problem the server sent (the one reason the ranking is
+// degraded), the JSON stamp is null and stale_sources is []; never a failed
+// command.
+func TestSlotsCandidatesProblemIsTheFreshnessLine(t *testing.T) {
 	var unrated []modelapi.Candidate
 	for _, m := range slotFixtureConfig().Models {
 		unrated = append(unrated, modelapi.Candidate{ID: m.ID, Provider: m.ProviderID, Location: "cloud", Flags: []string{"unrated"}})
 	}
-	a := candidatesFixture(t, modelapi.CandidateList{Candidates: unrated})
+	a := candidatesFixture(t, modelapi.CandidateList{Scores: modelapi.ScoresInfo{Problem: "scores file not found"}, Candidates: unrated})
 	out, err := runProfileCmd(t, a, "slots", "candidates", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -523,7 +489,7 @@ func TestSlotsCandidatesNoTiersFile(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.GeneratedAt != nil || len(r.Candidates) != 3 {
+	if r.GeneratedAt != nil || len(r.Candidates) != 3 || r.Stale == nil || len(r.Stale) != 0 {
 		t.Fatalf("result = %+v", r)
 	}
 	for _, c := range r.Candidates {
@@ -532,7 +498,7 @@ func TestSlotsCandidatesNoTiersFile(t *testing.T) {
 		}
 	}
 	table, err := runProfileCmd(t, a, "slots", "candidates")
-	if err != nil || !strings.HasPrefix(table, "tiers.toml: not found") {
+	if err != nil || !strings.HasPrefix(table, "scores: scores file not found\n") {
 		t.Errorf("table = %q, %v", table, err)
 	}
 }
@@ -545,9 +511,9 @@ func TestSlotsCandidatesAgeInWholeDays(t *testing.T) {
 		age  time.Duration
 		want string
 	}{
-		{30*24*time.Hour + 37*time.Minute, "tiers.toml: 30 days old\n"},
-		{25 * time.Hour, "tiers.toml: 1 day old\n"},
-		{2 * time.Hour, "tiers.toml: less than a day old\n"},
+		{30*24*time.Hour + 37*time.Minute, "scores: modeltiers, generated 30 days ago\n"},
+		{25 * time.Hour, "scores: modeltiers, generated 1 day ago\n"},
+		{2 * time.Hour, "scores: modeltiers, generated less than a day ago\n"},
 	}
 	for _, c := range cases {
 		gen := time.Now().Add(-c.age).UTC().Format(time.RFC3339)

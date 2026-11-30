@@ -42,7 +42,7 @@ func TestModelItemDescriptionEmptyCountsInLine(t *testing.T) {
 			"ollama/gemma4:9b": {OneDay: 2, SevenDay: 5, ThirtyDay: 10},
 		},
 	}
-	items := buildTable(tableInput{models: []config.Model{
+	items := buildTable(tableInput{rows: rowsOf(nil, []config.Model{
 		{
 			ID:         "ollama/gemma4:9b",
 			ProviderID: "ollama",
@@ -50,7 +50,7 @@ func TestModelItemDescriptionEmptyCountsInLine(t *testing.T) {
 			Location:   config.LocationLocal,
 			Tags:       []string{"code"},
 		},
-	}, usage: store}, "").items
+	}), usage: store}, "").items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -103,7 +103,7 @@ func TestModelItemLinePricingAfterUsageCounts(t *testing.T) {
 			Tags:       []string{"code"},
 		},
 	}
-	tbl := buildTable(tableInput{models: models, usage: store}, "")
+	tbl := buildTable(tableInput{rows: rowsOf(nil, models), usage: store}, "")
 	items := tbl.items
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
@@ -160,7 +160,7 @@ func TestModelItemLinePartialPerTokenPricing(t *testing.T) {
 			},
 		},
 	}
-	items := buildTable(tableInput{models: models, usage: store}, "").items
+	items := buildTable(tableInput{rows: rowsOf(nil, models), usage: store}, "").items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -183,7 +183,7 @@ func TestBuildTableMarksLastLaunchedRow(t *testing.T) {
 		{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal},
 		{ID: "ollama/gemma4:14b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal},
 	}
-	items := buildTable(tableInput{models: models, usage: store}, "ollama/gemma4:14b").items
+	items := buildTable(tableInput{rows: rowsOf(nil, models), usage: store}, "ollama/gemma4:14b").items
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
 	}
@@ -223,7 +223,7 @@ func TestBuildTableHasNoSurveyColumn(t *testing.T) {
 	models := []config.Model{
 		{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal, Tags: []string{"code"}},
 	}
-	tbl := buildTable(tableInput{models: models, usage: store}, "")
+	tbl := buildTable(tableInput{rows: rowsOf(nil, models), usage: store}, "")
 	if strings.Contains(tbl.header, "SURVEY") {
 		t.Errorf("header = %q, want no SURVEY heading", tbl.header)
 	}
@@ -246,7 +246,7 @@ func TestBuildTableNoMarkerWithoutLastLaunched(t *testing.T) {
 		{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal},
 	}
 	for _, lastID := range []string{"", "ollama/gone"} {
-		items := buildTable(tableInput{models: models, usage: store}, lastID).items
+		items := buildTable(tableInput{rows: rowsOf(nil, models), usage: store}, lastID).items
 		for i, it := range items {
 			if it.marked || strings.HasPrefix(it.Title(), markerMarked) {
 				t.Errorf("lastID %q: row %d unexpectedly marked: %q", lastID, i, it.Title())
@@ -261,7 +261,7 @@ func TestBuildTableNoMarkerWithoutLastLaunched(t *testing.T) {
 func TestBuildTableRefColumnBlankWhenUnused(t *testing.T) {
 	store := &mockStore{counts: map[string]usage.UsageCounts{}}
 	models := []config.Model{{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal}}
-	items := refTable(tableInput{models: models, usage: store}, nil, "").items
+	items := refTable(tableInput{rows: rowsOf(nil, models), usage: store}, nil, "").items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -276,7 +276,7 @@ func TestBuildTableRefColumnBlankWhenUnused(t *testing.T) {
 func TestBuildTableRefColumnRendersDigit(t *testing.T) {
 	store := &mockStore{counts: map[string]usage.UsageCounts{}}
 	models := []config.Model{{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal}}
-	items := refTable(tableInput{models: models, usage: store}, map[string]int{"ollama/gemma4:9b": 3}, "").items
+	items := refTable(tableInput{rows: rowsOf(nil, models), usage: store}, map[string]int{"ollama/gemma4:9b": 3}, "").items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -291,7 +291,7 @@ func TestBuildTableRefColumnRendersDigit(t *testing.T) {
 func TestBuildTableRefColumnClampsAtNine(t *testing.T) {
 	store := &mockStore{counts: map[string]usage.UsageCounts{}}
 	models := []config.Model{{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal}}
-	items := refTable(tableInput{models: models, usage: store}, map[string]int{"ollama/gemma4:9b": 12}, "").items
+	items := refTable(tableInput{rows: rowsOf(nil, models), usage: store}, map[string]int{"ollama/gemma4:9b": 12}, "").items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
@@ -307,7 +307,7 @@ func TestBuildTableRefColumnClampsAtNine(t *testing.T) {
 func TestBuildTableRefColumnBeforeMarker(t *testing.T) {
 	store := &mockStore{counts: map[string]usage.UsageCounts{}}
 	models := []config.Model{{ID: "ollama/gemma4:9b", ProviderID: "ollama", Family: "gemma4", Location: config.LocationLocal}}
-	items := refTable(tableInput{models: models, usage: store}, map[string]int{"ollama/gemma4:9b": 1}, "ollama/gemma4:9b").items
+	items := refTable(tableInput{rows: rowsOf(nil, models), usage: store}, map[string]int{"ollama/gemma4:9b": 1}, "ollama/gemma4:9b").items
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}

@@ -1,12 +1,13 @@
 {
   "version": 1,
-  "schema": 2,
+  "schema": 3,
   "generated": "2026-11-16T10:00:00Z",
   "providers": {
     "ollama": "unreachable",
     "omlx": "ok",
     "openrouter": "ok"
   },
+  "scores": {"scorer": "modeltiers", "generated_at": "2026-11-29T12:00:00Z"},
   "rows": [
     {
       "id": "omlx/qwen3.8-27b",
@@ -22,11 +23,15 @@
       "discovered": false,
       "state": "running",
       "action": "launch",
-      "tier": "strong",
-      "tier_code": "A",
+      "identity_name": "qwen3.8-27b",
+      "identity_family": "qwen3.8",
       "confidence": "high",
-      "aligned": 71.5,
-      "tier_sources": 4,
+      "score_display": "S39",
+      "score_sort": 39.4,
+      "score_label": "standard",
+      "score_summary": "score 39 (3 sources) · high confidence",
+      "score_rated": true,
+      "score_inherited": true,
       "context": 131072,
       "protocols": ["anthropic", "openai"],
       "sessions": 2

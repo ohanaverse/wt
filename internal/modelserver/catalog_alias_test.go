@@ -10,7 +10,8 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scorestest"
 )
 
 // TestAliasActionTable pins decision 5's policy for an alias row, one case
@@ -162,25 +163,21 @@ func aliasSnap(running bool) localmodels.Snapshot {
 // id are the alias id, provider and family "alias", the name after "alias/"
 // as model_name, registered, ordered after every registry model, Kind alias,
 // its targets in order with their own provider, location, state and window,
-// the tier of the lowest-order target, no price, and the alias's live client
-// sessions. A client launches and labels the alias from exactly these.
+// the score of the lowest-order target (never its identity keys or
+// score_inherited), no price, and the alias's live client sessions. A client
+// launches and labels the alias from exactly these.
 func TestAliasRowShape(t *testing.T) {
-	ix, err := tiers.Parse([]byte(`
-[[models]]
-provider_id = "openrouter"
-model_name = "c"
-tier = "standard"
-code = "S"
-confidence = "high"
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cloud := scorestest.Scored("S61", 61)
+	cloud.Label = "standard"
+	b := scorestest.ForRows(t,
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: cloud},
+		scorestest.Row{Provider: "omlx", Model: "a", Entry: scorestest.Scored("Q20", 20)},
+	)
 	sess := testSessions()
 	cfg := aliasCfg()
 	tapConfig(Deps{Config: func() *config.Config { return cfg }}, sess).Config() // the server's wiring
 	_ = sess.Register("s", []string{"alias/x"})
-	c := BuildCatalog(cfg, aliasSnap(false), ix, sess, map[string]bool{"alias/x": true, "openrouter/c": true}, testNow, CatalogOptions{})
+	c := BuildCatalog(cfg, aliasSnap(false), scoringOf(b), sess, map[string]bool{"alias/x": true, "openrouter/c": true}, testNow, CatalogOptions{})
 	r := rowByID(t, c, "alias/x")
 	if r.GatewayID != "alias/x" || r.ProviderID != "alias" || r.Family != "alias" || r.ModelName != "x" || !r.Registered || r.Discovered {
 		t.Errorf("identity = %+v", r)
@@ -188,8 +185,11 @@ confidence = "high"
 	if r.Kind != modelapi.KindAlias || r.Order != 2 || r.Price != nil || r.Sessions != 1 || r.Routed == nil || !*r.Routed {
 		t.Errorf("kind/order/price/sessions/routed = %q %d %v %d %v", r.Kind, r.Order, r.Price, r.Sessions, r.Routed)
 	}
-	if r.Tier != "standard" || r.TierCode != "S" {
-		t.Errorf("tier = %q %q, want the order-1 target's", r.Tier, r.TierCode)
+	if r.ScoreDisplay != "S61" || r.ScoreSort == nil || *r.ScoreSort != 61 || r.ScoreLabel != "standard" || !r.ScoreRated || r.Confidence != "high" {
+		t.Errorf("score = %q %v %q %v %q, want the order-1 target's (S61)", r.ScoreDisplay, r.ScoreSort, r.ScoreLabel, r.ScoreRated, r.Confidence)
+	}
+	if r.IdentityName != "" || r.IdentityFamily != "" || r.ScoreInherited {
+		t.Errorf("identity/inherited = %q %q %v, want none on an alias row", r.IdentityName, r.IdentityFamily, r.ScoreInherited)
 	}
 	want := []modelapi.AliasTarget{
 		{ID: "openrouter/c", Order: 1, ProviderID: "openrouter", Location: "cloud", State: modelapi.StateStopped, Context: 200000},
@@ -206,34 +206,130 @@ confidence = "high"
 	}
 }
 
-// TestAliasRowTierIsTheLowestAmongEqualOrders pins that equal-order targets
-// give the alias the lower of their tiers (targets with equal order share
-// the requests, measured on LiteLLM 1.109.1), so a picker never advertises an alias above what some of
-// its requests may get.
-func TestAliasRowTierIsTheLowestAmongEqualOrders(t *testing.T) {
-	ix, err := tiers.Parse([]byte(`
-[[models]]
-provider_id = "openrouter"
-model_name = "c"
-tier = "deep"
-code = "D"
-confidence = "high"
+// equalOrderAlias is aliasCfg with both targets at order 1 (cloud
+// openrouter/c listed first), built over the scorer rows given.
+func equalOrderAlias(t *testing.T, rows ...scorestest.Row) modelapi.Row {
+	t.Helper()
+	return equalOrderAliasScoring(t, scoringOf(scorestest.ForRows(t, rows...)))
+}
 
-[[models]]
-provider_id = "omlx"
-model_name = "a"
-tier = "quick"
-code = "Q"
-confidence = "low"
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
+// equalOrderAliasScoring is equalOrderAlias over a hand-built read, for a
+// read whose scores file the real parser notes about (scorestest.Build fails
+// the test on any note).
+func equalOrderAliasScoring(t *testing.T, sc *Scoring) modelapi.Row {
+	t.Helper()
 	cfg := aliasCfg()
 	cfg.Aliases[0].Targets[1].Order = 1
-	r := rowByID(t, BuildCatalog(cfg, aliasSnap(true), ix, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
-	if r.Tier != "quick" || r.TierCode != "Q" || r.Confidence != "low" {
-		t.Errorf("tier = %q %q %q, want quick", r.Tier, r.TierCode, r.Confidence)
+	return rowByID(t, BuildCatalog(cfg, aliasSnap(true), sc, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
+}
+
+// sortLessScoring is the request's read for an alias over openrouter/c and
+// omlx/a where the row named by sortLess ("provider/model") has a scores
+// entry with a display but no sort — scores.Parse keeps it and notes "no
+// usable sort", the note scorestest.Build refuses — and the other target's
+// identity has no scores entry at all. The catalog, the parse and the join
+// are the real ones: this is the entry modeltiers (Ruling P2) writes.
+func sortLessScoring(t *testing.T, sortLess string) *Scoring {
+	t.Helper()
+	cat := scorestest.ForRows(t,
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: scorestest.Scored("S1", 1)},
+		scorestest.Row{Provider: "omlx", Model: "a", Entry: scorestest.Scored("S2", 2)},
+	).Catalog
+	provider, model, _ := strings.Cut(sortLess, "/")
+	res := scores.Parse([]byte(`schema = 1
+scorer = "test"
+generated_at = "2026-11-29T12:00:00Z"
+
+[[models]]
+identity_name = "`+scorestest.IdentityOf(provider, model)+`"
+display = "S?"
+`), cat)
+	return &Scoring{Result: res, Catalog: cat, Join: scores.NewJoiner(cat, res.Index)}
+}
+
+// TestAliasRowScoreIsTheLowestSortAmongEqualOrders pins that equal-order
+// targets give the alias the score of the one with the lower sort (targets
+// with equal order share the requests, measured on LiteLLM 1.109.1), so a
+// picker never advertises an alias above what some of its requests may get.
+// The chosen target is a scored local row: its score_inherited and identity
+// keys stay on its own row.
+func TestAliasRowScoreIsTheLowestSortAmongEqualOrders(t *testing.T) {
+	hi := scorestest.Scored("D61", 61)
+	hi.Label, hi.Summary = "deep", "high"
+	lo := scorestest.Scored("Q30", 30)
+	lo.Label, lo.Summary, lo.Confidence = "quick", "low", "low"
+	r := equalOrderAlias(t,
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: hi},
+		scorestest.Row{Provider: "omlx", Model: "a", Entry: lo},
+	)
+	if r.ScoreDisplay != "Q30" || r.ScoreSort == nil || *r.ScoreSort != 30 || r.ScoreLabel != "quick" || r.ScoreSummary != "low" || r.Confidence != "low" || !r.ScoreRated {
+		t.Errorf("score = %q %v %q %q %q %v, want the sort-30 target's", r.ScoreDisplay, r.ScoreSort, r.ScoreLabel, r.ScoreSummary, r.Confidence, r.ScoreRated)
+	}
+	if r.IdentityName != "" || r.IdentityFamily != "" || r.ScoreInherited {
+		t.Errorf("identity/inherited = %q %q %v, want none copied from the local target", r.IdentityName, r.IdentityFamily, r.ScoreInherited)
+	}
+}
+
+// TestAliasRowUnscoredTargetIsLowest pins that an equal-order target with no
+// score ranks below every scored one: the alias then carries no score at all,
+// because some of its requests reach a model nobody scored.
+func TestAliasRowUnscoredTargetIsLowest(t *testing.T) {
+	r := equalOrderAlias(t,
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: scorestest.Scored("S61", 61)},
+		scorestest.Row{Provider: "omlx", Model: "a", NoEntry: true},
+	)
+	if r.ScoreDisplay != "" || r.ScoreSort != nil || r.ScoreLabel != "" || r.ScoreSummary != "" || r.ScoreRated || r.Confidence != "" {
+		t.Errorf("alias row = %+v, want no score field", r)
+	}
+}
+
+// TestAliasRowUnscoredTargetBeatsASortLessScoredOne pins contract section 4's
+// whole ranking: a target with no score is lowest — below a scored target
+// whose scorer wrote no sort (Ruling P2 keeps its display and sends no
+// score_sort) — so both target orders give the alias no score fields at all.
+// Ranking the two alike made the same alias show a different TIER cell for
+// its registry order, which order the gateway's requests do not follow.
+func TestAliasRowUnscoredTargetBeatsASortLessScoredOne(t *testing.T) {
+	for name, sortLess := range map[string]string{
+		"sort-less scored target listed first": "openrouter/c",
+		"unscored target listed first":         "omlx/a",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := equalOrderAliasScoring(t, sortLessScoring(t, sortLess))
+			if r.ScoreDisplay != "" || r.ScoreSort != nil || r.ScoreLabel != "" || r.ScoreSummary != "" || r.ScoreRated || r.Confidence != "" {
+				t.Errorf("alias row = %+v, want no score field", r)
+			}
+		})
+	}
+}
+
+// TestAliasRowCopiesRatedOfTheChosenTarget pins that score_rated comes with
+// the chosen target (addenda 7 and 20): the lowest sort wins even when it is
+// unrated, and the alias then says unrated, never the other target's rated.
+func TestAliasRowCopiesRatedOfTheChosenTarget(t *testing.T) {
+	unrated := scorestest.Scored("20", 20)
+	unrated.Rated = false
+	r := equalOrderAlias(t,
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: scorestest.Scored("S80", 80)},
+		scorestest.Row{Provider: "omlx", Model: "a", Entry: unrated},
+	)
+	if r.ScoreDisplay != "20" || r.ScoreSort == nil || *r.ScoreSort != 20 || r.ScoreRated {
+		t.Errorf("score = %q %v rated %v, want the unrated sort-20 target's", r.ScoreDisplay, r.ScoreSort, r.ScoreRated)
+	}
+}
+
+// TestAliasRowTiesKeepTheFirstListed pins the tie rule: of equal-order
+// targets with equal sorts the first listed gives the alias its score, so the
+// row does not change when the registry is re-read.
+func TestAliasRowTiesKeepTheFirstListed(t *testing.T) {
+	first, second := scorestest.Scored("S50", 50), scorestest.Scored("S50", 50)
+	first.Label, second.Label = "first", "second"
+	r := equalOrderAlias(t,
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: first},
+		scorestest.Row{Provider: "omlx", Model: "a", Entry: second},
+	)
+	if r.ScoreLabel != "first" {
+		t.Errorf("label = %q, want the first listed target's", r.ScoreLabel)
 	}
 }
 
@@ -263,27 +359,21 @@ func TestAliasRowContextWithheldWithAnUnknownTarget(t *testing.T) {
 }
 
 // TestAliasRowContextIsWithheldWhenACloudTargetHasNoRegistryWindow pins that a
-// cloud target's tiers window does not complete an alias: the alias row and
-// that target's entry read 0 until the registry gives the target a window.
+// cloud target's scores context ceiling does not complete an alias: the alias
+// row and that target's entry read 0 until the registry gives the target a
+// window.
 func TestAliasRowContextIsWithheldWhenACloudTargetHasNoRegistryWindow(t *testing.T) {
-	ix, err := tiers.Parse([]byte(`
-[[models]]
-provider_id = "openrouter"
-model_name = "c"
-context = 100000
-context_basis = "host"
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	e := scorestest.Scored("S61", 61)
+	e.ContextCeiling = 100000
+	sc := scoringOf(scorestest.ForRows(t, scorestest.Row{Provider: "openrouter", Model: "c", Entry: e}))
 	cfg := aliasCfg()
 	cfg.Models[0].ContextWindow = 0
-	r := rowByID(t, BuildCatalog(cfg, aliasSnap(true), ix, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
+	r := rowByID(t, BuildCatalog(cfg, aliasSnap(true), sc, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
 	if r.Context != 0 || r.Targets[0].Context != 0 || r.Targets[1].Context != 131072 {
 		t.Errorf("context = %d, targets = %+v, want the alias withheld (0) and openrouter/c unknown", r.Context, r.Targets)
 	}
 	cfg.Models[0].ContextWindow = 100000
-	r = rowByID(t, BuildCatalog(cfg, aliasSnap(true), ix, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
+	r = rowByID(t, BuildCatalog(cfg, aliasSnap(true), sc, testSessions(), nil, testNow, CatalogOptions{}), "alias/x")
 	if r.Context != 100000 {
 		t.Errorf("context = %d, want the minimum 100000 once the registry names it", r.Context)
 	}
@@ -291,25 +381,18 @@ context_basis = "host"
 
 // TestLocalRowCarriesRegistryWindow pins decision 6 on the model rows: every
 // row carries its registry context_window and nothing else (a local server
-// serves whatever it was started with, and a cloud row's tiers window is not
-// a window), so a row with no registry value reads 0 whatever tiers says.
+// serves whatever it was started with, and a scores context ceiling is not a
+// window), so a row with no registry value reads 0 whatever the ceiling says.
 func TestLocalRowCarriesRegistryWindow(t *testing.T) {
-	ix, err := tiers.Parse([]byte(`
-[[models]]
-provider_id = "omlx"
-model_name = "b"
-context = 32768
-context_basis = "host"
-
-[[models]]
-provider_id = "openrouter"
-model_name = "c"
-context = 100000
-context_basis = "host"
-`))
-	if err != nil {
-		t.Fatal(err)
+	ceiling := func(n int) scores.Entry {
+		e := scorestest.Scored("S61", 61)
+		e.ContextCeiling = n
+		return e
 	}
+	sc := scoringOf(scorestest.ForRows(t,
+		scorestest.Row{Provider: "omlx", Model: "b", Entry: ceiling(32768)},
+		scorestest.Row{Provider: "openrouter", Model: "c", Entry: ceiling(100000)},
+	))
 	cfg := testCfg(
 		config.Model{ID: "omlx/a", Family: "f", ProviderID: "omlx", ModelName: "a", ContextWindow: 65536},
 		config.Model{ID: "omlx/b", Family: "f", ProviderID: "omlx", ModelName: "b"},
@@ -317,7 +400,7 @@ context_basis = "host"
 	)
 	snap := aliasSnap(true)
 	snap.Entries = append(snap.Entries, omlxEntry("omlx/b", "b", true))
-	c := BuildCatalog(cfg, snap, ix, testSessions(), nil, testNow, CatalogOptions{})
+	c := BuildCatalog(cfg, snap, sc, testSessions(), nil, testNow, CatalogOptions{})
 	for id, want := range map[string]int{"omlx/a": 65536, "omlx/b": 0, "openrouter/c": 0} {
 		if got := rowByID(t, c, id).Context; got != want {
 			t.Errorf("%s: context = %d, want %d", id, got, want)

@@ -16,12 +16,12 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scorestest"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
-// newSupportTS is a test server whose Rank, TiersFile and Spend seams
-// mut sets.
+// newSupportTS is a test server whose Rank, Scoring and Spend seams mut sets.
 func newSupportTS(t *testing.T, mut func(*Deps)) (*Server, *httptest.Server) {
 	t.Helper()
 	d := (&fakeLife{snap: serverSnap()}).deps(serverCfg())
@@ -30,21 +30,23 @@ func newSupportTS(t *testing.T, mut func(*Deps)) (*Server, *httptest.Server) {
 }
 
 // TestCandidatesMapsRankAndFreshness pins that the endpoint maps each ranked
-// candidate to the wire type (score only when it exists, flags always a list)
-// and reports the tiers file's age and stale sources, because a client picks a
-// slot model from this list and must see how fresh the ratings are.
+// candidate to the wire type (score only when it exists, the scorer's label
+// and display, flags always a list) and reports the scores file's status and
+// stale sources, because a client picks a slot model from this list and must
+// see how fresh the scores are.
 func TestCandidatesMapsRankAndFreshness(t *testing.T) {
 	price := 1.5
-	gen := time.Date(2026, 11, 10, 8, 0, 0, 0, time.UTC)
 	_, ts := newSupportTS(t, func(d *Deps) {
-		d.Rank = func(*config.Config, tiers.Index, candidates.Query) []candidates.Candidate {
+		d.Rank = func(*config.Config, scores.Joiner, candidates.Query) []candidates.Candidate {
 			return []candidates.Candidate{
-				{ID: "omlx/a", Provider: "omlx", Location: "local", Tier: "strong", Confidence: "high", Score: 82.5, HasScore: true, Rated: true, OpenWeights: true, Context: 131072},
+				{ID: "omlx/a", Provider: "omlx", Location: "local", Label: "standard", ScoreDisplay: "S82", Confidence: "high", Score: 82.5, HasScore: true, Rated: true, OpenWeights: true, Context: 131072},
 				{ID: "openrouter/c", Provider: "openrouter", Location: "cloud", OutputPerMillion: &price, Flags: []string{"unrated"}},
 			}
 		}
-		d.TiersFile = func() (tiers.Index, tiers.Freshness, bool) {
-			return nil, tiers.Freshness{GeneratedAt: gen, StaleSources: []string{"lmarena"}}, true
+		d.Scoring = func() Scoring {
+			return Scoring{Result: scores.Result{Info: scores.Info{
+				Scorer: "modeltiers", GeneratedAt: "2026-11-10T08:00:00Z", StaleSources: []string{"lmarena"},
+			}}}
 		}
 	})
 	st, b := call(t, ts, "GET", "/control/v1/candidates", "")
@@ -55,14 +57,18 @@ func TestCandidatesMapsRankAndFreshness(t *testing.T) {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.TiersGenerated != "2026-11-10T08:00:00Z" || !reflect.DeepEqual(got.StaleSources, []string{"lmarena"}) {
-		t.Errorf("freshness = %q %v", got.TiersGenerated, got.StaleSources)
+	if want := (modelapi.ScoresInfo{Scorer: "modeltiers", GeneratedAt: "2026-11-10T08:00:00Z"}); got.Scores != want {
+		t.Errorf("scores = %+v, want %+v", got.Scores, want)
+	}
+	if !reflect.DeepEqual(got.StaleSources, []string{"lmarena"}) {
+		t.Errorf("stale sources = %v", got.StaleSources)
 	}
 	if len(got.Candidates) != 2 {
 		t.Fatalf("candidates = %+v", got.Candidates)
 	}
 	a, c := got.Candidates[0], got.Candidates[1]
-	if a.Score == nil || *a.Score != 82.5 || !a.Rated || !a.OpenWeights || a.Context != 131072 || a.Tier != "strong" {
+	if a.Score == nil || *a.Score != 82.5 || !a.Rated || !a.OpenWeights || a.Context != 131072 ||
+		a.Label != "standard" || a.ScoreDisplay != "S82" {
 		t.Errorf("first = %+v", a)
 	}
 	if c.Score != nil || c.OutputPerMillion == nil || *c.OutputPerMillion != 1.5 || !reflect.DeepEqual(c.Flags, []string{"unrated"}) {
@@ -73,17 +79,63 @@ func TestCandidatesMapsRankAndFreshness(t *testing.T) {
 	}
 }
 
-// TestCandidatesWithoutTiersFileOmitsGenerated pins that a missing tiers file
-// leaves tiers_generated out and stale_sources an empty list (J6), so a client
-// can tell "no file" from "old file".
-func TestCandidatesWithoutTiersFileOmitsGenerated(t *testing.T) {
+// TestCandidatesWithoutScoresIsAnEmptyStatus pins the answer of a server with
+// no scoring seam at all: an empty scores status and stale_sources an empty
+// list, never null, so a client can read both without a nil check.
+func TestCandidatesWithoutScoresIsAnEmptyStatus(t *testing.T) {
 	_, ts := newSupportTS(t, func(d *Deps) {
-		d.Rank = func(*config.Config, tiers.Index, candidates.Query) []candidates.Candidate { return nil }
-		d.TiersFile = func() (tiers.Index, tiers.Freshness, bool) { return nil, tiers.Freshness{}, false }
+		d.Rank = func(*config.Config, scores.Joiner, candidates.Query) []candidates.Candidate { return nil }
+		d.Scoring = nil
 	})
 	_, b := call(t, ts, "GET", "/control/v1/candidates", "")
-	if string(b) != `{"stale_sources":[],"candidates":[]}`+"\n" {
+	if string(b) != `{"scores":{},"stale_sources":[],"candidates":[]}`+"\n" {
 		t.Errorf("body = %s", b)
+	}
+}
+
+// TestCandidatesReportsTheProblem pins that a scores file that gives no
+// scores is explained on the wire (the problem line) rather than silently
+// listing every model unrated, and stale_sources stays an empty list.
+func TestCandidatesReportsTheProblem(t *testing.T) {
+	_, ts := newSupportTS(t, func(d *Deps) {
+		d.Rank = func(*config.Config, scores.Joiner, candidates.Query) []candidates.Candidate { return nil }
+		d.Scoring = func() Scoring {
+			return Scoring{Result: scores.Result{Info: scores.Info{Problem: "the file is missing"}}}
+		}
+	})
+	_, b := call(t, ts, "GET", "/control/v1/candidates", "")
+	var got modelapi.CandidateList
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Scores.Problem != "the file is missing" {
+		t.Errorf("problem = %q", got.Scores.Problem)
+	}
+	if !strings.Contains(string(b), `"stale_sources":[]`) {
+		t.Errorf("stale_sources must be []: %s", b)
+	}
+}
+
+// TestCandidatesRankGetsTheSeamsJoiner pins that the ranking joins rows
+// through the scoring seam's own Joiner (the one read for this request), so
+// the candidates and the status they are shown with come from one read.
+func TestCandidatesRankGetsTheSeamsJoiner(t *testing.T) {
+	built := scorestest.ForRows(t, scorestest.Row{Provider: "omlx", Model: "a", Entry: scorestest.Scored("S82", 82.5)})
+	var joined scores.Joined
+	_, ts := newSupportTS(t, func(d *Deps) {
+		d.Scoring = func() Scoring { return Scoring{Result: built.Result, Catalog: built.Catalog, Join: built.Join} }
+		d.Rank = func(_ *config.Config, join scores.Joiner, _ candidates.Query) []candidates.Candidate {
+			if join != nil {
+				joined = join("omlx", "a")
+			}
+			return nil
+		}
+	})
+	if st, b := call(t, ts, "GET", "/control/v1/candidates", ""); st != 200 {
+		t.Fatalf("status %d: %s", st, b)
+	}
+	if !joined.Scored || joined.Entry.Display != "S82" {
+		t.Errorf("Rank's joiner gave %+v, want the seam's scored omlx/a", joined)
 	}
 }
 
@@ -91,7 +143,7 @@ func TestCandidatesWithoutTiersFileOmitsGenerated(t *testing.T) {
 // near is a 400 bad_request, and per_provider must be a non-negative integer.
 func TestCandidatesPerProviderNeedsNear(t *testing.T) {
 	_, ts := newSupportTS(t, func(d *Deps) {
-		d.Rank = func(*config.Config, tiers.Index, candidates.Query) []candidates.Candidate { return nil }
+		d.Rank = func(*config.Config, scores.Joiner, candidates.Query) []candidates.Candidate { return nil }
 	})
 	st, b := call(t, ts, "GET", "/control/v1/candidates?per_provider=2", "")
 	wantAPIError(t, st, b, http.StatusBadRequest, modelapi.CodeBadRequest)
@@ -108,7 +160,7 @@ func TestCandidatesPerProviderNeedsNear(t *testing.T) {
 // client whose flag rendered empty would silently get every candidate).
 func TestCandidatesOpenOnlyIsABoolean(t *testing.T) {
 	_, ts := newSupportTS(t, func(d *Deps) {
-		d.Rank = func(*config.Config, tiers.Index, candidates.Query) []candidates.Candidate { return nil }
+		d.Rank = func(*config.Config, scores.Joiner, candidates.Query) []candidates.Candidate { return nil }
 	})
 	for _, v := range []string{"", "maybe"} {
 		st, b := call(t, ts, "GET", "/control/v1/candidates?open_only="+v, "")
@@ -121,7 +173,7 @@ func TestCandidatesOpenOnlyIsABoolean(t *testing.T) {
 func TestCandidatesQueryReachesRank(t *testing.T) {
 	var got candidates.Query
 	_, ts := newSupportTS(t, func(d *Deps) {
-		d.Rank = func(_ *config.Config, _ tiers.Index, q candidates.Query) []candidates.Candidate {
+		d.Rank = func(_ *config.Config, _ scores.Joiner, q candidates.Query) []candidates.Candidate {
 			got = q
 			return nil
 		}

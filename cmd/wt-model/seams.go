@@ -18,6 +18,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
@@ -157,6 +158,11 @@ type seams struct {
 	// identityLoad is the identity catalog: the shipped one merged with the
 	// overlay in the wt-model home (identity.Load over DefaultOverlayPath).
 	identityLoad func() identity.Loaded
+	// scoresLoad reads the scores file against the catalog identityLoad
+	// returned, for `wt-model model list`'s scores notes (realScoresLoad;
+	// model_list.go). testHost reads no file: it returns the zero Result,
+	// which prints nothing.
+	scoresLoad func(cat *identity.Catalog) scores.Result
 	// identityNow is the clock `identity add` stamps into the overlay.
 	identityNow func() time.Time
 
@@ -187,6 +193,7 @@ func newHost() *host {
 		usageNow:        time.Now,
 		identityNow:     time.Now,
 		identityLoad:    func() identity.Loaded { return identity.Load(identity.DefaultOverlayPath()) },
+		scoresLoad:      realScoresLoad,
 		usageQuery:      realUsageQuery,
 		clientSessions:  aliasSessionReader,
 		ollamaWaitDelay: defaultOllamaWaitDelay,

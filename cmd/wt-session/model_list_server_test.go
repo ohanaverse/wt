@@ -17,13 +17,15 @@ const modelListServerFixture = "../../../docs/contracts/model-list.server.sample
 func floatp(f float64) *float64 { return &f }
 
 // serverListRows are the catalog rows the fixture documents: a running local
-// model with a tier, a priced cloud model, a stopped one, a blocked one and an
+// model with a score, a priced cloud model, a stopped one, a blocked one and an
 // alias over two of them (#596).
 func serverListRows() []modelapi.Row {
 	return []modelapi.Row{
 		{ID: "omlx/qwen3.8-27b", GatewayID: "omlx/qwen3.8-27b", Order: 1, Routed: boolp(true), Family: "qwen3.8", ProviderID: "omlx",
 			ModelName: "qwen3.8-27b", Location: "local", Tags: []string{"code"}, Registered: true, State: modelapi.StateRunning,
-			Action: modelapi.ActionLaunch, Tier: "strong", TierCode: "A", Confidence: "high", Aligned: floatp(71.5), TierSources: 4,
+			Action: modelapi.ActionLaunch, IdentityName: "qwen3.8-27b", IdentityFamily: "qwen3.8", Confidence: "high",
+			ScoreLabel: "standard", ScoreDisplay: "S39", ScoreSort: floatp(39.4), ScoreSummary: "score 39 (3 sources) · high confidence",
+			ScoreRated: true, ScoreInherited: true,
 			Context: 131072, Protocols: []string{"anthropic", "openai"}, Sessions: 2},
 		{ID: "openrouter/z-ai/glm-5.3", GatewayID: "openrouter/z-ai/glm-5.3", Order: 2, Routed: boolp(true), Family: "glm", ProviderID: "openrouter",
 			ModelName: "z-ai/glm-5.3", Location: "cloud", Tags: []string{"code", "cheap"}, Registered: true, State: modelapi.StateRunning,
@@ -60,9 +62,65 @@ func serverListRig(t *testing.T) (*app, *fakeModelServer) {
 	f := newFakeModelServer(t, serverListRows()...)
 	f.Generated = "2026-11-16T10:00:00Z"
 	f.Providers = map[string]string{"omlx": "ok", "openrouter": "ok", "ollama": "unreachable"}
+	f.Scores = modelapi.ScoresInfo{Scorer: "modeltiers", GeneratedAt: "2026-11-29T12:00:00Z"}
 	a := pointAtFake(t, f, "")
 	a.hooks.newClient = fastModelClient
 	return a, f
+}
+
+// TestModelListServerTierCellFallsBackToTheDisplay pins Ruling P6: the plain
+// table's TIER cell is the scorer's label, else its display text, else "-",
+// and a string with an escape sequence in it is printed flattened (the
+// server is a remote party; the cell goes through cli.VisibleID).
+func TestModelListServerTierCellFallsBackToTheDisplay(t *testing.T) {
+	cases := []struct {
+		name string
+		row  modelapi.Row
+		want string
+	}{
+		{"label", modelapi.Row{ScoreLabel: "standard", ScoreDisplay: "S39"}, "standard"},
+		{"display only", modelapi.Row{ScoreDisplay: "S39"}, "S39"},
+		{"neither", modelapi.Row{}, "-"},
+		{"escape in the label", modelapi.Row{ScoreLabel: "a\x1b[31mb"}, `a\x1b[31mb`},
+		{"escape in the display", modelapi.Row{ScoreDisplay: "S\x1b[0m"}, `S\x1b[0m`},
+	}
+	for _, c := range cases {
+		if got := scoreCell(c.row); got != c.want {
+			t.Errorf("%s: cell = %q, want %q", c.name, got, c.want)
+		}
+	}
+	// The same cell is what the listing prints for a row with a display only.
+	f := newFakeModelServer(t, modelapi.Row{ID: "omlx/m", GatewayID: "omlx/m", Order: 1, ProviderID: "omlx", ModelName: "m", Location: "local",
+		State: modelapi.StateRunning, Action: modelapi.ActionLaunch, ScoreDisplay: "S39", Protocols: []string{}})
+	a := pointAtFake(t, f, "")
+	a.hooks.newClient = fastModelClient
+	out, _, err := runModelListCmd(t, a, "--server")
+	if err != nil || !strings.Contains(strings.Join(strings.Fields(out), " "), "omlx/m running local S39 0") {
+		t.Errorf("err %v, output:\n%s", err, out)
+	}
+}
+
+// TestModelListServerJSONCarriesTheScoresStatus proves the document's
+// "scores" member is always present beside "providers": the catalog's
+// ScoresInfo as the server sent it, and an empty object when it sent none, so
+// a script reads why every score is "-" without a second call.
+func TestModelListServerJSONCarriesTheScoresStatus(t *testing.T) {
+	a, _ := serverListRig(t)
+	out, _, err := runModelListCmd(t, a, "--server", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Scores map[string]string `json:"scores"`
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Scores["scorer"] != "modeltiers" || doc.Scores["generated_at"] != "2026-11-29T12:00:00Z" {
+		t.Errorf("scores = %v (%v)", doc.Scores, err)
+	}
+	a2 := pointAtFake(t, newFakeModelServer(t), "")
+	out, _, err = runModelListCmd(t, a2, "--server", "--json")
+	if err != nil || !strings.Contains(out, `"scores": {}`) {
+		t.Errorf("empty status: err %v, output %s", err, out)
+	}
 }
 
 // runModelListCmd runs `model list args…` under wt, returning stdout, stderr and the error.
@@ -83,7 +141,8 @@ func runModelListCmd(t *testing.T, a *app, args ...string) (string, string, erro
 // read strictly: every member of the document and of each row is one the wire
 // types name. It is the session's catalog view, not the host registry's
 // `model list --json` (that fixture is model-list.sample.json), so a drift
-// here must not touch what modeltiers reads.
+// here must not touch what modeltiers reads. The rows carry the score fields
+// and the document a "scores" member beside "providers".
 func TestModelListServerMatchesTheFixture(t *testing.T) {
 	a, _ := serverListRig(t)
 	raw, err := os.ReadFile(modelListServerFixture)
@@ -104,18 +163,19 @@ func TestModelListServerMatchesTheFixture(t *testing.T) {
 		t.Errorf("not one two-space-indented document (J1):\n%s", out)
 	}
 	var doc struct {
-		Version   int               `json:"version"`
-		Schema    int               `json:"schema"`
-		Generated string            `json:"generated"`
-		Providers map[string]string `json:"providers"`
-		Rows      []modelapi.Row    `json:"rows"`
+		Version   int                 `json:"version"`
+		Schema    int                 `json:"schema"`
+		Generated string              `json:"generated"`
+		Providers map[string]string   `json:"providers"`
+		Scores    modelapi.ScoresInfo `json:"scores"`
+		Rows      []modelapi.Row      `json:"rows"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&doc); err != nil {
 		t.Fatalf("fixture: %v", err)
 	}
-	if doc.Version != 1 || doc.Schema != modelapi.SchemaVersion || doc.Generated == "" || len(doc.Providers) == 0 || len(doc.Rows) != 6 {
+	if doc.Version != 1 || doc.Schema != modelapi.SchemaVersion || doc.Generated == "" || len(doc.Providers) == 0 || doc.Scores.Scorer == "" || len(doc.Rows) != 6 {
 		t.Errorf("fixture says %+v", doc)
 	}
 	// An empty catalog still has "rows": [] and every row's slices are arrays.
@@ -174,7 +234,7 @@ func TestModelListServerPlainColumns(t *testing.T) {
 		t.Errorf("header = %q", got)
 	}
 	want := map[string]string{
-		"omlx/qwen3.8-27b":        "omlx/qwen3.8-27b running local strong 2",
+		"omlx/qwen3.8-27b":        "omlx/qwen3.8-27b running local standard 2",
 		"openrouter/z-ai/glm-5.3": "openrouter/z-ai/glm-5.3 running cloud - 0",
 		"omlx/gemma4-9b":          "omlx/gemma4-9b stopped local - 0",
 		"ollama/old-model":        "ollama/old-model blocked local - 0",

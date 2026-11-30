@@ -35,7 +35,7 @@ func ToModel(r modelapi.Row) config.Model {
 	}
 	// Every row's window: the model's own registry context_window, whatever
 	// its location, or an alias's minimum over its targets (0 when one has
-	// none). Never tiers.toml. The server decides; claude's window rules
+	// none). Never a scorer's file. The server decides; claude's window rules
 	// read it (#626).
 	m.HostContext = r.Context
 	if r.Context <= 0 && r.Kind == modelapi.KindAlias {

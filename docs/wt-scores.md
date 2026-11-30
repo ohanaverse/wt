@@ -1,7 +1,5 @@
 # The scores file (`scores.toml`, schema 1)
 
-Status: the parser and this format exist; nothing reads the file yet (the picker, the catalog and the candidates report switch over in the cutover stack).
-
 A **scores file** is how a scorer tells wt what it thinks of each model, as
 guidance: a short cell for the picker (`S44`), a number to sort by, a label and
 a one-line summary. wt only reads the file. It never writes it, computes a
@@ -146,8 +144,10 @@ A model with no entry shows no score. Nothing in wt rates a model itself.
 The reader never fails: a file that gives no scores is a result that is not
 usable, with one line saying why. The lines are fixed text and none names the
 file's path: the line travels to session machines, and a path is host-side
-information. The host-side `wt-model model list` shows the path beside the
-line once the cutover lands; nothing prints either yet.
+information. The host-side `wt-model model list` prints the line on stderr as
+`scores: <problem> (read <path>)`, followed by one `scores: ...` line per note
+([wt-model.md](wt-model.md)); a clean file prints nothing. A session sees only
+the path-free line, as the `problem` of the wire's `scores` status.
 
 | situation | the one line |
 |---|---|
@@ -208,9 +208,11 @@ untouched.
 6. Put private working under `[models.details]` or in tables of your own.
 7. Write the file to a temporary name and rename it over the target, so a
    reader never sees half a file and the size or time normally changes.
-8. Check the result against this page and the fixture; once the cutover lands,
-   `wt-model model list` shows the score each row is given and says why when
-   the file gives none.
+8. Check the result against this page and the fixture. `wt-model serve` reads
+   the file on every request and `wt-model model list` reads it on every run;
+   the second says on stderr why a file gives no scores, or names the entries
+   it dropped, and the picker's TIER column shows the `display` of each row
+   the file scores.
 
 ## Example
 

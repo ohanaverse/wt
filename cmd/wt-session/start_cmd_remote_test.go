@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
@@ -276,5 +277,66 @@ func TestStartRemoteReplaceFlagIsSentWithTheFirstJob(t *testing.T) {
 		if len(got) != 1 || got[0] != allow {
 			t.Errorf("allow=%v: AllowReplace of the start requests = %v, want one request carrying it", allow, got)
 		}
+	}
+}
+
+// startPicked is what the stubbed `wt start` picker was handed.
+type startPicked struct {
+	rows   []modelapi.Row
+	scores modelapi.ScoresInfo
+	calls  int
+}
+
+// stubStartPicker replaces `wt start`'s picker with one that records what it
+// was handed and cancels, until the test ends.
+func stubStartPicker(t *testing.T) *startPicked {
+	t.Helper()
+	got := &startPicked{}
+	old := pickStartModelTUI
+	pickStartModelTUI = func(rows []modelapi.Row, scores modelapi.ScoresInfo, _ themes.Theme) (config.Model, bool, error) {
+		got.rows, got.scores = rows, scores
+		got.calls++
+		return config.Model{}, false, nil
+	}
+	t.Cleanup(func() { pickStartModelTUI = old })
+	return got
+}
+
+// TestStartPickerIsOfferedTheLocalRows pins that `wt start` with no id hands
+// its picker the catalog's local rows as the model server sent them, in the
+// server's order and with their score fields, and no cloud row: the picker
+// shows and sorts by the scores and honors each row's state and action.
+func TestStartPickerIsOfferedTheLocalRows(t *testing.T) {
+	q := localRow("omlx/q", modelapi.StateRunning, modelapi.ActionLaunch, nil)
+	sort := 31.2
+	q.ScoreDisplay, q.ScoreSort, q.ScoreRated = "Q31", &sort, true
+	p := localRow("omlx/p", modelapi.StateStopped, modelapi.ActionStart, nil)
+	p.Order = 2
+	_, ms := startRig(t, wireRow("openrouter/a", modelapi.ActionLaunch, 3), p, q)
+	stubStdinTTY(t, true)
+	got := stubStartPicker(t)
+	err := runStartRemote(context.Background(), &bytes.Buffer{}, ms, themes.Default, "", false, fixedAnswerer{})
+	if err == nil || !strings.Contains(err.Error(), "model selection cancelled") {
+		t.Fatalf("err = %v, want the cancelled pick", err)
+	}
+	if got.calls != 1 || len(got.rows) != 2 || got.rows[0].ID != "omlx/q" || got.rows[1].ID != "omlx/p" {
+		t.Fatalf("picker handed %+v, want omlx/q then omlx/p", got.rows)
+	}
+	if r := got.rows[0]; r.State != modelapi.StateRunning || r.ScoreDisplay != "Q31" || r.ScoreSort == nil || *r.ScoreSort != 31.2 || !r.ScoreRated {
+		t.Errorf("omlx/q handed as %+v, want its state and score as the server sent them", r)
+	}
+}
+
+// TestStartPickerIsOfferedTheCatalogsScores pins Ruling P5 for `wt start`:
+// the picker is handed the scores status of the catalog the command read, so
+// a catalog with no scores file says why in the picker.
+func TestStartPickerIsOfferedTheCatalogsScores(t *testing.T) {
+	r, ms := startRig(t, localRow("omlx/q", modelapi.StateStopped, modelapi.ActionStart, nil))
+	r.f.Scores = modelapi.ScoresInfo{Problem: "no scores file"}
+	stubStdinTTY(t, true)
+	got := stubStartPicker(t)
+	_ = runStartRemote(context.Background(), &bytes.Buffer{}, ms, themes.Default, "", false, fixedAnswerer{})
+	if want := (modelapi.ScoresInfo{Problem: "no scores file"}); got.calls != 1 || got.scores != want {
+		t.Errorf("picker handed scores %+v (%d calls), want %+v once", got.scores, got.calls, want)
 	}
 }

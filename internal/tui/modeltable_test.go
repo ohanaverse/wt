@@ -173,6 +173,22 @@ func TestRenderTableShowsALoadingModelAsLoad(t *testing.T) {
 	}
 }
 
+// resolvedAt is r with its clock set to at, its price in force then
+// (config.ModelCost.PriceAt over the model's cost.time_prices rows, as the
+// model server resolves a catalog row's price) and whether that price varies
+// (ModelCost.TimePriced) set on the fields wireTableRows fills from the wire.
+// These rendering tests resolve it here so the cells can be checked against
+// real schedules; the picker itself resolves no price. The zero time is a row
+// with no clock.
+func (r tableRow) resolvedAt(at time.Time) tableRow {
+	r.at, r.in, r.timed = at, config.PriceInForce{}, false
+	if !at.IsZero() {
+		cost := r.costModel().Cost
+		r.in, r.timed = cost.PriceAt(at), cost.TimePriced()
+	}
+	return r
+}
+
 // timedTableRows is a picker holding the two kinds of time-priced model wt
 // knows, with the rows `wt-model cloud-sync` stores for each, and one model with a
 // single price: an openrouter model whose flat price is its dear level and
@@ -196,13 +212,13 @@ func timedTableRows(at time.Time) []tableRow {
 	return []tableRow{
 		tableRow{Row: catalog.Row{Model: config.Model{ID: "openrouter/deepseek--deepseek-v4-pro-0813", Family: "deepseek", Cost: config.ModelCost{
 			InputPricePerMillion: f64(1.32), CachePricePerMillion: f64(0.044), OutputPricePerMillion: f64(3.96), TimePrices: []config.TimePrice{openrouter}}},
-			Location: config.LocationCloud, Status: catalog.StatusOK}}.pricedAt(at),
+			Location: config.LocationCloud, Status: catalog.StatusOK}}.resolvedAt(at),
 		tableRow{Row: catalog.Row{Model: config.Model{ID: "ollama/glm-5.3:cloud", Family: "glm", Cost: config.ModelCost{
 			InputPricePerMillion: f64(0.5), CachePricePerMillion: f64(0.05), OutputPricePerMillion: f64(2), TimePrices: []config.TimePrice{offpeak}}},
-			Location: config.LocationCloud, Status: catalog.StatusOK}}.pricedAt(at),
+			Location: config.LocationCloud, Status: catalog.StatusOK}}.resolvedAt(at),
 		tableRow{Row: catalog.Row{Model: config.Model{ID: "openrouter/z-ai--glm-5.2", Family: "glm", Cost: config.ModelCost{
 			InputPricePerMillion: f64(0.06), CachePricePerMillion: f64(0.059), OutputPricePerMillion: f64(6)}},
-			Location: config.LocationCloud, Status: catalog.StatusOK}}.pricedAt(at),
+			Location: config.LocationCloud, Status: catalog.StatusOK}}.resolvedAt(at),
 	}
 }
 
@@ -291,7 +307,7 @@ func TestRenderTableShowsThePriceInForce(t *testing.T) {
 	// stays COST and the column stays as wide as its cells.
 	bare := timedTableRows(deepseekDear)[:1]
 	bare[0].Model.Cost.InputPricePerMillion, bare[0].Model.Cost.CachePricePerMillion, bare[0].Model.Cost.OutputPricePerMillion = nil, nil, nil
-	bare[0] = bare[0].pricedAt(deepseekDear)
+	bare[0] = bare[0].resolvedAt(deepseekDear)
 	tbl := renderTable(bare, "", nil, "")
 	if got := costCellOf(t, tbl, deepseek); got != "-~  " || strings.Contains(tbl.header, "varies") {
 		t.Errorf("rows only, outside their windows: COST = %q, header %q; want \"-~\" under a plain COST heading", got, tbl.header)
@@ -302,7 +318,7 @@ func TestRenderTableShowsThePriceInForce(t *testing.T) {
 	// `wt-model model list` is where the row is named.
 	odd := timedTableRows(deepseekDear)[:1]
 	odd[0].Model.Cost.TimePrices[0].Windows = []config.CostWindow{{Days: []string{"mon"}, Start: "9:00", End: "17:00"}}
-	odd[0] = odd[0].pricedAt(deepseekDear)
+	odd[0] = odd[0].resolvedAt(deepseekDear)
 	tbl = renderTable(odd, "", nil, "")
 	if got := costCellOf(t, tbl, deepseek); got != " 1.3200  0.0440  3.9600" || strings.Contains(tbl.header, "~") {
 		t.Errorf("a row that is not applied: COST = %q, header %q; want the flat price unmarked under a plain COST heading", got, tbl.header)
@@ -314,11 +330,11 @@ func TestRenderTableShowsThePriceInForce(t *testing.T) {
 	night := timedTableRows(deepseekDear)[:1]
 	night[0].Model.Cost.TimePrices = []config.TimePrice{{Label: "night", Timezone: "UTC", OutputPricePerMillion: f64(1.5),
 		Windows: []config.CostWindow{{Days: []string{"sun"}, Start: "22:00", End: "06:00"}}}}
-	night[0] = night[0].pricedAt(deepseekDear)
+	night[0] = night[0].resolvedAt(deepseekDear)
 	if got := costCellOf(t, renderTable(night, "", nil, ""), deepseek); got != " 1.3200  0.0440  1.5000~" {
 		t.Errorf("a window past midnight, the morning after its day: COST = %q, want the night price, marked", got)
 	}
-	night[0] = night[0].pricedAt(ollamaPeak)
+	night[0] = night[0].resolvedAt(ollamaPeak)
 	if got := costCellOf(t, renderTable(night, "", nil, ""), deepseek); got != " 1.3200  0.0440  3.9600~" {
 		t.Errorf("a window past midnight, outside it: COST = %q, want the flat price, marked", got)
 	}

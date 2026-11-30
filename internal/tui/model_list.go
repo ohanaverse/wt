@@ -60,14 +60,19 @@ type modelItem struct {
 	// window is the row's context window as the mode line names it ("ctx
 	// 262k", windowNote); "" when unknown or for a profile row.
 	window string
-	// tier is the row's rating in the tiers file as the mode line names it
-	// for the highlighted row, longest form first (tiers.Entry.Notes); nil
-	// for a row with no rating.
+	// tier is the row's score as the mode line names it for the highlighted
+	// row, longest form first (scoreView.notes: the scorer's label and
+	// summary); nil when the scorer wrote neither.
 	tier []string
+	// scoresNote is the catalog's scores problem as the mode line's last
+	// rung ("scores: no scores file", scoresNote), the same on every row of
+	// the table; "" when the scores are fine.
+	scoresNote string
 	// profile is set on a slot-profile row; model then holds only the row id.
 	profile *catalog.ProfileRow
-	// slotTiers is a slot-profile row's slots' short forms (tiers.Entry.Short), by slot, for the
-	// slots whose model is rated (slotLine).
+	// slotTiers is a slot-profile row's slots' scores as the slot line shows
+	// them (scoreView.short), by slot, for the slots whose model is rated
+	// (slotLine).
 	slotTiers map[string]string
 }
 

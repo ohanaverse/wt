@@ -2,6 +2,7 @@ package modelserver
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 
@@ -15,12 +16,15 @@ import (
 // from the model rows already built: id and gateway id are the alias id,
 // provider and family "alias", the name after "alias/" its model name (what
 // claude labels a slot with), registered, ordered from orderBase in file
-// order, with its targets, the window windows.Alias allows, the tier of its
-// lowest-order target (a redirect row, #687, carries its target alias's targets,
-// window and tier and names it in RedirectTo; it stays launchable) (the lowest tier among equal orders) and no price. A
-// malformed alias, or one config.AliasFault rejects, is a block row naming
-// its fault; one whose id lacks the alias/ prefix gets no row (servedAliasID:
-// the id may be a model's, whose own row stands). routed is the gateway's id set (nil: unknown, read as routed).
+// order, with its targets, the window windows.Alias allows, the score fields
+// of one lowest-order target (copyScore: the lowest sort among equal orders;
+// never identity keys or score_inherited) and no price. A redirect row, #687,
+// carries its target alias's targets, window and score and names it in
+// RedirectTo; it stays launchable. A malformed alias, or one
+// config.AliasFault rejects, is a block row naming its fault; one whose id
+// lacks the alias/ prefix gets no row (servedAliasID: the id may be a
+// model's, whose own row stands). routed is the gateway's id set (nil:
+// unknown, read as routed).
 func aliasRows(cfg *config.Config, models []modelapi.Row, sessions *sessionreg.Registry, routed map[string]bool, orderBase int) []modelapi.Row {
 	if len(cfg.Aliases) == 0 {
 		return nil
@@ -68,7 +72,7 @@ func aliasRows(cfg *config.Config, models []modelapi.Row, sessions *sessionreg.R
 		}
 		row.Context, _ = windows.Alias(cfg, a)
 		row.Protocols = sharedProtocols(row.Targets, rows)
-		copyTier(&row, row.Targets, rows)
+		copyScore(&row, row.Targets, rows)
 		if fault := config.AliasFault(cfg, a); fault != nil {
 			row.State, row.Action, row.BlockReason = modelapi.StateBlocked, modelapi.ActionBlock, fault.Error()
 		} else {
@@ -174,15 +178,15 @@ func lowestOrder(targets []modelapi.AliasTarget) int {
 	return low
 }
 
-// tierRank orders tier codes from lowest to highest: quick, standard, deep,
-// marathon; an unrated target (no code) ranks below them all.
-func tierRank(code string) int {
-	return strings.Index("QSDM", code) + 1
-}
-
-// copyTier gives the alias row the tier fields of its lowest-order target,
-// the lowest-ranked one among targets that share that order.
-func copyTier(row *modelapi.Row, targets []modelapi.AliasTarget, rows map[string]modelapi.Row) {
+// copyScore gives the alias row the score fields (display, sort, label,
+// summary, rated, confidence) of one target: among the targets with the
+// lowest order, the one with the lowest score_sort, where a target with no
+// score ranks lowest of all — below a scored target whose scorer wrote no
+// sort (Ruling P2 keeps that one's display and sends no score_sort) — and
+// ties keep the first listed. Targets with equal order share the requests, so
+// the alias never advertises more than some of them get. Identity keys and
+// score_inherited are the target's own and are never copied.
+func copyScore(row *modelapi.Row, targets []modelapi.AliasTarget, rows map[string]modelapi.Row) {
 	if len(targets) == 0 {
 		return
 	}
@@ -193,15 +197,36 @@ func copyTier(row *modelapi.Row, targets []modelapi.AliasTarget, rows map[string
 		if !ok || t.Order != low {
 			continue
 		}
-		if pick == nil || tierRank(r.TierCode) < tierRank(pick.TierCode) {
+		if pick == nil || scoreRank(r) < scoreRank(*pick) {
 			pick = &r
 		}
 	}
 	if pick == nil {
 		return
 	}
-	row.Tier, row.TierCode, row.Confidence = pick.Tier, pick.TierCode, pick.Confidence
-	row.Aligned, row.TierSources = pick.Aligned, pick.TierSources
+	row.ScoreDisplay, row.ScoreLabel, row.ScoreSummary = pick.ScoreDisplay, pick.ScoreLabel, pick.ScoreSummary
+	row.ScoreRated, row.Confidence = pick.ScoreRated, pick.Confidence
+	row.ScoreSort = nil
+	if pick.ScoreSort != nil {
+		v := *pick.ScoreSort
+		row.ScoreSort = &v
+	}
+}
+
+// scoreRank is a row's place in copyScore's ordering: minus infinity for a
+// row with no score_display (no score: contract section 4's lowest), minus
+// the largest float for a display with no score_sort (scored, the scorer
+// wrote no sort: kept, sorts last, and still above the unscored), else the
+// sort itself. The two no-sort cases must stay distinguishable or the pick
+// follows the targets' registry order.
+func scoreRank(r modelapi.Row) float64 {
+	if r.ScoreDisplay == "" {
+		return math.Inf(-1)
+	}
+	if r.ScoreSort == nil {
+		return -math.MaxFloat64
+	}
+	return *r.ScoreSort
 }
 
 // sharedProtocols is the protocols every target speaks, in the first

@@ -14,6 +14,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
 	"github.com/spf13/cobra"
 )
@@ -44,6 +45,12 @@ func modelListCmd(h *host) *cobra.Command {
 			"catalog (`wt-model identity`), both \"\" for a row the catalog does not list;\n" +
 			"the text listing says how many rows have none. A problem found while\n" +
 			"reading the catalog is one line on stderr, with --json too.\n\n" +
+			"The scores file the command read, and why it is empty when it is, are lines\n" +
+			"on stderr as well, with --json too: `scores: <problem> (read <path>)`, then one\n" +
+			"line per note (an entry dropped, a warning about the [scoring] table). A usable\n" +
+			"file with nothing to say prints nothing. The path is WT_SCORES_FILE, else\n" +
+			"[scoring] file in the wt-model home's config.toml, else scores.toml in the\n" +
+			"local-ai config directory.\n\n" +
 			"A model whose fetch or draft is malformed in the registry (not a table, or a\n" +
 			"repo or local_path that is not a string) is still listed, with that value\n" +
 			"read as absent; a line on stderr names the row and the problem, and --json\n" +
@@ -65,12 +72,62 @@ func modelListCmd(h *host) *cobra.Command {
 			// in both modes, so --json's stdout stays the document alone.
 			loaded := h.identityLoad()
 			printIdentityNotes(cmd.ErrOrStderr(), loaded.Notes)
+			// The scores file is read against the same catalog (one identity
+			// read per run); what it says goes to stderr in both modes.
+			printScoresNotes(cmd.ErrOrStderr(), h.scoresLoad(&loaded.Catalog))
 			ids := identityLookup(loaded)
 			return runModelListWith(cmd.OutOrStdout(), cmd.ErrOrStderr(), h.probeInventory, cfg, asJSON, h.stdoutWidth(), ids)
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "machine-readable output, with size_bytes and path for every row")
 	return c
+}
+
+// realScoresLoad is the host's scoresLoad: the scores file against cat. The
+// path is scores.Path over the home's [scoring] file, and the [scoring] table
+// is read on every call (config.ScoringSettings), so an edit shows on the next
+// listing, as it does on the next request of serve. config.ScoringFile drops
+// the table's warnings; this reads the settings itself so that a value it
+// refused is one note here (ruling R9): a warning, or a config.toml that does
+// not parse (the error is value-free), each prefixed "scores: ", ahead of the
+// file's own notes. Either way the default path takes over, as serve's does.
+func realScoresLoad(cat *identity.Catalog) scores.Result {
+	sh, warns, err := config.ScoringSettings()
+	var pre []string
+	if err != nil {
+		pre = append(pre, "scores: "+err.Error()+"; the default scores file is used")
+		sh = config.ScoringHome{}
+	}
+	for _, w := range warns {
+		pre = append(pre, "scores: "+w)
+	}
+	res := scores.Load(scores.Path(sh.File), cat)
+	if len(pre) > 0 {
+		// A fresh slice: res.Notes may be the process cache's own.
+		res.Notes = append(pre, res.Notes...)
+	}
+	return res
+}
+
+// printScoresNotes writes what the scores read has to say to errOut: one
+// "scores: <problem> (read <path>)" line when the file is unusable or the
+// scorer's catalog_version disagrees (the path, which only this host command
+// shows, is dropped with its parenthesis when empty; a "scores: " already in
+// the problem is not doubled), then each note. Every string goes through
+// cli.VisibleID, so a control sequence in a file path or a scorer's text never
+// reaches the terminal. A clean result prints nothing. Result.Notes is
+// already bounded by the parser and is not bounded again.
+func printScoresNotes(errOut io.Writer, res scores.Result) {
+	if p := res.Info.Problem; p != "" {
+		line := "scores: " + strings.TrimPrefix(cli.VisibleID(p), "scores: ")
+		if res.Path != "" {
+			line += " (read " + cli.VisibleID(res.Path) + ")"
+		}
+		fmt.Fprintln(errOut, line)
+	}
+	for _, n := range res.Notes {
+		fmt.Fprintln(errOut, cli.VisibleID(n))
+	}
 }
 
 // modelListJSON is `wt-model model list --json`'s one document.

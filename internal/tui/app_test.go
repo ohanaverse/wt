@@ -1266,7 +1266,7 @@ func TestModelSelectorWrapsInAppAndStandalone(t *testing.T) {
 	cfg := modelTestConfig()
 
 	// Standalone start picker.
-	pm := newPickModel(pickModels(), themes.Default)
+	pm := newPickModel(pickRows(), modelapi.ScoresInfo{}, themes.Default)
 	if !pm.list.InfiniteScrolling {
 		t.Fatal("standalone picker does not wrap (InfiniteScrolling unset)")
 	}

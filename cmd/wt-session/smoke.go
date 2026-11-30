@@ -43,14 +43,16 @@ import (
 var smokeExit = os.Exit
 
 // pickModelTUI is a test seam wrapping tui.PickStartModel: production dials the
-// real TUI, which needs a TTY; tests stub it to avoid one. The route-skipping
-// picker is deliberate — smoke.Candidates already applied each agent's own
-// route rules, and the agent-less route check the picker otherwise runs could block a
-// row that an agent's forced-through-LiteLLM route accepts.
+// real TUI, which needs a TTY; tests stub it to avoid one. The standalone
+// picker is deliberate — smoke.CandidatesWire already judged each candidate
+// per agent, and the picker adds no check of its own: it shows the
+// candidates' wire rows as the model server sent them, with the catalog's
+// scores status.
 var pickModelTUI = tui.PickStartModel
 
-// pickStartModelTUI is the test seam for `wt start`'s picker (tui.PickStartModel:
-// no launch-route gating, since starting is not launching).
+// pickStartModelTUI is the test seam for `wt start`'s picker (tui.PickStartModel
+// over the catalog's local rows and its scores status: no launch-route
+// gating, since starting is not launching).
 var pickStartModelTUI = tui.PickStartModel
 
 // smokeNow is a test seam wrapping time.Now so progress-log timestamps are
@@ -632,11 +634,14 @@ func resolveSmokeModelRemote(ctx context.Context, ms *modelSession, cfg *config.
 		}
 		return smokeTarget{}, nil, nil, fmt.Errorf("the model server has no models to test; add one on the server host with wt-model model add, or pull a local one there")
 	}
-	models := make([]config.Model, len(cands))
+	// The picker is handed the candidates' own wire rows (CandidatesWire keeps
+	// each Row.Wire) and the catalog's scores status, so it shows the server's
+	// state, price and score and says why there are no scores (Ruling P5).
+	rows := make([]modelapi.Row, len(cands))
 	for i, c := range cands {
-		models[i] = c.Row.Model
+		rows[i] = *c.Row.Wire
 	}
-	m, ok, perr := pickModelTUI(models, theme)
+	m, ok, perr := pickModelTUI(rows, cat.Scores, theme)
 	if perr != nil {
 		return smokeTarget{}, nil, nil, perr
 	}

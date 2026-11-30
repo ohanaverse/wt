@@ -4,6 +4,7 @@ package modelserver
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -12,19 +13,22 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionreg"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
 
-// BuildCatalog turns the registry, the live inventory snapshot, the tiers
-// index and the live session registry into the wire catalog. It does no I/O:
-// every input is a value, so a test hand-builds them. Rows are sorted by ID
-// and carry no slot-profile rows; Generated is now in UTC. routed is the set
-// of ids the gateway lists: nil means LiteLLM could not be asked and leaves
-// every Row.Routed nil, a non-nil map (even empty) sets every row's. opts
-// carries the host switches the catalog enforces (decision 6).
-func BuildCatalog(cfg *config.Config, snap localmodels.Snapshot, ix tiers.Index, sessions *sessionreg.Registry, routed map[string]bool, now time.Time, opts CatalogOptions) modelapi.Catalog {
+// BuildCatalog turns the registry, the live inventory snapshot, one read of
+// the scores (sc) and the live session registry into the wire catalog. It
+// does no I/O: every input is a value, so a test hand-builds them. Rows are
+// sorted by ID and carry no slot-profile rows; Generated is now in UTC. sc
+// nil, or one with no Joiner, means no scores: no row gets an identity or
+// score field and Scores stays empty; otherwise Scores is the wire form of
+// sc.Result. routed is the set of ids the gateway lists: nil means LiteLLM
+// could not be asked and leaves every Row.Routed nil, a non-nil map (even
+// empty) sets every row's. opts carries the host switches the catalog
+// enforces (decision 6).
+func BuildCatalog(cfg *config.Config, snap localmodels.Snapshot, sc *Scoring, sessions *sessionreg.Registry, routed map[string]bool, now time.Time, opts CatalogOptions) modelapi.Catalog {
 	rows := localmodels.CatalogRows(localmodels.CatalogInput{Config: cfg, Models: cfg.Models, Inventory: &snap})
 	out := modelapi.Catalog{
 		Schema:    modelapi.SchemaVersion,
@@ -34,7 +38,12 @@ func BuildCatalog(cfg *config.Config, snap localmodels.Snapshot, ix tiers.Index,
 	for family, st := range snap.Providers {
 		out.Providers[family] = string(st)
 	}
-	out.Rows = buildRows(rows, cfg, ix, sessions, routed, now, opts)
+	var join scores.Joiner
+	if sc != nil && sc.Join != nil {
+		join = sc.Join
+		out.Scores = scoresInfoWire(sc.Result)
+	}
+	out.Rows = buildRows(rows, cfg, join, sessions, routed, now, opts)
 	if cfg.OpenRouterPricedModel() {
 		out.Pricing = &modelapi.Pricing{}
 		if at, ok := cfg.LastPriceRefresh(now); ok {
@@ -45,8 +54,8 @@ func BuildCatalog(cfg *config.Config, snap localmodels.Snapshot, ix tiers.Index,
 }
 
 // buildRows converts already-built catalog rows to wire rows, skipping
-// slot-profile rows, sorted by ID.
-func buildRows(rows []catalog.Row, cfg *config.Config, ix tiers.Index, sessions *sessionreg.Registry, routed map[string]bool, now time.Time, opts CatalogOptions) []modelapi.Row {
+// slot-profile rows, sorted by ID; join may be nil (no scores).
+func buildRows(rows []catalog.Row, cfg *config.Config, join scores.Joiner, sessions *sessionreg.Registry, routed map[string]bool, now time.Time, opts CatalogOptions) []modelapi.Row {
 	var ids []string
 	for _, r := range rows {
 		if !r.IsProfile() {
@@ -73,7 +82,7 @@ func buildRows(rows []catalog.Row, cfg *config.Config, ix tiers.Index, sessions 
 		if r.IsProfile() {
 			continue
 		}
-		w := wireRow(cfg, r, ix, counts[r.Model.ID], now, opts)
+		w := wireRow(cfg, r, join, counts[r.Model.ID], now, opts)
 		w.Order = order[r.Model.ID]
 		if routed != nil {
 			v := routed[r.Model.ID]
@@ -104,8 +113,9 @@ func subscriptionOffReason() string {
 
 // wireRow converts one catalog row. A subscription row is blocked while
 // opts.SubscriptionOn is false, after every other rule, so an unmapped or
-// otherwise blocked row keeps its own reason.
-func wireRow(cfg *config.Config, r catalog.Row, ix tiers.Index, sessions int, now time.Time, opts CatalogOptions) modelapi.Row {
+// otherwise blocked row keeps its own reason. join (nil: no scores) gives the
+// row its identity keys and score fields (wireScore).
+func wireRow(cfg *config.Config, r catalog.Row, join scores.Joiner, sessions int, now time.Time, opts CatalogOptions) modelapi.Row {
 	m := r.Model
 	row := modelapi.Row{
 		ID: m.ID, GatewayID: m.ID, Native: m.Native, Family: m.Family, ProviderID: m.ProviderID, ModelName: m.ModelName,
@@ -134,24 +144,52 @@ func wireRow(cfg *config.Config, r catalog.Row, ix tiers.Index, sessions int, no
 			row.Protocols = append(row.Protocols, string(proto))
 		}
 	}
-	if e, ok := ix.Lookup(m.ProviderID, m.ModelName); ok {
-		if e.Rated() {
-			row.Tier, row.TierCode, row.Confidence = e.Tier, e.Code, e.Confidence
-		}
-		if e.HasAligned {
-			a := e.Aligned
-			row.Aligned = &a
-		}
-		row.TierSources = e.Sources
+	if join != nil {
+		wireScore(&row, join(m.ProviderID, m.ModelName), r.Location == config.LocationLocal)
 	}
 	// The window rule is windows.Model's: the registry's context_window for
-	// any location and nothing else (the tiers index above feeds tier, score
-	// and sources, never a window).
+	// any location and nothing else (a scores entry's context ceiling is a
+	// hint, never a window).
 	row.Context = windows.Model(m)
 	if p := m.Cost.PriceAt(now); p.Input != nil || p.Cache != nil || p.Output != nil {
 		row.Price = &modelapi.Price{Input: p.Input, Cache: p.Cache, Output: p.Output, TimePriced: len(m.Cost.TimePrices) > 0}
 	}
 	return row
+}
+
+// wireScore fills a model row's identity keys and score fields from its join
+// (Contract section 4). A matched row gets its identity keys. A scored entry
+// whose display is not "-" gives the score fields, each string through
+// wireText; a "-" entry gives none (R-A3), nor does a display that cleans to
+// nothing (the cell would read as a score with no text). score_sort goes only
+// with a finite sort (Ruling P2: an entry with no sort sorts last, and JSON
+// cannot carry a non-finite number), score_rated is Entry.Rated, confidence
+// only one of the four known words, and score_inherited marks a local row.
+func wireScore(row *modelapi.Row, j scores.Joined, local bool) {
+	if j.Matched {
+		row.IdentityName, row.IdentityFamily = j.Identity.Name, j.Identity.Family
+	}
+	if !j.Scored || !j.Entry.Scored() {
+		return
+	}
+	e := j.Entry
+	display := wireText(e.Display, modelapi.MaxScoreDisplay)
+	if display == "" {
+		return
+	}
+	row.ScoreDisplay = display
+	if e.HasSort && !math.IsNaN(e.Sort) && !math.IsInf(e.Sort, 0) {
+		v := e.Sort
+		row.ScoreSort = &v
+	}
+	row.ScoreLabel = wireText(e.Label, modelapi.MaxScoreLabel)
+	row.ScoreSummary = wireText(e.Summary, modelapi.MaxScoreSummary)
+	row.ScoreRated = e.Rated
+	switch e.Confidence {
+	case "high", "medium", "low", "none":
+		row.Confidence = e.Confidence
+	}
+	row.ScoreInherited = local
 }
 
 // rowState maps a catalog row to its wire state.

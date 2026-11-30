@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/claudelogin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
@@ -57,13 +58,13 @@ func stubSmokePicker(t *testing.T, id string, offered *[]string) {
 	t.Helper()
 	old := pickModelTUI
 	t.Cleanup(func() { pickModelTUI = old })
-	pickModelTUI = func(models []config.Model, _ themes.Theme) (config.Model, bool, error) {
-		for _, m := range models {
-			*offered = append(*offered, m.ID)
+	pickModelTUI = func(rows []modelapi.Row, _ modelapi.ScoresInfo, _ themes.Theme) (config.Model, bool, error) {
+		for _, r := range rows {
+			*offered = append(*offered, r.ID)
 		}
-		for _, m := range models {
-			if m.ID == id {
-				return m, true, nil
+		for _, r := range rows {
+			if r.ID == id {
+				return catalog.ToModel(r), true, nil
 			}
 		}
 		return config.Model{}, false, nil

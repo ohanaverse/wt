@@ -30,8 +30,8 @@ func (s *mockStore) CountsForAgent(agent string, ids []string) map[string]usage.
 }
 
 // TestModelItemLineFormat verifies the selector table's one-line model
-// rendering: header columns, then per row the family, model ID, tier ("-":
-// no tiers file in tests unless one names it), location,
+// rendering: header columns, then per row the family, model ID, score ("-":
+// these rows carry no wire row, so no score), location,
 // status, running flag, cost cell, and the separate 1D/7D/30D usage
 // cells (tags are no longer shown). Rows are ordered by the table's sort
 // (cloud first, then non-running local alphabetically). The marker prefix is
@@ -80,7 +80,7 @@ func TestModelItemLineFormat(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tbl := buildTable(tableInput{models: tt.models, usage: store}, "")
+			tbl := buildTable(tableInput{rows: rowsOf(nil, tt.models), usage: store}, "")
 			if got, want := strings.Join(strings.Fields(tbl.header), " "), "FAMILY MODEL TIER LOC STATUS RUNNING COST CTX 1D 7D 30D"; got != want {
 				t.Errorf("header = %q, want %q", got, want)
 			}

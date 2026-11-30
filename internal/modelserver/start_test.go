@@ -15,7 +15,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // fakeLife is a fake lifecycle engine: every Deps function field is a closure
@@ -78,8 +77,7 @@ func (f *fakeLife) deps(cfg *config.Config) Deps {
 			defer f.mu.Unlock()
 			return f.snap
 		},
-		Tiers: func() tiers.Index { return nil },
-		Now:   func() time.Time { return testNow },
+		Now: func() time.Time { return testNow },
 		Start: func(_ context.Context, _ *config.Config, t lifecycle.Target, o lifecycle.Options) error {
 			f.record("Start " + t.ModelID)
 			f.mu.Lock()

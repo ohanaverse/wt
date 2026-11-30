@@ -84,7 +84,7 @@ func phaseModelWithList(t *testing.T, cfg *config.Config, agent, tag string) mod
 	// the cursor goes through the production list builder with the same
 	// remembered-row rule (usableRowID), so this helper cannot drift from it.
 	lastID, _ := usage.NewStore().LastPicked()
-	tbl := buildTable(tableInput{models: models, usage: newUsageStore()}, lastID)
+	tbl := buildTable(tableInput{rows: rowsOf(nil, models), usage: newUsageStore()}, lastID)
 	m := model{
 		cfg:    cfg,
 		phase:  phaseModel,

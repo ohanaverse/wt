@@ -21,8 +21,8 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeljobs"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 // StopBatcher finishes one model's stop (lifecycle.StopBatch's Stop).
@@ -40,7 +40,6 @@ type Deps struct {
 	// config when the file cannot be read.
 	Config       func() *config.Config
 	Inventory    func(*config.Config) localmodels.Snapshot
-	Tiers        func() tiers.Index
 	Now          func() time.Time
 	Start        func(context.Context, *config.Config, lifecycle.Target, lifecycle.Options) error
 	Settle       func(context.Context, io.Writer, *config.Config, lifecycle.Target) error
@@ -56,13 +55,14 @@ type Deps struct {
 	// target (an alias start confirms it after the target's route write); an
 	// error means the rows could not be listed. nil is never asked.
 	AliasListed func(ctx context.Context, cfg *config.Config, alias, target string) (bool, error)
-	// Rank orders the registry's models for a slot (the candidates endpoint).
-	Rank func(cfg *config.Config, ix tiers.Index, q candidates.Query) []candidates.Candidate
-	// TiersFile reads the tiers file once, returning its entries and its
-	// freshness (generated time and stale sources); false when there is no
-	// readable file or no generated_at. The candidates endpoint ranks by the
-	// entries from this same read, so the file is read once per request.
-	TiersFile func() (tiers.Index, tiers.Freshness, bool)
+	// Rank orders the registry's models for a slot (the candidates endpoint),
+	// joining each row through join (nil: no row is scored).
+	Rank func(cfg *config.Config, join scores.Joiner, q candidates.Query) []candidates.Candidate
+	// Scoring reads the scores once for a request: the scores file's Result,
+	// the identity catalog and the Joiner over both. The candidates endpoint
+	// ranks with the Joiner of the same read it reports the status of. nil
+	// means no scores (an empty status, nothing scored).
+	Scoring func() Scoring
 	// Spend reads the LiteLLM spend log for (start, end]. The database
 	// address stays inside the real function and never leaves the host.
 	Spend func(ctx context.Context, start, end time.Time) (spend.Result, error)
@@ -120,7 +120,6 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 	return Deps{
 		Config:    reloadingConfig(cfg, reload),
 		Inventory: localmodels.Inventory,
-		Tiers:     tiers.Load,
 		Now:       time.Now,
 		Start:     lifecycle.Start,
 		Settle:    lifecycle.SettleStart,
@@ -134,12 +133,12 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 		Routed:      w.wait,
 		RoutedIDs:   w.ids,
 		AliasListed: aliasListed,
-		Rank: func(cfg *config.Config, ix tiers.Index, q candidates.Query) []candidates.Candidate {
-			return candidates.Rank(cfg.Models, ix, q)
+		Rank: func(cfg *config.Config, join scores.Joiner, q candidates.Query) []candidates.Candidate {
+			return candidates.Rank(cfg.Models, join, q)
 		},
-		TiersFile: tiers.LoadWithFreshness,
-		Spend:     realQuerySpend,
-		Served:    realQueryServed,
+		Scoring: defaultScoring,
+		Spend:   realQuerySpend,
+		Served:  realQueryServed,
 	}
 }
 

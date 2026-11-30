@@ -20,7 +20,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelserver"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 )
 
 const minimalRegistry = `
@@ -168,7 +167,6 @@ func fakeDeps(cfg *config.Config, _ func() (*config.Config, error), _ *url.URL, 
 	return modelserver.Deps{
 		Config:    func() *config.Config { return cfg },
 		Inventory: func(*config.Config) localmodels.Snapshot { return localmodels.Snapshot{} },
-		Tiers:     func() tiers.Index { return tiers.Index{} },
 		Now:       time.Now,
 	}
 }

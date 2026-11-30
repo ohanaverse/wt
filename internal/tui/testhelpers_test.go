@@ -14,26 +14,27 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/gitenv"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/gittest"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
 )
 
 // compactModelList builds a 78x22 list.Model from buildTable rows for models
-// (no config, inventory or last-picked marker; header as the list title via
+// as the model server states them (rowsOf; no config, last-picked marker; header as the list title via
 // styleTableTitle) with themes.ListDelegate at ShowDescription=false and
 // Spacing 0 — the production picker layout. Tests use it instead of
 // hand-rolling list.New so filter/wrap/cursor assertions run against it.
 func compactModelList(t *testing.T, models []config.Model) list.Model {
 	t.Helper()
-	tbl := buildTable(tableInput{models: models, usage: newUsageStore()}, "")
+	tbl := buildTable(tableInput{rows: rowsOf(nil, models), usage: newUsageStore()}, "")
 	return tableList(tbl, 78, 22)
 }
 
@@ -71,7 +72,7 @@ func stubUsageStore(t *testing.T) usage.Store {
 }
 
 // TestMain isolates what this package's tests reach: the config home, git,
-// the tiers file and the worktree picker's PR lookups. The model picker reads
+// the scores file and the worktree picker's PR lookups. The model picker reads
 // the model server's catalog through a fake (fakeModels), so nothing here
 // probes a provider or starts a model.
 func TestMain(m *testing.M) {
@@ -83,10 +84,12 @@ func TestMain(m *testing.M) {
 	// build theirs in temp directories — gitenv.IsolateForTest carries the
 	// full rationale.
 	gitenv.IsolateForTest()
-	// No model table may read the developer's tiers.toml (or the one a
-	// MODELTIERS_OUT in their shell names): every TIER cell is "-" unless a
-	// test names a file of its own (tiers.IsolateForTest).
-	tiers.IsolateForTest()
+	// No test may read the developer's scores.toml (or the one a
+	// WT_SCORES_FILE in their shell names). The package reads scores only
+	// from the model server's wire fields, which the tests fill by hand
+	// (withScores); this keeps that true should a read ever creep in
+	// (scores.IsolateForTest; the import is the test binary's only).
+	scores.IsolateForTest()
 	// The worktree picker's PR lookups (loadRowPRsCmd, cleanup.FillPRs):
 	// unstubbed, a test that runs a picker load's commands would run the
 	// developer's gh against GitHub. A test that wants PRs passes its own
@@ -330,11 +333,11 @@ func stubRunning(t *testing.T, ids ...string) {
 // catalogFor is the model server's catalog for cfg's models, as the server
 // would build it: each row's location from cfg, a cloud row (or a local one in
 // flowRunning) running and launchable, any other local row stopped and
-// startable, in cfg's order, each rated from the tiers file the test names
-// (writeTiers), as the server rates its rows.
+// startable, in cfg's order, each carrying the score fields testScores holds
+// for its provider_id/model_name (withScores, scoreFixture), as the server
+// fills them from its scores file.
 func catalogFor(t *testing.T, cfg *config.Config) modelapi.Catalog {
 	t.Helper()
-	ratings := tiers.Load()
 	cat := modelapi.Catalog{Schema: 1, Generated: "2026-11-16T12:00:00Z"}
 	for i, m := range cfg.Models {
 		loc, err := cfg.ResolveLocation(m)
@@ -352,13 +355,7 @@ func catalogFor(t *testing.T, cfg *config.Config) modelapi.Catalog {
 		if loc == config.LocationLocal && !flowRunning[m.ID] {
 			r.State, r.Action = modelapi.StateStopped, modelapi.ActionStart
 		}
-		if e := ratings.Rating(m.ProviderID, m.ModelName); e.Rated() || e.HasAligned {
-			r.Tier, r.TierCode, r.Confidence, r.TierSources = e.Tier, e.Code, e.Confidence, e.Sources
-			if e.HasAligned {
-				a := e.Aligned
-				r.Aligned = &a
-			}
-		}
+		withTestScore(&r)
 		cat.Rows = append(cat.Rows, r)
 	}
 	return cat
@@ -389,17 +386,62 @@ func flowEnterKeepState(t *testing.T, m model, agent string) model {
 	return settle(t, next, cmd)
 }
 
-// pickModels is modelTestConfig's models as the standalone picker receives
-// them from the model server (catalog.ToModel): each carries its location.
-func pickModels() []config.Model {
-	cfg := modelTestConfig()
-	out := make([]config.Model, len(cfg.Models))
-	for i, m := range cfg.Models {
-		loc, _ := cfg.ResolveLocation(m)
-		m.Location = loc
-		out[i] = m
+// withTestScore puts on r the score fields testScores holds for its
+// provider_id/model_name (withScores, scoreFixture), as the model server
+// fills them from its scores file; a row testScores does not hold is left
+// unscored.
+func withTestScore(r *modelapi.Row) {
+	s, ok := testScores[r.ProviderID+"/"+r.ModelName]
+	if !ok {
+		return
+	}
+	r.ScoreDisplay, r.ScoreLabel, r.ScoreSummary, r.ScoreRated = s.display, s.label, s.summary, s.rated
+	if s.hasSort {
+		v := s.sort
+		r.ScoreSort = &v
+	}
+}
+
+// rowsOf is models as the model server's catalog would state them to the
+// standalone picker, by the rules the picker applied itself while it took
+// config.Models (catalog.ModelRow, which reads no inventory): each row's
+// location from cfg, the model's own when cfg is nil or cannot resolve it; a
+// local row stopped and startable, or blocked with catalog.NotRunning's
+// reason when its provider has no start backend; any other row launchable
+// and, as the server's rowState says of a row that is never Ready, stopped
+// (so its RUNNING cell is "-"); the model's flat price; the scores
+// testScores holds. Tests that drew the picker from config.Models keep their
+// assertions through it.
+func rowsOf(cfg *config.Config, models []config.Model) []modelapi.Row {
+	out := make([]modelapi.Row, len(models))
+	for i, m := range models {
+		cr := catalog.ModelRow(cfg, m)
+		r := modelapi.Row{
+			ID: m.ID, GatewayID: m.GatewayID, ProviderID: m.ProviderID, ModelName: m.ModelName, Family: m.Family,
+			Location: string(cr.Location), Tags: m.Tags, Registered: true, Native: m.Native, Order: i + 1,
+			Context: m.HostContext, State: modelapi.StateStopped, Action: modelapi.ActionLaunch,
+		}
+		if cr.Location == config.LocationLocal {
+			r.Action = modelapi.ActionStart
+			if cr.Action() == catalog.ActionBlock {
+				r.State, r.Action, r.BlockReason = modelapi.StateBlocked, modelapi.ActionBlock, cr.BlockReason()
+			}
+		}
+		if p := m.Cost; p.InputPricePerMillion != nil || p.OutputPricePerMillion != nil || p.CachePricePerMillion != nil {
+			r.Price = &modelapi.Price{Input: p.InputPricePerMillion, Cache: p.CachePricePerMillion, Output: p.OutputPricePerMillion}
+		}
+		withTestScore(&r)
+		out[i] = r
 	}
 	return out
+}
+
+// pickRows is modelTestConfig's models as the standalone picker receives
+// them from the model server (rowsOf): claude/opus a cloud row to launch,
+// omlx/qwen3.8 a stopped local row to start.
+func pickRows() []modelapi.Row {
+	cfg := modelTestConfig()
+	return rowsOf(cfg, cfg.Models)
 }
 
 // slotTable is the picker's table for "claude" over cfg with checks as its

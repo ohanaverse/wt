@@ -22,6 +22,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 	"github.com/spf13/cobra"
 )
 
@@ -421,13 +422,17 @@ func slotsUsageCmd(a *app) *cobra.Command {
 }
 
 // candidateJSON is one candidate in `wt profile slots candidates --json`.
+// The scorer's words are label (descriptive, not a rank) and score_display
+// (the cell text); score is the raw number candidates are ranked by, only
+// comparable within one scorer.
 type candidateJSON struct {
 	ID                 string   `json:"id"`
 	Provider           string   `json:"provider"`
 	Location           string   `json:"location"`
-	Tier               string   `json:"tier"`
+	Label              string   `json:"label"`
 	Confidence         string   `json:"confidence"`
 	Score              *float64 `json:"score"`
+	ScoreDisplay       string   `json:"score_display"`
 	Rated              bool     `json:"rated"`
 	OpenWeights        bool     `json:"open_weights"`
 	Context            int      `json:"context"`
@@ -437,14 +442,13 @@ type candidateJSON struct {
 	Flags              []string `json:"flags"`
 }
 
-// wireCandidateJSON is one of the model server's candidates in the same
-// shape the registry path's ranking used to print: the document the wt-manage-slot-profiles skill
-// reads does not depend on where the ranking ran.
+// wireCandidateJSON is one of the model server's candidates in the document
+// the wt-manage-slot-profiles skill reads.
 func wireCandidateJSON(c modelapi.Candidate) candidateJSON {
 	j := candidateJSON{
-		ID: c.ID, Provider: c.Provider, Location: c.Location, Tier: c.Tier, Confidence: c.Confidence,
-		Score: c.Score, Rated: c.Rated, OpenWeights: c.OpenWeights, Context: c.Context, OutputPerMillion: c.OutputPerMillion,
-		Subscription: c.Subscription, SubscriptionPeriod: c.SubscriptionPeriod, Flags: c.Flags,
+		ID: c.ID, Provider: c.Provider, Location: c.Location, Label: c.Label, Confidence: c.Confidence,
+		Score: c.Score, ScoreDisplay: c.ScoreDisplay, Rated: c.Rated, OpenWeights: c.OpenWeights, Context: c.Context,
+		OutputPerMillion: c.OutputPerMillion, Subscription: c.Subscription, SubscriptionPeriod: c.SubscriptionPeriod, Flags: c.Flags,
 	}
 	if j.Flags == nil {
 		j.Flags = []string{}
@@ -452,12 +456,16 @@ func wireCandidateJSON(c modelapi.Candidate) candidateJSON {
 	return j
 }
 
-// candidateReport is one `profile slots candidates` answer, from the
-// registry or from the model server: the ranked candidates and the tiers
-// file's freshness (generated is nil when there is no tiers file), aged
-// against now. genRaw is the model server's stamp when it is not an RFC 3339
-// time (generated is then nil): it is passed through as it came, with no age.
+// candidateReport is one `profile slots candidates` answer from the model
+// server: the ranked candidates and the scores file's status. scorer names
+// who wrote the file ("" when the server did not say); problem is why there
+// are no (or doubtful) scores; generated is the file's generation time, aged
+// against now, nil when there is none. genRaw is the server's stamp when it
+// is not an RFC 3339 time (generated is then nil): it is passed through as
+// it came, with no age.
 type candidateReport struct {
+	scorer    string
+	problem   string
 	generated *time.Time
 	genRaw    string
 	stale     []string
@@ -469,7 +477,7 @@ type candidateReport struct {
 func (r candidateReport) write(w io.Writer, asJSON bool) error {
 	if asJSON {
 		out := struct {
-			GeneratedAt *string         `json:"tiers_generated_at"`
+			GeneratedAt *string         `json:"scores_generated_at"`
 			Stale       []string        `json:"stale_sources"`
 			Candidates  []candidateJSON `json:"candidates"`
 		}{Stale: []string{}, Candidates: []candidateJSON{}}
@@ -479,40 +487,53 @@ func (r candidateReport) write(w io.Writer, asJSON bool) error {
 				s = r.generated.UTC().Format(time.RFC3339)
 			}
 			out.GeneratedAt = &s
-			if len(r.stale) > 0 {
-				out.Stale = r.stale
-			}
+		}
+		if len(r.stale) > 0 {
+			out.Stale = r.stale
 		}
 		out.Candidates = append(out.Candidates, r.cands...)
 		return writeJSON(w, out)
 	}
-	if r.generated != nil {
-		fmt.Fprintf(w, "tiers.toml: %s old\n", ageDays(r.now.Sub(*r.generated)))
-		if len(r.stale) > 0 {
-			fmt.Fprintf(w, "stale sources: %s\n", strings.Join(r.stale, ", "))
-		}
-	} else if r.genRaw != "" {
-		fmt.Fprintf(w, "tiers.toml: generated %s (not a timestamp, so its age is not shown)\n", cli.VisibleID(r.genRaw))
-		if len(r.stale) > 0 {
-			fmt.Fprintf(w, "stale sources: %s\n", strings.Join(r.stale, ", "))
-		}
-	} else {
-		fmt.Fprintln(w, "tiers.toml: not found")
-	}
+	r.writeFreshness(w)
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "MODEL\tTIER\tSCORE\tOPEN\tCONTEXT\tOUT $/M\tFLAGS")
 	for _, c := range r.cands {
-		score := "-"
-		if c.Score != nil {
-			score = fmt.Sprintf("%.1f", *c.Score)
-		}
 		open := ""
 		if c.OpenWeights {
 			open = "open"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\t%s\n", c.ID, c.Tier, score, open, c.Context, fmtPrice(c.OutputPerMillion), strings.Join(c.Flags, ","))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", cli.VisibleID(c.ID), cli.Dash(cli.VisibleID(c.Label)), cli.Dash(cli.VisibleID(c.ScoreDisplay)),
+			open, windows.Short(c.Context), fmtPrice(c.OutputPerMillion), cli.VisibleID(strings.Join(c.Flags, ",")))
 	}
 	return tw.Flush()
+}
+
+// writeFreshness prints the table's first lines: the scores problem when the
+// server sent one, then how old the scores are (naming the scorer when it is
+// known), then the stale sources. A status with nothing in it says so.
+func (r candidateReport) writeFreshness(w io.Writer) {
+	if r.problem != "" {
+		fmt.Fprintf(w, "scores: %s\n", cli.VisibleID(r.problem))
+	}
+	lead := "scores: "
+	if r.scorer != "" {
+		lead += cli.VisibleID(r.scorer) + ", "
+	}
+	switch {
+	case r.generated != nil:
+		fmt.Fprintf(w, "%sgenerated %s ago\n", lead, ageDays(r.now.Sub(*r.generated)))
+	case r.genRaw != "":
+		fmt.Fprintf(w, "%sgenerated %s (not a timestamp, so its age is not shown)\n", lead, cli.VisibleID(r.genRaw))
+	case r.problem != "":
+		// The problem line says it all.
+	case r.scorer != "":
+		fmt.Fprintf(w, "scores: %s (no generation time)\n", cli.VisibleID(r.scorer))
+	default:
+		fmt.Fprintln(w, "scores: none reported")
+	}
+	if len(r.stale) > 0 {
+		fmt.Fprintf(w, "stale sources: %s\n", cli.VisibleID(strings.Join(r.stale, ", ")))
+	}
 }
 
 // candidatesStill is what a `profile slots candidates` that could not ask the
@@ -520,8 +541,8 @@ func (r candidateReport) write(w io.Writer, asJSON bool) error {
 const candidatesStill = "no candidates were listed"
 
 // remoteCandidates is the candidate ranking from the model server (one
-// Candidates call), where the registry and tiers.toml live. Its tiers file is
-// aged on the server's clock.
+// Candidates call), where the registry and the scores file live. The scores'
+// age is taken on the server's clock.
 func remoteCandidates(ctx context.Context, a *app, q modelclient.CandidateQuery) (candidateReport, error) {
 	ms, err := a.openModels(ctx, candidatesStill)
 	if err != nil {
@@ -531,12 +552,12 @@ func remoteCandidates(ctx context.Context, a *app, q modelclient.CandidateQuery)
 	if err != nil {
 		return candidateReport{}, remoteExit(modelclient.Still(err, candidatesStill))
 	}
-	r := candidateReport{stale: cl.StaleSources, now: ms.client.Now()}
-	if cl.TiersGenerated != "" {
-		if t, perr := time.Parse(time.RFC3339, cl.TiersGenerated); perr == nil {
+	r := candidateReport{scorer: cl.Scores.Scorer, problem: cl.Scores.Problem, stale: cl.StaleSources, now: ms.client.Now()}
+	if cl.Scores.GeneratedAt != "" {
+		if t, perr := time.Parse(time.RFC3339, cl.Scores.GeneratedAt); perr == nil {
 			r.generated = &t
 		} else {
-			r.genRaw = cl.TiersGenerated // shown as it came, with no age
+			r.genRaw = cl.Scores.GeneratedAt // shown as it came, with no age
 		}
 	}
 	for _, c := range cl.Candidates {
@@ -570,7 +591,7 @@ func slotsCandidatesCmd(a *app) *cobra.Command {
 	var provider, near string
 	var perProvider int
 	c := &cobra.Command{
-		Use: "candidates", Short: "Rank registry models by tier score and price for a slot", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "candidates", Short: "Rank registry models by the scorer's score and price for a slot", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			w := cmd.OutOrStdout()
 			if cmd.Flags().Changed("per-provider") && near == "" {
@@ -583,7 +604,7 @@ func slotsCandidatesCmd(a *app) *cobra.Command {
 				}
 			}
 			// A client session asks the model server, which holds the
-			// registry and tiers.toml; it fails hard when the server is not
+			// registry and the scores file; it fails hard when the server is not
 			// configured or does not answer.
 			r, err := remoteCandidates(cmd.Context(), a, modelclient.CandidateQuery{OpenOnly: openOnly, Providers: providers, Near: near, PerProvider: perProvider})
 			if err != nil {

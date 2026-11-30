@@ -27,8 +27,9 @@ func modelListCmd(a *app) *cobra.Command {
 		Short: "List the model server's catalog (--server); the registry listing is wt-model model list",
 		Long: "Without --server this is a pointer: the registry listing is `wt-model model list`.\n\n" +
 			"--server lists the model server's catalog, as a client session sees\n" +
-			"it (MODEL, STATE running|loading|stopped|blocked|unknown, LOC, TIER and the\n" +
-			"client sessions using the model). Its --json is a different document from the\n" +
+			"it (MODEL, STATE running|loading|stopped|blocked|unknown, LOC, TIER (the\n" +
+			"scorer's label, else its score text) and the client sessions using the\n" +
+			"model). Its --json is a different document from the\n" +
 			"registry's, described by docs/contracts/model-list.server.sample.json. Needs a\n" +
 			"model server ([model-server] in config.toml, or WT_MODEL_URL).",
 		Example:      "  wt model list --server\n  wt model list --server --json",
@@ -62,7 +63,10 @@ type modelListServerDoc struct {
 	Schema    int               `json:"schema"`
 	Generated string            `json:"generated"`
 	Providers map[string]string `json:"providers"`
-	Rows      []modelapi.Row    `json:"rows"`
+	// Scores says what the server's scores file gave (the scorer, when it was
+	// generated, or why there are no scores); always present, {} when empty.
+	Scores modelapi.ScoresInfo `json:"scores"`
+	Rows   []modelapi.Row      `json:"rows"`
 }
 
 // modelListServerEnvelope is the document's failure form (J4).
@@ -108,7 +112,7 @@ func runModelListServer(ctx context.Context, out io.Writer, a *app, asJSON bool,
 	}
 	rows := orderedRows(cat.Rows)
 	if asJSON {
-		doc := modelListServerDoc{Version: 1, Schema: cat.Schema, Generated: cat.Generated, Providers: cat.Providers, Rows: rows}
+		doc := modelListServerDoc{Version: 1, Schema: cat.Schema, Generated: cat.Generated, Providers: cat.Providers, Scores: cat.Scores, Rows: rows}
 		if doc.Providers == nil {
 			doc.Providers = map[string]string{}
 		}
@@ -123,10 +127,21 @@ func runModelListServer(ctx context.Context, out io.Writer, a *app, asJSON bool,
 	}
 	cells := make([][]string, len(rows))
 	for i, r := range rows {
-		cells[i] = []string{cli.VisibleID(r.ID), cli.Dash(cli.VisibleID(r.State)), cli.Dash(cli.VisibleID(r.Location)), cli.Dash(cli.VisibleID(r.Tier)), strconv.Itoa(r.Sessions)}
+		cells[i] = []string{cli.VisibleID(r.ID), cli.Dash(cli.VisibleID(r.State)), cli.Dash(cli.VisibleID(r.Location)), scoreCell(r), strconv.Itoa(r.Sessions)}
 	}
 	fmt.Fprintln(out, cli.RenderPlainTable(modelListServerColumns, cells, width))
 	return nil
+}
+
+// scoreCell is the TIER cell: the scorer's label, else its display text when
+// it wrote no label (Ruling P6), else "-"; flattened with cli.VisibleID
+// because the server is a remote party.
+func scoreCell(r modelapi.Row) string {
+	s := r.ScoreLabel
+	if s == "" {
+		s = r.ScoreDisplay
+	}
+	return cli.Dash(cli.VisibleID(s))
 }
 
 // orderedRows is rows in the server's Order (stable for ties) as a copy, with

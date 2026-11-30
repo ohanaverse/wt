@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 )
 
@@ -24,7 +25,7 @@ func TestPickModelEnterSelectsHighlightedModel(t *testing.T) {
 		{ID: "ollama/gemma4:9b", ModelName: "gemma4:9b", ProviderID: "ollama", Family: "gemma4"},
 		{ID: "ollama/qwen3.8:27b", ModelName: "qwen3.8:27b", ProviderID: "ollama", Family: "qwen3.8"},
 	}
-	m := newPickModel(models, themes.Default)
+	m := newPickModel(rowsOf(nil, models), modelapi.ScoresInfo{}, themes.Default)
 
 	got, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	gm := got.(pickModel)
@@ -53,7 +54,7 @@ func TestPickStartModelDefaultsToNativeRow(t *testing.T) {
 		{ID: "openrouter/cheap", ModelName: "cheap", ProviderID: "openrouter", Family: "cheap", Cost: config.ModelCost{InputPricePerMillion: f64(0.1), OutputPricePerMillion: f64(0.1)}},
 		{ID: "claude/native", ModelName: "native", ProviderID: "claude", Family: "claude", Native: true},
 	}
-	m := newPickModel(models, themes.Default)
+	m := newPickModel(rowsOf(nil, models), modelapi.ScoresInfo{}, themes.Default)
 
 	if got := m.list.Index(); got != 0 {
 		t.Fatalf("initial cursor = %d, want 0 (no explicit default is set)", got)
@@ -69,6 +70,139 @@ func TestPickStartModelDefaultsToNativeRow(t *testing.T) {
 	got, _ := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if gm := got.(pickModel); gm.selected.ID != "claude/native" {
 		t.Errorf("bare Enter selected %q, want claude/native", gm.selected.ID)
+	}
+}
+
+// TestPickStartModelShowsScoresFromTheRows pins that the standalone pickers
+// (wt start, wt smoke) show the score the model server sent in each row: the
+// scorer's display, right-aligned, an unrated model's bare score included.
+// While they took config.Models they had no score to show and every TIER
+// cell was "-".
+func TestPickStartModelShowsScoresFromTheRows(t *testing.T) {
+	stubUsageStore(t)
+	scoreFixture(t)
+	models := []config.Model{
+		{ID: "openrouter/a", ProviderID: "openrouter", ModelName: "a", Family: "a"},
+		{ID: "omlx/qwen3.8", ProviderID: "omlx", ModelName: "qwen3.8", Family: "qwen3.8"},
+		{ID: "openrouter/b", ProviderID: "openrouter", ModelName: "b", Family: "b"},
+	}
+	m := newPickModel(rowsOf(nil, models), modelapi.ScoresInfo{}, themes.Default)
+	want := []string{"S44", "Q31", "  9"}
+	items := m.list.Items()
+	if len(items) != len(want) {
+		t.Fatalf("%d rows, want %d", len(items), len(want))
+	}
+	for i, w := range want {
+		it := items[i].(*modelItem)
+		if got := strings.TrimRight(it.cells[colTier], " "); got != w {
+			t.Errorf("row %d (%s): TIER = %q, want %q", i, it.model.ID, got, w)
+		}
+	}
+}
+
+// TestPickStartModelSortsAnAliasIntoItsBand pins a consequence of the
+// standalone pickers taking the model server's rows: an alias row carries
+// its Kind, so it sorts in the alias band, after the native rows and before
+// every model whatever their scores, as in the launcher's picker. While the
+// pickers took config.Models (no Kind) an alias sorted among the models.
+func TestPickStartModelSortsAnAliasIntoItsBand(t *testing.T) {
+	stubUsageStore(t)
+	rows := []modelapi.Row{
+		{ID: "openrouter/b", ProviderID: "openrouter", ModelName: "b", Family: "b", Location: "cloud",
+			State: modelapi.StateRunning, Action: modelapi.ActionLaunch, ScoreDisplay: "S95", ScoreSort: f64(95), ScoreRated: true},
+		{ID: "omlx/a", ProviderID: "omlx", ModelName: "a", Family: "a", Location: "local",
+			State: modelapi.StateRunning, Action: modelapi.ActionLaunch, ScoreDisplay: "S90", ScoreSort: f64(90), ScoreRated: true},
+		{ID: "alias/coder", ProviderID: "alias", ModelName: "coder", Family: "alias", Location: "cloud", Kind: modelapi.KindAlias,
+			State: modelapi.StateRunning, Action: modelapi.ActionLaunch, ScoreDisplay: "S40", ScoreSort: f64(40), ScoreRated: true},
+		{ID: "claude/native", ProviderID: "claude", ModelName: "native", Family: "claude", Location: "cloud", Native: true,
+			State: modelapi.StateRunning, Action: modelapi.ActionLaunch},
+	}
+	m := newPickModel(rows, modelapi.ScoresInfo{}, themes.Default)
+	var got []string
+	for _, item := range m.list.Items() {
+		got = append(got, item.(*modelItem).model.ID)
+	}
+	if want := "claude/native,alias/coder,omlx/a,openrouter/b"; strings.Join(got, ",") != want {
+		t.Errorf("order = %s, want %s", strings.Join(got, ","), want)
+	}
+}
+
+// TestPickStartModelHonorsTheServersState pins that the standalone pickers
+// read what a row does from the model server's row, not from a rule of their
+// own: a running local model reads RUNNING "run" (they used to show every
+// local model as stopped and startable), and a row the server blocks keeps
+// Enter from selecting it and shows the server's reason.
+func TestPickStartModelHonorsTheServersState(t *testing.T) {
+	stubUsageStore(t)
+	rows := []modelapi.Row{
+		{ID: "omlx/a", ProviderID: "omlx", ModelName: "a", Family: "a", Location: "local",
+			State: modelapi.StateRunning, Action: modelapi.ActionLaunch},
+		{ID: "omlx/z", ProviderID: "omlx", ModelName: "z", Family: "z", Location: "local",
+			State: modelapi.StateStopped, Action: modelapi.ActionBlock, BlockReason: "x"},
+	}
+	m := newPickModel(rows, modelapi.ScoresInfo{}, themes.Default)
+	blocked := -1
+	for i, item := range m.list.Items() {
+		it := item.(*modelItem)
+		switch it.model.ID {
+		case "omlx/a":
+			if got := strings.TrimSpace(it.cells[colRunning]); got != "run" || it.start || it.blocked != "" {
+				t.Errorf("omlx/a: RUNNING = %q start %v blocked %q, want run, a launch row", got, it.start, it.blocked)
+			}
+		case "omlx/z":
+			blocked = i
+		}
+	}
+	if blocked < 0 {
+		t.Fatal("no omlx/z row")
+	}
+	m.list.Select(blocked)
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if pm := next.(pickModel); cmd != nil || pm.selected.ID != "" || pm.notice != "x" {
+		t.Errorf("Enter on the blocked row: selected %q notice %q cmd %v, want no selection and the notice x", pm.selected.ID, pm.notice, cmd)
+	}
+}
+
+// TestPickStartModelExplainsMissingScores pins Ruling P5 on the standalone
+// pickers: handed a catalog whose scores have a problem, the highlighted
+// row's mode line ends with it ("scores: no scores file") and the picker
+// shows it under the table, within the terminal; handed a catalog with no
+// problem, nothing is added. Without it a wt start or wt smoke user sees a
+// column of dashes and no reason anywhere.
+func TestPickStartModelExplainsMissingScores(t *testing.T) {
+	stubUsageStore(t)
+	models := []config.Model{
+		{ID: "openrouter/a", ProviderID: "openrouter", ModelName: "a", Family: "a"},
+		{ID: "openrouter/b", ProviderID: "openrouter", ModelName: "b", Family: "b"},
+	}
+	const note = "scores: no scores file"
+	for _, c := range []struct {
+		name   string
+		scores modelapi.ScoresInfo
+		want   bool
+	}{
+		{"no scores file", modelapi.ScoresInfo{Problem: "no scores file"}, true},
+		{"scores fine", modelapi.ScoresInfo{}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newPickModel(rowsOf(nil, models), c.scores, themes.Default)
+			it := m.list.SelectedItem().(*modelItem)
+			line := remoteModeLine(it, 200)
+			if got := strings.HasSuffix(line, note); got != c.want {
+				t.Errorf("mode line = %q, ends with %q: %v, want %v", line, note, got, c.want)
+			}
+			if !c.want && strings.Contains(line, "scores:") {
+				t.Errorf("mode line = %q, want no scores note", line)
+			}
+			next, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+			view := next.View()
+			if got := strings.Contains(view, note); got != c.want {
+				t.Errorf("view shows %q: %v, want %v:\n%s", note, got, c.want, view)
+			}
+			if got := lipgloss.Height(view); got != 24 {
+				t.Errorf("view is %d lines, want the terminal's 24", got)
+			}
+		})
 	}
 }
 
@@ -95,7 +229,7 @@ func TestPickModelCancelKeys(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stubUsageStore(t)
 			models := []config.Model{{ID: "ollama/gemma4:9b", Family: "gemma4"}}
-			m := newPickModel(models, themes.Default)
+			m := newPickModel(rowsOf(nil, models), modelapi.ScoresInfo{}, themes.Default)
 
 			got, cmd := m.Update(tc.key)
 			gm := got.(pickModel)
@@ -121,7 +255,7 @@ func TestPickModelQTypesIntoFilterInsteadOfQuitting(t *testing.T) {
 		{ID: "ollama/qwen3.8:27b", ModelName: "qwen3.8:27b", ProviderID: "ollama", Family: "qwen3.8"},
 		{ID: "ollama/other", ModelName: "other", ProviderID: "ollama"},
 	}
-	m := newPickModel(models, themes.Default)
+	m := newPickModel(rowsOf(nil, models), modelapi.ScoresInfo{}, themes.Default)
 	m.list, _ = m.list.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'/'}})
 	if m.list.FilterState() != list.Filtering {
 		t.Fatalf("filter state = %v, want Filtering", m.list.FilterState())
@@ -146,7 +280,7 @@ func TestPickModelQTypesIntoFilterInsteadOfQuitting(t *testing.T) {
 func TestPickModelViewHeaderAlignsWithRows(t *testing.T) {
 	stubUsageStore(t)
 	models := []config.Model{{ID: "ollama/gemma4:9b", ModelName: "gemma4:9b", ProviderID: "ollama", Family: "gemma4"}}
-	pm := newPickModel(models, themes.Default)
+	pm := newPickModel(rowsOf(nil, models), modelapi.ScoresInfo{}, themes.Default)
 
 	assertHeaderAlignsWithRow(t, pm.View(), "ollama/gemma4:9b", "gemma4")
 }
@@ -181,7 +315,7 @@ func rowsPickModel(t *testing.T, rows int) pickModel {
 	stubUsageStore(t)
 	stubRunning(t, "omlx/qwen3.8")
 	cfg := rowsConfig(rows)
-	pm := newPickModel(cfg.Models, themes.Default)
+	pm := newPickModel(rowsOf(nil, cfg.Models), modelapi.ScoresInfo{}, themes.Default)
 	if got := len(pm.list.Items()); got != rows {
 		t.Fatalf("standalone picker has %d rows, want %d", got, rows)
 	}

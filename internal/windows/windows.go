@@ -1,8 +1,8 @@
 // Package windows answers one question: how many tokens of context does a
 // model have, for the places that must say so (a gateway slot, a LiteLLM
 // route). The answer is the registry's context_window and nothing else: never
-// tiers.toml (so a "largest_row" window, bug #470, can never be declared) and
-// never an identity. It imports only config.
+// a scorer's file (so a "largest_row" window, bug #470, can never be
+// declared) and never an identity. It imports only config.
 package windows
 
 import (
@@ -15,7 +15,7 @@ import (
 // Model returns m's context window in tokens, 0 when unknown: the registry's
 // context_window when it is positive, whatever m's location. An absent, zero
 // or malformed value (the loader's config.MalformedContextTokens, -1) is
-// unknown, and an unknown window is never filled in from tiers.toml: the
+// unknown, and an unknown window is never filled in from a scorer's file: the
 // window a model serves is the one its owner states.
 func Model(m config.Model) int {
 	if m.ContextWindow > 0 {

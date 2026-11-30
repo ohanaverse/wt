@@ -19,6 +19,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
@@ -106,6 +107,9 @@ func testHost() *host {
 	// one sets identityLoad (identityHost, identity_test.go).
 	h.identityLoad = func() identity.Loaded { return identity.Loaded{} }
 	h.identityNow = func() time.Time { return time.Date(2026, 11, 29, 9, 30, 0, 0, time.UTC) }
+	// `wt-model model list`'s scores notes: no scores file is read and
+	// nothing is printed; a test that wants a status sets scoresLoad.
+	h.scoresLoad = func(*identity.Catalog) scores.Result { return scores.Result{} }
 	// serve's subscription hazard check: a clean proxy, so no test reads the
 	// real plist or dials a proxy (tests that want a hazard set their own).
 	h.ProxyEnv = func() litellm.ProxyEnv { return litellm.ProxyEnvOf("testHost", nil) }

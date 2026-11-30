@@ -20,7 +20,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tiers"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
 )
@@ -276,6 +275,14 @@ func fetchCatalogCmd(r catalogRequest) tea.Cmd {
 		// not blocked, else newModelList's first row that is not blocked.
 		lastID, _ := usage.NewStore().LastPicked()
 		msg.tbl = renderTable(rows, r.agent.Name, refs, lastID)
+		// Why the catalog's scores are missing or doubtful, on the mode line
+		// of whichever row is highlighted (a profile row's slot line ignores
+		// it): the one place a remote session learns there is no scores file.
+		if note := scoresNote(cat.Scores); note != "" {
+			for _, it := range msg.tbl.items {
+				it.scoresNote = note
+			}
+		}
 		msg.cursor = r.pinned
 		if msg.cursor == "" {
 			msg.cursor = usableRowID(msg.tbl, lastID)
@@ -321,10 +328,11 @@ func wireProfileRows(rows []modelapi.Row, checks []profiles.SlotCheck, agent, ta
 	return out
 }
 
-// wireSlotTiers is a profile row's slot line tiers from the server's rows:
-// each slot model's short tier, for the rated ones only (tableRow.rate's
-// rule). byID is the catalog's rows by id (catalog.WireByID), built once per
-// fetch rather than once per profile.
+// wireSlotTiers is a profile row's slot line scores from the server's rows:
+// each slot model's display, for the rated ones only (scoreView.short: a bare
+// unrated number after a model name would read as part of it). byID is the
+// catalog's rows by id (catalog.WireByID), built once per fetch rather than
+// once per profile.
 func wireSlotTiers(pr catalog.Row, byID map[string]modelapi.Row) map[string]string {
 	var out map[string]string
 	for slot, m := range pr.Profile.Models {
@@ -332,15 +340,12 @@ func wireSlotTiers(pr catalog.Row, byID map[string]modelapi.Row) map[string]stri
 		if !ok {
 			continue
 		}
-		e := tiers.Entry{Tier: w.Tier, Code: w.TierCode, Confidence: w.Confidence, Sources: w.TierSources}
-		if w.Aligned != nil {
-			e.Aligned, e.HasAligned = *w.Aligned, true
-		}
-		if e.Rated() {
+		// cleanWireRow makes the display one printable line within its cap.
+		if short := scoreOfWire(cleanWireRow(w)).short(); short != "" {
 			if out == nil {
 				out = map[string]string{}
 			}
-			out[slot] = cleanup.Flatten(e.Short())
+			out[slot] = short
 		}
 	}
 	return out
@@ -348,12 +353,18 @@ func wireSlotTiers(pr catalog.Row, byID map[string]modelapi.Row) map[string]stri
 
 // cleanWireRow is r with every string it shows made one printable line (M11).
 // modelclient already cleans what it decodes; this is the second wall, for a
-// row that reached the table another way.
+// row that reached the table another way. The score strings are also clamped
+// to the wire's caps (modelapi.ClampScore), so a long one cannot widen the
+// TIER column or push the mode line's other parts off it.
 func cleanWireRow(r modelapi.Row) modelapi.Row {
 	for _, p := range []*string{&r.ID, &r.GatewayID, &r.Family, &r.ProviderID, &r.ModelName, &r.Location,
-		&r.State, &r.Action, &r.BlockReason, &r.Tier, &r.TierCode, &r.Confidence} {
+		&r.State, &r.Action, &r.BlockReason, &r.Confidence,
+		&r.IdentityName, &r.IdentityFamily} {
 		*p = cleanup.Flatten(*p)
 	}
+	r.ScoreDisplay = modelapi.ClampScore(r.ScoreDisplay, modelapi.MaxScoreDisplay)
+	r.ScoreLabel = modelapi.ClampScore(r.ScoreLabel, modelapi.MaxScoreLabel)
+	r.ScoreSummary = modelapi.ClampScore(r.ScoreSummary, modelapi.MaxScoreSummary)
 	r.Tags = cleanAllStrings(r.Tags)
 	r.Protocols = cleanAllStrings(r.Protocols)
 	return r
@@ -371,10 +382,11 @@ func cleanAllStrings(in []string) []string {
 }
 
 // wireTableRows builds the table's rows from the server's catalog rows: the
-// price the server stated, priced at at (the catalog's own instant, which is
-// what time-priced rows were resolved at), and the tier cell from tier_code
-// and aligned. A zero at is a row with no clock. Usage counts stay local and
-// are set by the caller.
+// price the server stated, carried at at (the catalog's own instant, which is
+// what time-priced rows were resolved at, in the launcher's picker; the
+// picker's clock in the standalone pickers, buildRows). The score is not copied: it is read
+// from the row's (cleaned) wire row whenever it is needed (scoreOf). A zero at
+// is a row with no clock. Usage counts stay local and are set by the caller.
 func wireTableRows(rows []modelapi.Row, at time.Time) []tableRow {
 	out := make([]tableRow, len(rows))
 	for i, w := range rows {
@@ -384,11 +396,6 @@ func wireTableRows(rows []modelapi.Row, at time.Time) []tableRow {
 			tr.in = config.PriceInForce{Input: p.Input, Cache: p.Cache, Output: p.Output, Row: -1}
 			tr.timed = p.TimePriced
 		}
-		e := tiers.Entry{Tier: r.Wire.Tier, Code: r.Wire.TierCode, Confidence: r.Wire.Confidence, Sources: r.Wire.TierSources}
-		if r.Wire.Aligned != nil {
-			e.Aligned, e.HasAligned = *r.Wire.Aligned, true
-		}
-		tr.tier = e
 		out[i] = tr
 	}
 	return out
