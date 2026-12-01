@@ -332,6 +332,17 @@ func (f *fakeEnv) setRecord(r servestate.Record) {
 	}
 }
 
+// clearRecord removes the fake runtime record, as a clean serve shutdown does.
+func (f *fakeEnv) clearRecord() {
+	f.t.Helper()
+	f.record, f.recordSeen = servestate.Record{}, false
+	if f.recordPath != "" {
+		if err := os.Remove(f.recordPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			f.t.Fatalf("remove the fake runtime record: %v", err)
+		}
+	}
+}
+
 // putFile places a file with its content, mode and modification time (the
 // fake clock's now).
 func (f *fakeEnv) putFile(path, content string, mode os.FileMode) {

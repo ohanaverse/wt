@@ -175,20 +175,7 @@ func ObserveService(ctx context.Context, env Env, o ServiceObserve) ServiceState
 		st.Record.Alive = env.pidAlive(rec.PID)
 	}
 
-	path := st.Agent.TokenFile
-	// A hand-written plist is only kickstarted, which re-runs the loaded
-	// job's arguments: the token file the new server reads is the job's.
-	if !st.Agent.Managed && st.Agent.Job.Loaded {
-		if v := flagValue(st.Agent.Job.Arguments, "--token-file"); v != "" {
-			path = v
-		}
-	}
-	if path == "" {
-		path = st.Record.Record.TokenFile
-	}
-	if path == "" {
-		path = DefaultLocalTokenPath(st.ConfigHome)
-	}
+	path := serviceTokenPath(st.Agent, st.Record.Record.TokenFile, st.ConfigHome)
 	st.Token = readTokenFile(env, path)
 	// serve's own check of the [gateway] pair; "" when none is configured.
 	if env.TLSPair != nil {
@@ -205,6 +192,28 @@ func ObserveService(ctx context.Context, env Env, o ServiceObserve) ServiceState
 		}
 	}
 	return st
+}
+
+// serviceTokenPath resolves the file the next server start reads: the managed
+// plist's --token-file, a hand-written loaded job's argument, the runtime
+// record's path, then the local default. Observe and ObserveService share it so
+// the Setup tab's rotate key and the rotate plan cannot choose different files.
+func serviceTokenPath(agent AgentState, recordToken, configHome string) string {
+	path := agent.TokenFile
+	// A hand-written plist is only kickstarted, which re-runs the loaded
+	// job's arguments: the token file the new server reads is the job's.
+	if !agent.Managed && agent.Job.Loaded {
+		if v := flagValue(agent.Job.Arguments, "--token-file"); v != "" {
+			path = v
+		}
+	}
+	if path == "" {
+		path = recordToken
+	}
+	if path == "" {
+		path = DefaultLocalTokenPath(configHome)
+	}
+	return path
 }
 
 // observeSessions asks the server for its client sessions, once.

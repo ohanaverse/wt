@@ -59,6 +59,10 @@ const (
 	// (#693); y writes it, n writes nothing. Decision: the same confirm phase
 	// as the other writes, default-No, naming that serve must be restarted.
 	promptGateway
+	// promptRotate is asked by T: replace the model server's token file with
+	// a generated token and restart it onto that (a ServicePlan for OpRotate);
+	// y runs it, n or esc writes nothing.
+	promptRotate
 )
 
 // The form's fields, shown for local only (visibleFields): the listen
@@ -146,6 +150,10 @@ type setupTab struct {
 	// gatewayOn is the value of the subscription switch promptGateway asks
 	// for: the opposite of what the row showed when g was pressed.
 	gatewayOn bool
+	// rotate is the rotation plan T's confirm is about; rotateText is the
+	// text shown for it (its advice and its Format).
+	rotate     modelsetup.ServicePlan
+	rotateText string
 	// result is the result screen after an apply that left notes or
 	// recovery commands to read; nil when none is showing.
 	result *editorkit.ResultScreen
@@ -225,6 +233,21 @@ type setupGatewayMsg struct {
 	was bool
 	res config.GatewayWrite
 	err error
+}
+
+// setupRotatePlannedMsg carries the rotation plan T asks for, or why there
+// is none (a refusal is its own words).
+type setupRotatePlannedMsg struct {
+	gen  int
+	plan modelsetup.ServicePlan
+	err  error
+}
+
+// setupRotatedMsg carries a rotation's result and the progress lines
+// ApplyService reported, collected inside the command.
+type setupRotatedMsg struct {
+	res      modelsetup.ServiceResult
+	progress []string
 }
 
 // needsMasterKey is true when no LiteLLM master key is on record: neither
@@ -670,6 +693,194 @@ func (m *model) applySetupGateway(msg setupGatewayMsg) tea.Cmd {
 	return m.finishSetupWrite(msg.err == nil)
 }
 
+// setupRotateBlocked is why T does nothing now, or "" when it may plan a
+// rotation. It adds the local-agent and served-token checks to the write/mode/
+// platform predicate, in its own words because setupControlBlocked names s, x
+// and R. A dangling or symlinked token file is not checked here: the engine
+// refuses it and its refusal text is shown.
+func (m *model) setupRotateBlocked() string {
+	st := &m.setup
+	if why := m.setupWriteBlocked(); why != "" {
+		return why
+	}
+	switch {
+	case st.want.Mode != modelmode.ModeLocal:
+		return "T rotates the local model server's token: choose local first"
+	case !st.state.Platform.OK:
+		return "the local model server cannot run here, so T does nothing"
+	case !st.state.Agent.Present:
+		fact := "no wt-model LaunchAgent plist"
+		if st.state.Agent.PlistPath != "" {
+			fact += " at " + st.state.Agent.PlistPath
+		}
+		return fact + "; run wt-model setup on this machine; nothing was changed"
+	case st.state.ServedToken.Path == "" || !st.state.ServedToken.Exists:
+		return "there is no token file to rotate: press a to create one; nothing was changed"
+	}
+	return ""
+}
+
+// startRotate is T: it hands the rotation plan to a command, the dep taken
+// here so the command touches nothing of the model. It does not re-observe:
+// RotatePlan observes the service itself. planOut lets c and r say they
+// cancelled it.
+func (m *model) startRotate() tea.Cmd {
+	st := &m.setup
+	if why := m.setupRotateBlocked(); why != "" {
+		st.status = why
+		return nil
+	}
+	st.gen++
+	st.phase, st.busy, st.status, st.pending = setupView, true, "planning the token rotation…", true
+	st.planOut = true
+	plan, gen := m.opts.Setup.RotatePlan, st.gen
+	return func() tea.Msg {
+		p, err := plan(context.Background())
+		return setupRotatePlannedMsg{gen: gen, plan: p, err: err}
+	}
+}
+
+// applySetupRotatePlanned shows T's plan on the confirm screen, or why there
+// is none: a refusal in its own words (each reason already says nothing was
+// changed), any other error saying nothing was changed.
+func (m *model) applySetupRotatePlanned(msg setupRotatePlannedMsg) {
+	st := &m.setup
+	if msg.gen != st.gen {
+		return
+	}
+	st.planOut, st.busy, st.status, st.pending = false, false, "", false
+	if msg.err != nil {
+		var ref *modelsetup.RefusalError
+		if errors.As(msg.err, &ref) {
+			st.status = editorkit.Scrub(ref.Error())
+		} else {
+			st.status = "no plan: " + editorkit.Scrub(msg.err.Error()) + "; nothing was changed"
+		}
+		return
+	}
+	st.rotate, st.rotateText = msg.plan, setupRotateText(msg.plan)
+	st.phase, st.prompt = setupConfirm, promptRotate
+}
+
+// setupRotateText is the text T's confirm shows: each advice line, a blank
+// line, then the plan's own Format. The question is the view's.
+func setupRotateText(p modelsetup.ServicePlan) string {
+	var lines []string
+	for _, a := range p.Advice {
+		prefix := "note: "
+		if a.Warning {
+			prefix = "warning: "
+		}
+		lines = append(lines, prefix+a.Text)
+	}
+	lines = append(lines, "", p.Format())
+	return editorkit.Scrub(strings.Join(lines, "\n"))
+}
+
+// setupRotateApplyCmd runs the rotation T confirmed, in a command. The dep
+// and the plan are taken here, the plan cleared from the model; the progress
+// lines are gathered inside the command, in a slice nothing else sees, and
+// handed over in the result message. It re-checks the block, since the state
+// may have moved on since the plan.
+func (m *model) setupRotateApplyCmd() tea.Cmd {
+	st := &m.setup
+	if why := m.setupRotateBlocked(); why != "" {
+		st.phase, st.status = setupView, why
+		return nil
+	}
+	st.phase, st.busy, st.writing, st.status, st.pending = setupApplying, true, true, "rotating the token…", false
+	apply, plan := m.opts.Setup.RotateApply, st.rotate
+	st.rotate, st.rotateText = modelsetup.ServicePlan{}, ""
+	return func() tea.Msg {
+		var lines []string
+		res := apply(context.Background(), plan, func(line string) { lines = append(lines, line) })
+		return setupRotatedMsg{res: res, progress: lines}
+	}
+}
+
+// setupRotateResult says what a rotation did and what it left stale: the
+// progress lines, then the new fingerprint and the server it restarted, or a
+// failure worded as a confirmed change, an uncertain write or a certain
+// pre-write refusal, then the names of the copies that still hold the old
+// token (names only) and what the tab
+// did not check. It never formats a token: only the engine's names and
+// fingerprint reach it.
+func setupRotateResult(res modelsetup.ServiceResult, progress []string) (text string, notes []string) {
+	var lines []string
+	for _, l := range progress {
+		lines = append(lines, editorkit.Scrub(l))
+	}
+	ok := res.Err == nil && res.Failed == nil
+	if ok {
+		lines = append(lines, "token rotated: fingerprint "+res.NewFingerprint)
+		if res.PID != 0 {
+			lines = append(lines, "wt-model restarted: pid "+strconv.Itoa(res.PID)+", listening "+editorkit.Scrub(res.Listen))
+		}
+	} else {
+		// The engine sets both Failed and Err on a failure, but a result with
+		// Failed set and Err nil must still read well (never "not rotated: <nil>").
+		why := "the rotation did not finish"
+		if res.Err != nil {
+			why = editorkit.Scrub(res.Err.Error())
+		}
+		switch {
+		case res.Changed:
+			lines = append(lines, "token rotation did not finish: "+why+"; the token file or the server may already have changed: wt-model token status says which")
+		case res.Uncertain:
+			lines = append(lines, "token rotation did not finish: "+why+"; no restart was issued, but the token file may already have been replaced: wt-model token status says which")
+		default:
+			if !strings.Contains(why, "nothing was changed") {
+				why += "; nothing was changed"
+			}
+			lines = append(lines, "token not rotated: "+why)
+		}
+	}
+	text = strings.Join(lines, "\n")
+	notes = append([]string{}, res.Warnings...)
+	notes = append(notes, res.Notes...)
+	if res.Changed {
+		// The engine computes this one-time report after every token write,
+		// including when the restart or its verification then failed.
+		switch {
+		case res.Stale.NoToken:
+			notes = append(notes, "the old token could not be read: no scan for its copies was made")
+		case len(res.Stale.Holding) > 0:
+			notes = append(notes, "still holding the old token: "+strings.Join(res.Stale.Holding, ", "))
+		default:
+			notes = append(notes, "no known file holds the old token")
+		}
+		if len(res.Stale.Skipped) > 0 {
+			notes = append(notes, "not read (skipped): "+strings.Join(res.Stale.Skipped, ", "))
+		}
+		if res.Stale.Orphan != "" {
+			notes = append(notes, "orphaned token file, nothing reads it: "+res.Stale.Orphan)
+		}
+		notes = append(notes, res.Stale.Reminders...)
+	}
+	switch {
+	case res.Changed:
+		notes = append(notes, "agent transcripts were not scanned from this tab; a later rotation cannot scan for the token this one replaced")
+	case res.Uncertain:
+		notes = append(notes, "agent transcripts were not scanned from this tab; if the write replaced the token, a later rotation cannot scan for its old value")
+	default:
+		notes = append(notes, "agent transcripts are not scanned from this tab; wt-model token rotate --scan-transcripts scans them")
+	}
+	for i, n := range notes {
+		notes[i] = editorkit.Scrub(n)
+	}
+	return text, notes
+}
+
+// applySetupRotated says how the rotation went and reads the machine again,
+// so the token row shows what the server now holds.
+func (m *model) applySetupRotated(msg setupRotatedMsg) tea.Cmd {
+	st := &m.setup
+	status, notes := setupRotateResult(msg.res, msg.progress)
+	st.status = status
+	st.result = editorkit.NewResultScreen(msg.res.Recovery, notes, st.status)
+	return m.finishSetupWrite(msg.res.Err == nil && msg.res.Failed == nil)
+}
+
 // applySetupControlled says how a start, stop or restart went and reads the
 // machine again.
 func (m *model) applySetupControlled(msg setupControlledMsg) tea.Cmd {
@@ -883,6 +1094,8 @@ func (m *model) updateSetup(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.setupControlCmd(modelsetup.ControlStop)
 	case "R":
 		return m, m.startControl(modelsetup.ControlRestart)
+	case "T":
+		return m, m.startRotate()
 	case "g":
 		return m, m.startGateway()
 	}
@@ -1022,9 +1235,13 @@ func (m *model) updateSetupConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "n", "N":
 	case "esc":
 		st.phase, st.queue, st.plan, st.planText, st.planWant = setupView, nil, modelsetup.Plan{}, "", modelsetup.Desired{}
+		st.rotate, st.rotateText = modelsetup.ServicePlan{}, ""
 		st.status = "not applied; nothing was changed"
 		if st.prompt == promptGateway {
 			st.status = "subscription switch not written; nothing was changed"
+		}
+		if st.prompt == promptRotate {
+			st.status = "token not rotated; nothing was changed"
 		}
 		if st.prompt == promptRunUnused {
 			// The unused-server gate starts nothing, so it cancels in its own
@@ -1042,6 +1259,13 @@ func (m *model) updateSetupConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		st.phase = setupView
 		st.status = "subscription switch not written; nothing was changed"
+		return m, nil
+	case promptRotate:
+		if yes {
+			return m, m.setupRotateApplyCmd()
+		}
+		st.phase, st.rotate, st.rotateText = setupView, modelsetup.ServicePlan{}, ""
+		st.status = "token not rotated; nothing was changed"
 		return m, nil
 	case promptRunUnused:
 		if yes {

@@ -1059,7 +1059,13 @@ not loaded or lacks `--listen` or `--token-file`, a bad `[gateway]` TLS pair).
 engine. It prints the plan, then asks (`--yes` answers). The restart cuts the
 in-flight requests of the server's client sessions, and the question says
 how many sessions use it. With no terminal and no `--yes` it exits 3 and
-changes nothing. `--dry-run` prints the plan and changes nothing.
+changes nothing. `--dry-run` prints the plan and changes nothing. After
+confirmation, the apply re-reads the service under the setup lock without
+asking for client sessions again. A fresh refusal or a changed token file,
+plist, listen address or restart kind stops it before any write or restart
+(exit 1, nothing changed); otherwise the wait uses the runtime record read
+under that lock, so another restart completed while the question was open is
+not accepted as this one's new server.
 
 After a successful rotation it prints `wt-model: token rotated: fingerprint XXXXXXXX`,
 then the stale-copy report: the known files that still hold the old token
@@ -1100,8 +1106,9 @@ native mode, under `WT_MODEL_TOKEN` or `WT_MODEL_URL`, for a loose or missing
 token file, and when the session's token file (`WT_MODEL_TOKEN_FILE` or
 `[model-server] token_file`) names another path than the LaunchAgent's
 `--token-file`. That last case is a stale *copy*: its 401 is a reason to
-update the copy, not to restart the server. Setting up and rotating are
-separate: the tab never rotates.
+update the copy, not to restart the server. The tab's `T` key runs the same
+rotation plan; [wt-model-server.md](wt-model-server.md#wt-model-setup) has its
+local-agent and served-file rules.
 
 ### `copy-to`
 

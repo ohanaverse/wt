@@ -19,7 +19,8 @@ import (
 // predicates the handlers use: the mode keys once an observation is in and
 // nothing is out (the form is inert while busy), down where the chosen mode
 // has fields, a and g while a write may run
-// (setupWriteBlocked), s/x/R for local (setupControlBlocked). c and r both
+// (setupWriteBlocked), T while a token rotation may run (setupRotateBlocked),
+// s/x/R for local (setupControlBlocked). c and r both
 // read the machine again, c to check after a change elsewhere, r to read a
 // config.toml repaired by hand.
 func (m *model) setupHints() []string {
@@ -34,6 +35,9 @@ func (m *model) setupHints() []string {
 	case setupConfirm:
 		if st.prompt == promptGateway {
 			return []string{"y write · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
+		}
+		if st.prompt == promptRotate {
+			return []string{"y rotate · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
 		}
 		if st.prompt == promptRunUnused {
 			return []string{"y run · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
@@ -61,6 +65,11 @@ func (m *model) setupHints() []string {
 		add(hint{"a", "apply"})
 		// g, the subscription switch (#693), is a write like a.
 		keys = append(keys, hint{"g", "gateway"})
+	}
+	if m.setupRotateBlocked() == "" {
+		// T rotates the token the way g is a write: in the first two tiers
+		// only, and never while the rotation is blocked.
+		keys = append(keys, hint{"T", "rotate token"})
 	}
 	if m.setupLiteLLMBlocked() == "" {
 		add(hint{"k", "key"})
@@ -438,6 +447,8 @@ func (m *model) setupPromptView(bar string, dim lipgloss.Style) string {
 		}
 		text = "this writes [gateway] subscription_passthrough in the wt-model home's config.toml (a backup is made). serve reads it once, at start: restart it afterwards (" + gatewayRestartPrompt(st.want.Mode) + ")."
 		return editorkit.PromptView(bar, text, "Turn subscription passthrough "+word+"? [y/N]", m.setupHints(), m.width, m.height, dim)
+	case promptRotate:
+		return editorkit.PlanPromptView(bar, st.rotateText, st.rotate.Question+" [y/N]", m.setupHints(), m.width, m.height, dim)
 	case promptReplaceRemote:
 		text = fmt.Sprintf("config.toml says remote: applying %s replaces its url and token. next: to use that server again, set remote on `wt config`'s Mode tab.", st.planWant.Mode)
 		question = "Continue? [y/N]"

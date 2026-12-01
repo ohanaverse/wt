@@ -45,8 +45,18 @@ plist by the address serve binds (`localhost` is `127.0.0.1`, `0.0.0.0` and
 `:PORT` are `[::]`; a wildcard and a loopback address are different servers)
 and the token file, and a difference is refused.
 
+After confirmation, the apply re-reads the service under the setup lock without
+asking for client sessions again. A fresh refusal or a changed token file,
+plist, listen address or restart kind stops it before any launchd change (exit
+1, nothing changed). An explicit `--reload` stays requested; a reload inferred
+from the old argument mismatch is rechecked, not forced when the fresh plan
+would kickstart. Otherwise the wait's baseline is the runtime record read under
+that lock: a server another restart completed while the question was open is not
+accepted as this restart's new process.
+
 Every path ends by waiting, up to 120 seconds, until a new server (another pid
-or a later start) is alive and answers the token file's current content.
+or a later start than that baseline) is alive and answers the token file's
+current content.
 
 ## Flags
 

@@ -175,6 +175,9 @@ type State struct {
 	// Gateway is the home's [gateway] subscription switch, for the status
 	// row (`wt-model gateway subscription on|off` writes it).
 	Gateway GatewayState
+	// ServedToken is the server file OpRotate targets, resolved independently
+	// of the session token choice above. It holds no token.
+	ServedToken TokenFileState
 	// Serve is what the running serve's runtime record says about TLS.
 	Serve ServeState
 	// TLSPair is why serve would refuse to start with the [gateway] key pair
@@ -202,12 +205,13 @@ type TokenCheck struct {
 }
 
 // ServeState is serve.json in the wt-model home as a plan needs it: whether
-// it was read, the pid it names and whether serve speaks TLS (the record has
-// tls_cert iff it does). Only the pid and that one fact are kept.
+// it was read, the pid and token-file path it names and whether serve speaks
+// TLS (the record has tls_cert iff it does). No token value is kept.
 type ServeState struct {
-	Seen bool
-	PID  int
-	TLS  bool
+	Seen      bool
+	PID       int
+	TokenFile string
+	TLS       bool
 }
 
 // ToolsState is the admin host facts a plan needs: the wt-model binary
@@ -357,14 +361,16 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 	if st.Host.ConfigHome != "" {
 		if data, err := env.FS.ReadFile(filepath.Join(st.Host.ConfigHome, "wt-model", "serve.json")); err == nil {
 			var r struct {
-				PID     int    `json:"pid"`
-				TLSCert string `json:"tls_cert"`
+				PID       int    `json:"pid"`
+				TokenFile string `json:"token_file"`
+				TLSCert   string `json:"tls_cert"`
 			}
 			if json.Unmarshal(data, &r) == nil && r.PID > 0 {
-				st.Serve = ServeState{Seen: true, PID: r.PID, TLS: r.TLSCert != ""}
+				st.Serve = ServeState{Seen: true, PID: r.PID, TokenFile: r.TokenFile, TLS: r.TLSCert != ""}
 			}
 		}
 	}
+	st.ServedToken = readTokenFile(env, serviceTokenPath(st.Agent, st.Serve.TokenFile, st.Host.ConfigHome))
 	if env.Gateway != nil {
 		st.Gateway = env.Gateway()
 	}

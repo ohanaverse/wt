@@ -49,8 +49,11 @@ type ServicePlan struct {
 	// Question is the confirmation text (no [y/N] suffix: the terminal prompt
 	// adds it). It names the live client sessions and that requests in flight
 	// are cut.
-	Question  string
-	Restart   RestartKind
+	Question string
+	Restart  RestartKind
+	// reload records an explicit --reload, not a reload Restart kind inferred
+	// from differing arguments: revalidation must recheck the latter.
+	reload    bool
 	TokenFile string
 	Listen    string
 	PlistPath string
@@ -310,6 +313,7 @@ func buildRestartPlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 		LockPath:  SetupLockPath(st.ConfigHome),
 		LastPath:  RestartLastPath(st.ConfigHome),
 		Restart:   sh.Kind,
+		reload:    want.Reload,
 		Steps:     sh.Steps,
 		Notes:     sh.Notes,
 		Advice:    sh.Advice,

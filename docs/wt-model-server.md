@@ -832,6 +832,28 @@ server elsewhere (remote)", the mirror of the Mode tab's local pointer note.
   another listen or token file, still refuses.
   Every other plan, and a rotate with that agent not loaded, still refuses to
   touch it.
+  `T` rotates the local server's token, as `wt-model token rotate` does, with
+  the same plan: it lists each step, asks (default no) naming the client
+  sessions it cuts, then writes a new token file, restarts the server onto it,
+  checks that the server accepts it, and shows the new fingerprint with the
+  stale-copy report (names only) on a result screen. The key follows the
+  server's token file, not a session copy chosen by `WT_MODEL_TOKEN`,
+  `WT_MODEL_TOKEN_FILE` or `[model-server] token_file`. It acts only in local
+  mode with a local LaunchAgent and that served file present; otherwise its
+  status line says why and nothing is changed. Under the setup lock, the apply
+  re-reads the service and refuses a plan whose target, plist, listen address
+  or restart kind changed (or which now refuses), before any write or restart.
+  The stale-copy report appears whenever the token write completed, even when
+  the restart or verification failed; an unreadable old token says no scan was
+  made, and a clean scan says no known file holds it. A failed durable write is
+  called unconfirmed, never certainly unchanged, and points at
+  `wt-model token status`. The tab never shows a token, only the fingerprint.
+  It has no `--no-restart` and does not scan agent transcripts. When either is
+  wanted, run `wt-model token rotate --no-restart` or
+  `wt-model token rotate --scan-transcripts` instead of `T`; a later scan
+  cannot find the token an earlier rotation replaced. Run T from a plain
+  terminal, not from a session that reaches its model through
+  this server: the restart cuts that session's next request.
   One apply runs at a time on a machine: a second `wt-model setup` or
   `wt config` apply waits for the first to finish, on
   `~/.config/wt-model/setup.lock` (a plain lock file, never removed), and

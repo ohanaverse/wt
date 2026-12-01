@@ -86,6 +86,40 @@ func TestObserveRecognisesAManagedAndAnUnmanagedPlist(t *testing.T) {
 	}
 }
 
+// TestObserveServedTokenIgnoresSessionTokenOverrides pins the distinction
+// between the token a session would send and the server file T would rotate:
+// a literal WT_MODEL_TOKEN or a missing WT_MODEL_TOKEN_FILE/stored client copy
+// can win the session choice while the managed agent's sound file remains the
+// served target. The Setup key must see that target, not the session's choice.
+func TestObserveServedTokenIgnoresSessionTokenOverrides(t *testing.T) {
+	served := svcHome + "/.config/wt-model/server.token"
+	missing := svcHome + "/.config/agent-wt/missing-client.token"
+	cases := []struct {
+		name        string
+		setup       func(f *fakeEnv)
+		sessionPath string
+	}{
+		{"environment file", func(f *fakeEnv) { f.env["WT_MODEL_TOKEN_FILE"] = missing }, missing},
+		{"literal environment token", func(f *fakeEnv) { f.env["WT_MODEL_TOKEN"] = obsFakeToken }, ""},
+		{"stored client file", func(f *fakeEnv) { f.configFile.Table.TokenFile = missing }, missing},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := obsConfigured(t)
+			f.putFile(served, obsFakeToken+"\n", 0o600)
+			f.putFile(obsAgentPath, string(RenderAgentPlist(AgentSpec{Binary: "/b/wt-model", Listen: DefaultListen, TokenFile: served, Path: "/bin", Home: svcHome})), 0o600)
+			c.setup(f)
+			st := Observe(context.Background(), f.Env(), ObserveOptions{SkipLiteLLMProbe: true})
+			if st.Token.Path != c.sessionPath {
+				t.Errorf("session Token.Path = %q, want %q", st.Token.Path, c.sessionPath)
+			}
+			if st.ServedToken.Path != served || !st.ServedToken.Exists || st.ServedToken.Problem != "" {
+				t.Errorf("ServedToken = %+v, want the sound agent file %s", st.ServedToken, served)
+			}
+		})
+	}
+}
+
 // TestObserveListenerOursVersusForeign pins that a listener is Ours only when
 // its pid is the LaunchAgent job's pid.
 func TestObserveListenerOursVersusForeign(t *testing.T) {

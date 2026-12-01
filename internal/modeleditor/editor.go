@@ -136,6 +136,11 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applySetupApplied(msg)
 	case setupGatewayMsg:
 		return m, m.applySetupGateway(msg)
+	case setupRotatePlannedMsg:
+		m.applySetupRotatePlanned(msg)
+		return m, nil
+	case setupRotatedMsg:
+		return m, m.applySetupRotated(msg)
 	case setupControlledMsg:
 		return m, m.applySetupControlled(msg)
 	case setupSettleMsg:

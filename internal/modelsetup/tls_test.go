@@ -296,9 +296,9 @@ func TestSetupReloadsServeWhenTheSchemeChanges(t *testing.T) {
 	}
 }
 
-// TestObserveReadsTheServeRecordsTLS pins where I1's running-serve fact comes
-// from: Observe reads serve.json in the wt-model home (pid, and whether it
-// names tls_cert), never anything else from it; no record is not seen.
+// TestObserveReadsTheServeRecordsTLS pins where I1's running-serve facts come
+// from: Observe reads serve.json in the wt-model home (pid, the token-file path
+// and whether it names tls_cert); no record is not seen.
 func TestObserveReadsTheServeRecordsTLS(t *testing.T) {
 	f := newFakeEnv(t)
 	rec := plConfigHome + "/wt-model/serve.json"
@@ -306,11 +306,11 @@ func TestObserveReadsTheServeRecordsTLS(t *testing.T) {
 		t.Errorf("no record: Serve = %+v, want not seen", st.Serve)
 	}
 	f.files[rec] = []byte(`{"version":1,"pid":4123,"listen":"127.0.0.1:8787","token_file":"/t","started":"2026-11-17T10:00:00Z","tls_cert":"/etc/wt/server.crt"}`)
-	if st := Observe(context.Background(), f.Env(), ObserveOptions{}); st.Serve != (ServeState{Seen: true, PID: 4123, TLS: true}) {
+	if st := Observe(context.Background(), f.Env(), ObserveOptions{}); st.Serve != (ServeState{Seen: true, PID: 4123, TokenFile: "/t", TLS: true}) {
 		t.Errorf("TLS record: Serve = %+v", st.Serve)
 	}
 	f.files[rec] = []byte(`{"version":1,"pid":4123,"listen":"127.0.0.1:8787","token_file":"/t","started":"2026-11-17T10:00:00Z"}`)
-	if st := Observe(context.Background(), f.Env(), ObserveOptions{}); st.Serve != (ServeState{Seen: true, PID: 4123}) {
+	if st := Observe(context.Background(), f.Env(), ObserveOptions{}); st.Serve != (ServeState{Seen: true, PID: 4123, TokenFile: "/t"}) {
 		t.Errorf("plain record: Serve = %+v", st.Serve)
 	}
 }

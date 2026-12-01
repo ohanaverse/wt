@@ -208,7 +208,7 @@ func TestApplyServiceRotateRefusalLeavesOldFileByteForByte(t *testing.T) {
 }
 
 // TestApplyServiceRotateWriteFailureIsNotChanged pins that a failed write is
-// not a change: Changed stays false (exit 1, not 2), nothing restarts and the
+// not a confirmed change: Changed stays false (exit 1, not 2), nothing restarts and the
 // old bytes stay. It matters because exit 2 tells a script a restart may have
 // been issued, and none was. The recovery must not claim the file is
 // certainly untouched, though: WriteFileDurable renames before it fsyncs the
@@ -219,14 +219,16 @@ func TestApplyServiceRotateWriteFailureIsNotChanged(t *testing.T) {
 	f.writeErr[svcToken] = errors.New("disk full")
 	f.calls = nil
 	res := ApplyService(context.Background(), f.Env(), p, nil)
-	if res.Changed || res.Failed == nil || res.Failed.Kind != StepRotateToken {
-		t.Errorf("Changed = %v, Failed = %v, want unchanged and the token step failed", res.Changed, res.Failed)
+	if res.Changed || !res.Uncertain || res.Failed == nil || res.Failed.Kind != StepRotateToken {
+		t.Errorf("Changed = %v, Uncertain = %v, Failed = %v, want no confirmed change, an uncertain write and the token step failed", res.Changed, res.Uncertain, res.Failed)
 	}
 	if res.Err == nil || !strings.Contains(res.Err.Error(), "disk full") {
 		t.Errorf("Err = %v, want the disk full text", res.Err)
 	}
-	if f.called("Launchd.") {
-		t.Errorf("a launchd call followed a failed write: %q", f.calls)
+	for _, prefix := range []string{"Launchd.Kickstart", "Launchd.Bootout", "Launchd.Bootstrap"} {
+		if f.called(prefix) {
+			t.Errorf("a launchd change followed a failed write: %q", f.calls)
+		}
 	}
 	if string(f.files[svcToken]) != rotateOldToken+"\n" {
 		t.Error("the old token file changed")
@@ -236,6 +238,110 @@ func TestApplyServiceRotateWriteFailureIsNotChanged(t *testing.T) {
 	}
 	if strings.Contains(res.Recovery, "the token file is as it was") || !strings.Contains(res.Recovery, "wt-model token status") {
 		t.Errorf("Recovery = %q, want the unconfirmed-content check, not a claim the file is untouched", res.Recovery)
+	}
+}
+
+// TestApplyServiceRevalidatesTheConfirmedPlanUnderLock changes the managed
+// plist and runtime record after confirmation but inside the apply lock. Both
+// a rotate and a restart must refuse the stale identity before a write or
+// launchd call; otherwise a rotate writes file A and kickstarts a job that now
+// reads file B. A fresh refusal (the agent was removed) is equally pre-write.
+func TestApplyServiceRevalidatesTheConfirmedPlanUnderLock(t *testing.T) {
+	other := svcHome + "/.config/wt-model/other.token"
+	moveToOther := func(f *fakeEnv) {
+		f.putFile(svcPlist, string(RenderAgentPlist(AgentSpec{
+			Binary: svcHome + "/.local/bin/wt-model", Listen: svcListen, TokenFile: other,
+			Path: "/usr/bin", Home: svcHome,
+		})), 0o600)
+		f.putFile(other, rotateOldToken+"\n", 0o600)
+		f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: other, Started: f.now})
+	}
+	cases := []struct {
+		name    string
+		want    ServiceWant
+		mutate  func(f *fakeEnv)
+		wantErr string
+	}{
+		{"rotate target changed", rotateWant(), moveToOther, "token file"},
+		{"restart target changed", restartWant(), moveToOther, "token file"},
+		{"agent removed", rotateWant(), func(f *fakeEnv) {
+			delete(f.files, svcPlist)
+			delete(f.jobs, AgentLabel)
+		}, "no wt-model LaunchAgent plist"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := rotateFixture(t)
+			p := mustServicePlan(t, ObserveService(context.Background(), f.Env(), ServiceObserve{}), c.want)
+			f.calls = nil
+			f.onCall = func(call string) {
+				if call != "FS.Lock begin "+p.LockPath {
+					return
+				}
+				// Change the machine once, at the exact point the apply owns the
+				// lock; the revalidation itself must not trip this hook again.
+				f.onCall = nil
+				c.mutate(f)
+			}
+			res := ApplyService(context.Background(), f.Env(), p, nil)
+			if res.Err == nil || !strings.Contains(res.Err.Error(), "after this plan was confirmed") ||
+				!strings.Contains(res.Err.Error(), c.wantErr) || !strings.Contains(res.Err.Error(), "nothing was changed") {
+				t.Errorf("Err = %v, want a stale-plan refusal naming %q and nothing changed", res.Err, c.wantErr)
+			}
+			if res.Changed || res.Uncertain || res.NewFingerprint != "" {
+				t.Errorf("result = Changed %v, Uncertain %v, fingerprint present %v; want a certain pre-write refusal", res.Changed, res.Uncertain, res.NewFingerprint != "")
+			}
+			for _, prefix := range []string{"FS.WriteAtomic", "Launchd.Kickstart", "Launchd.Bootout", "Launchd.Bootstrap"} {
+				if f.called(prefix) {
+					t.Errorf("stale apply made %s call: %q", prefix, f.calls)
+				}
+			}
+			if string(f.files[svcToken]) != rotateOldToken+"\n" || (c.wantErr == "token file" && string(f.files[other]) != rotateOldToken+"\n") {
+				t.Error("a stale apply replaced a token file")
+			}
+			if !f.called("FS.Lock end") || f.sessionsCalls != 1 {
+				t.Errorf("lock or session calls wrong: calls %q, sessions %d; want the lock released and no apply-time session read", f.calls, f.sessionsCalls)
+			}
+		})
+	}
+}
+
+// TestApplyServiceRechecksAnAutomaticReloadWithoutForcingIt pins the
+// difference between an explicit --reload and a reload chosen because launchd's
+// arguments differed when the plan was confirmed. If another writer reloads the
+// matching plist while the question is open, the fresh plan is a kickstart:
+// revalidation must refuse the stale reload, not pass Reload=true merely because
+// the old plan's Restart kind was reload and then boot out the job anyway.
+func TestApplyServiceRechecksAnAutomaticReloadWithoutForcingIt(t *testing.T) {
+	f := rotateFixture(t)
+	f.jobArgs = map[string][]string{AgentLabel: {"/old/wt-model", "serve"}}
+	p := mustServicePlan(t, ObserveService(context.Background(), f.Env(), ServiceObserve{}), rotateWant())
+	if p.Restart != RestartReload {
+		t.Fatalf("Restart = %q, want the fixture to plan an automatic reload", p.Restart)
+	}
+	f.calls = nil
+	f.onCall = func(call string) {
+		if call != "FS.Lock begin "+p.LockPath {
+			return
+		}
+		f.onCall = nil
+		// Another writer has loaded the plist's exact arguments. This plans a
+		// kickstart unless the old automatic reload is mistaken for --reload.
+		f.jobArgs[AgentLabel] = []string{
+			svcHome + "/.local/bin/wt-model", "serve", "--listen", svcListen, "--token-file", svcToken,
+		}
+	}
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "the restart was") || !strings.Contains(res.Err.Error(), "nothing was changed") {
+		t.Errorf("Err = %v, want the automatic reload to be refused as stale", res.Err)
+	}
+	for _, prefix := range []string{"FS.WriteAtomic", "Launchd.Bootout", "Launchd.Bootstrap", "Launchd.Kickstart"} {
+		if f.called(prefix) {
+			t.Errorf("stale automatic reload issued %s: %q", prefix, f.calls)
+		}
+	}
+	if string(f.files[svcToken]) != rotateOldToken+"\n" {
+		t.Error("the stale automatic reload replaced the token")
 	}
 }
 
@@ -282,9 +388,10 @@ func TestApplyServiceRotateWritesNoBackup(t *testing.T) {
 }
 
 // TestApplyServiceRotateNoRestartWritesOnly pins --no-restart: the file is
-// replaced, launchd is not touched and the result says the server keeps the
-// old token. It matters because a rotate that restarted anyway would defeat
-// the flag's purpose (staging the file).
+// replaced, no launchd mutation is issued and the result says the server keeps
+// the old token. Revalidation may still read launchd's state. It matters
+// because a rotate that restarted anyway would defeat the flag's purpose
+// (staging the file).
 func TestApplyServiceRotateNoRestartWritesOnly(t *testing.T) {
 	f := rotateFixture(t)
 	p := rotatePlan(t, f, ServiceWant{Op: OpRotate, NoRestart: true})
@@ -293,8 +400,13 @@ func TestApplyServiceRotateNoRestartWritesOnly(t *testing.T) {
 	if res.Err != nil || !res.Changed || res.NewFingerprint == "" {
 		t.Fatalf("Err = %v, Changed = %v, NewFingerprint = %q", res.Err, res.Changed, res.NewFingerprint)
 	}
-	if f.called("Launchd.") || f.called("Net.Ping") {
-		t.Errorf("a no-restart rotate touched launchd or pinged: %q", f.calls)
+	for _, prefix := range []string{"Launchd.Kickstart", "Launchd.Bootout", "Launchd.Bootstrap"} {
+		if f.called(prefix) {
+			t.Errorf("a no-restart rotate issued %s: %q", prefix, f.calls)
+		}
+	}
+	if f.called("Net.Ping") {
+		t.Errorf("a no-restart rotate pinged: %q", f.calls)
 	}
 	if !strings.Contains(strings.Join(res.Notes, "\n"), "wt-model restart") {
 		t.Errorf("Notes = %q, want the restart note", res.Notes)

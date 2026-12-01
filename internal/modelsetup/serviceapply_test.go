@@ -25,6 +25,11 @@ func applyServiceFake(t *testing.T) *fakeEnv {
 	t.Cleanup(func() { RestartTimeout, RestartPoll = oldT, oldP })
 	f := newFakeEnv(t)
 	f.putFile(plLocalTok, "TOKEN-VALUE\n", 0o600)
+	f.putFile(plAgentPath, string(RenderAgentPlist(plSpec())), 0o600)
+	args := []string{plBinary, "serve", "--listen", DefaultListen, "--token-file", plLocalTok}
+	f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: 4123, Arguments: append([]string(nil), args...)}
+	f.setRecord(servestate.Record{PID: 4123, Listen: DefaultListen, TokenFile: plLocalTok,
+		Started: time.Date(2026, 11, 17, 11, 0, 0, 0, time.UTC)})
 	newServer := func(f *fakeEnv) {
 		f.setRecord(servestate.Record{PID: 5000, Listen: DefaultListen, TokenFile: plLocalTok, Started: f.now.Add(time.Second)})
 	}
@@ -75,8 +80,8 @@ func TestApplyServiceBootstrapPathStartsTheJob(t *testing.T) {
 	f := applyServiceFake(t)
 	st := baseServiceState()
 	st.Agent.Job = LaunchdJob{}
-	st.Record = RecordState{}
 	p := mustServicePlan(t, st, restartWant())
+	delete(f.jobs, AgentLabel)
 	res := ApplyService(context.Background(), f.Env(), p, nil)
 	if res.Err != nil {
 		t.Fatalf("Err = %v", res.Err)
@@ -86,6 +91,31 @@ func TestApplyServiceBootstrapPathStartsTheJob(t *testing.T) {
 	}
 	if !res.Changed || res.PID != 5000 {
 		t.Errorf("result = %+v", res)
+	}
+}
+
+// TestApplyServiceRestartRefreshesTheWaitBaselineUnderLock pins a server that
+// another restart already moved to pid 5000 after this plan was confirmed. The
+// apply must wait for a record newer than the locked observation, not accept
+// pid 5000 merely because it is newer than the stale plan's pid 4123; here the
+// fake kickstart writes no newer record, so the apply must not report success.
+func TestApplyServiceRestartRefreshesTheWaitBaselineUnderLock(t *testing.T) {
+	f := applyServiceFake(t)
+	p := kickstartPlan(t)
+	f.onKickstart = nil
+	f.onCall = func(call string) {
+		if call != "FS.Lock begin "+p.LockPath {
+			return
+		}
+		f.onCall = nil
+		f.setRecord(servestate.Record{PID: 5000, Listen: DefaultListen, TokenFile: plLocalTok, Started: f.now})
+	}
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err == nil || res.PID != 0 {
+		t.Errorf("result Err = %v, PID = %d; the apply accepted another restart's server as its own", res.Err, res.PID)
+	}
+	if !res.Changed {
+		t.Error("Changed = false after the kickstart was issued")
 	}
 }
 
@@ -554,7 +584,7 @@ func TestApplyServiceReloadWaitSurvivesACancelInTheShieldedWindow(t *testing.T) 
 		switch {
 		case call == "Launchd.Bootout "+AgentLabel:
 			cancel()
-		case call == "Host.Sleep "+RestartPoll.String() && f.called("Launchd.Bootstrap") && !f.recordSeen:
+		case call == "Host.Sleep "+RestartPoll.String() && f.called("Launchd.Bootstrap") && f.record.PID == 4123:
 			f.setRecord(servestate.Record{PID: 5000, Listen: DefaultListen, TokenFile: plLocalTok, Started: f.now.Add(time.Second)})
 		}
 	}
@@ -575,6 +605,7 @@ func TestApplyServiceTimeoutQuotesTheErrLogWhenNoRecordAppears(t *testing.T) {
 	f := applyServiceFake(t)
 	f.putFile(plLocalTok, svcSentinel+"\n", 0o600)
 	f.onKickstart = func(f *fakeEnv) {
+		f.clearRecord()
 		f.putFile(errLog, "old\nwt-model: [gateway] tls_key /k is accessible by group or other "+svcSentinel+"\n", 0o644)
 	}
 	res := ApplyService(context.Background(), f.Env(), kickstartPlan(t), nil)

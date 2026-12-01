@@ -130,10 +130,13 @@ type SetupDeps struct {
 	Control func(ctx context.Context, a modelsetup.ControlAction) error
 	// SetGateway writes the [gateway] subscription switch (g, #693).
 	SetGateway func(on bool) (config.GatewayWrite, error)
+	// RotatePlan plans the token rotation T offers; RotateApply runs it.
+	RotatePlan  func(ctx context.Context) (modelsetup.ServicePlan, error)
+	RotateApply func(ctx context.Context, p modelsetup.ServicePlan, progress func(string)) modelsetup.ServiceResult
 }
 
-// SetupDepsFromEnv builds the four functions over env, so a caller can
-// inject its own Env (cmd/wt-model adds the routes it wants this way).
+// SetupDepsFromEnv builds every dep over env, so a caller can inject its own
+// Env (cmd/wt-model adds the routes it wants this way).
 func SetupDepsFromEnv(env modelsetup.Env) SetupDeps {
 	return SetupDeps{
 		Observe: func(ctx context.Context, o modelsetup.ObserveOptions) modelsetup.State {
@@ -151,6 +154,13 @@ func SetupDepsFromEnv(env modelsetup.Env) SetupDeps {
 				return config.GatewayWrite{}, errors.New("this build cannot write the gateway switch")
 			}
 			return env.SetGateway(on)
+		},
+		RotatePlan: func(ctx context.Context) (modelsetup.ServicePlan, error) {
+			st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{})
+			return modelsetup.BuildServicePlan(st, modelsetup.ServiceWant{Op: modelsetup.OpRotate})
+		},
+		RotateApply: func(ctx context.Context, p modelsetup.ServicePlan, progress func(string)) modelsetup.ServiceResult {
+			return modelsetup.ApplyService(ctx, env, p, progress)
 		},
 	}
 }
@@ -171,6 +181,12 @@ func (d SetupDeps) withDefaults() SetupDeps {
 	}
 	if d.SetGateway == nil {
 		d.SetGateway = def.SetGateway
+	}
+	if d.RotatePlan == nil {
+		d.RotatePlan = def.RotatePlan
+	}
+	if d.RotateApply == nil {
+		d.RotateApply = def.RotateApply
 	}
 	return d
 }

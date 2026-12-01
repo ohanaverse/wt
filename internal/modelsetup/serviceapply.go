@@ -47,9 +47,13 @@ type ServiceResult struct {
 	// Recovery is one line to run by hand after a failure ("" when nothing
 	// was changed and nothing need be done).
 	Recovery string
-	// Changed is true from the moment a launchd change was issued, whether or
-	// not the call returned an error.
+	// Changed is true once a token write completed or a launchd change was
+	// issued (the latter even when its call returned an error).
 	Changed bool
+	// Uncertain is true only when a failed durable token write may already
+	// have replaced the file although Changed is false. It is never implied
+	// by Changed: a pre-write failure leaves both false.
+	Uncertain bool
 	// PID, Listen and Started are the new server's, set when it answered.
 	PID     int
 	Listen  string
@@ -90,14 +94,50 @@ func ApplyService(ctx context.Context, env Env, p ServicePlan, progress func(str
 	return r
 }
 
-// applyServiceOp runs a plan by its op: a rotate writes its token first and
-// then hands the restart steps to the restart engine; a restart is the
-// engine alone.
+// applyServiceOp revalidates the confirmed plan against the service as it is
+// now, under ApplyService's lock, then runs it by op. The fresh observation
+// skips client sessions: their count belongs to the question already answered,
+// and must not be read from a server this apply may be restarting.
 func applyServiceOp(ctx context.Context, env Env, p ServicePlan, progress func(string)) ServiceResult {
+	// An already-cancelled apply reaches the existing pre-step cancellation
+	// branches. They change nothing, so no fresh observation is needed.
+	if ctx.Err() == nil {
+		fresh, err := BuildServicePlan(ObserveService(ctx, env, ServiceObserve{SkipSessions: true}), ServiceWant{
+			Op: p.Op, Reload: p.reload,
+			NoRestart: p.Op == OpRotate && p.Restart == RestartNone, ScanTranscripts: p.ScanTranscripts,
+		})
+		if err != nil {
+			return ServiceResult{Err: fmt.Errorf("the model server changed after this plan was confirmed: %w", err)}
+		}
+		if difference := servicePlanDifference(p, fresh); difference != "" {
+			return ServiceResult{Err: errors.New("the model server changed after this plan was confirmed: " + modelping.Clean(difference) + "; make a fresh plan; nothing was changed")}
+		}
+		// A server another restart started while the question was open is not
+		// this apply's new server. Wait from the record read under the lock.
+		p.Before = fresh.Before
+	}
 	if p.Op == OpRotate {
 		return applyRotate(ctx, env, p, progress)
 	}
 	return applyServiceSteps(ctx, env, p, progress)
+}
+
+// servicePlanDifference names the first identity difference between the plan
+// the user confirmed and one built from the locked, current service state.
+// These fields decide which file and plist the steps touch and how the server
+// is restarted; changed notes or session counts do not change those actions.
+func servicePlanDifference(confirmed, fresh ServicePlan) string {
+	switch {
+	case confirmed.TokenFile != fresh.TokenFile:
+		return fmt.Sprintf("the token file was %s and is now %s", confirmed.TokenFile, fresh.TokenFile)
+	case confirmed.PlistPath != fresh.PlistPath:
+		return fmt.Sprintf("the plist was %s and is now %s", confirmed.PlistPath, fresh.PlistPath)
+	case confirmed.Restart != fresh.Restart:
+		return fmt.Sprintf("the restart was %s and is now %s", confirmed.Restart, fresh.Restart)
+	case confirmed.Listen != fresh.Listen:
+		return fmt.Sprintf("the listen address was %s and is now %s", confirmed.Listen, fresh.Listen)
+	}
+	return ""
 }
 
 func applyServiceSteps(ctx context.Context, env Env, p ServicePlan, progress func(string)) ServiceResult {
@@ -393,6 +433,7 @@ func applyRotate(ctx context.Context, env Env, p ServicePlan, progress func(stri
 		// already have replaced the file: "nothing was changed" would claim
 		// more than is known.
 		r.Failed = &step
+		r.Uncertain = true
 		r.Recovery = "no restart was issued, but the write may already have replaced " + step.Path + " (a durable write renames before its last fsync): check with wt-model token status"
 		r.Err = fmt.Errorf("%s: %s", stepLabel(step), scrub(modelping.Clean(fsReason(err))))
 		return r

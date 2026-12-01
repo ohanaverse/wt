@@ -56,6 +56,7 @@ func buildRotatePlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 		ConfigHome:      st.ConfigHome,
 		ScanTranscripts: want.ScanTranscripts,
 		Restart:         sh.Kind,
+		reload:          want.Reload,
 		Advice:          sh.Advice,
 	}
 	if st.Agent.Present {
