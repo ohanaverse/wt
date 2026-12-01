@@ -1032,11 +1032,13 @@ func TestCloudSyncTimeOfDayPricesDoNotFollowTheClock(t *testing.T) {
 // the rows were added, for a user whose last sync before #322 was fixed ran
 // in the models' dear windows: the flat prices are already the ones the
 // schedule gives, so only the rows are new. That is a price update (it is
-// listed and counted, and the routes are synced), but a route is priced from
-// the flat prices alone, so the real route sync finds config.yaml as it
-// should be: the file keeps its bytes and the proxy is not restarted under
-// running agents.
-func TestCloudSyncRowsOnlyUpdateLeavesTheRoutesAlone(t *testing.T) {
+// listed and counted, and the routes are synced). The flat prices are already
+// right, but each model's one UTC row now travels to its route as
+// model_info.off_peak_pricing, so the real route sync writes that block to
+// config.yaml and restarts the proxy once (a database route would be replaced
+// without a restart). Before the block existed a route was priced from the
+// flat prices alone and this update left config.yaml untouched.
+func TestCloudSyncRowsOnlyUpdateSendsTheRowsToTheRoutes(t *testing.T) {
 	h := testHost()
 	// timeOfDayRegistry as that earlier sync left it: both models at their
 	// dearest level, no time_prices row.
@@ -1099,15 +1101,21 @@ func TestCloudSyncRowsOnlyUpdateLeavesTheRoutesAlone(t *testing.T) {
 		"openrouter:   openrouter/deepseek--deepseek-v4-pro-0813: 1.32/0.044/3.96 -> 1.32/0.044/3.96 (openrouter 0.66/0.022/1.98 mon-fri 00:00-01:00 04:00-06:00 10:00-24:00, sat-sun 00:00-24:00)\n" +
 		"openrouter:   openrouter/tencent--hy3: 0.132/0.033/0.528 -> 0.132/0.033/0.528 (openrouter 0.0825/0.020625/0.33 mon-sun 16:00-24:00)\n" +
 		"openrouter: Unchanged prices: 0\n" +
-		"openrouter: refreshed 2 model(s); 2 price(s) changed\n"
+		"openrouter: refreshed 2 model(s); 2 price(s) changed\n" +
+		"routes: openrouter/deepseek--deepseek-v4-pro-0813: rewritten\n" +
+		"routes: openrouter/tencent--hy3: rewritten\n"
 	if stdout != want || stderr != "" || code != 0 {
 		t.Errorf("stdout:\n%s\nstderr: %q, exit %d\nwant stdout:\n%s", stdout, stderr, code, want)
 	}
-	if got := mustRead(t, yaml); got != routes {
-		t.Errorf("config.yaml after an update that changed only rows:\n%s\nwant it as it was:\n%s", got, routes)
+	// The rows now reach the route (a model with one UTC row sends it as
+	// model_info.off_peak_pricing), so the route sync rewrites both rows of
+	// config.yaml once and restarts the proxy once, as a price change does.
+	got := mustRead(t, yaml)
+	if got == routes || strings.Count(got, "off_peak_pricing:") != 2 {
+		t.Errorf("config.yaml after an update that changed only rows:\n%s\nwant both routes to carry off_peak_pricing, from:\n%s", got, routes)
 	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Error("the proxy was restarted after an update that changed only rows")
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("the proxy was not restarted for routes that gained an off-peak block: %v", err)
 	}
 	if got := mustRead(t, registry); strings.Count(got, "label = \"openrouter\"") != 2 {
 		t.Errorf("registry.toml does not hold one openrouter row per model:\n%s", got)

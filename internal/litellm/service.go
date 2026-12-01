@@ -980,6 +980,9 @@ func planSyncWithDB(cfg *config.Config, f *File, localIn []config.Model, o Optio
 			plan.Errors = append(plan.Errors, Outcome{ID: id, Err: err})
 			continue
 		}
+		if w := offPeakSkipWarning(m); w != "" {
+			plan.Warnings = append(plan.Warnings, w)
+		}
 		old := f.row(id)
 		if old != nil {
 			if plan.fresh == nil {

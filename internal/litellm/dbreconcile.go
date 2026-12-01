@@ -113,7 +113,22 @@ func routeHash(m DBModel, hashKey string) string {
 	if err := json.Unmarshal(b, &norm); err != nil {
 		return ""
 	}
-	b, err = json.Marshal(map[string]any{"model_name": m.ModelName, "litellm_params": norm})
+	doc := map[string]any{"model_name": m.ModelName, "litellm_params": norm}
+	// The off-peak block is the one model_info key that prices a request, so
+	// it is hashed: a moved window must replace the stored row. A row without
+	// one hashes as it always has, so adding the key replaces nothing.
+	if block, ok := m.Info[OffPeakKey]; ok && block != nil {
+		b, err := json.Marshal(block)
+		if err != nil {
+			return ""
+		}
+		var normBlock any
+		if err := json.Unmarshal(b, &normBlock); err != nil {
+			return ""
+		}
+		doc[OffPeakKey] = normBlock
+	}
+	b, err = json.Marshal(doc)
 	if err != nil {
 		return ""
 	}

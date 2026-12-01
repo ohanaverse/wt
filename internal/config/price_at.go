@@ -26,7 +26,8 @@ func (c ModelCost) TimePriced() bool {
 
 // Flat is c's own three prices with no time_prices row applied: the prices
 // in force whenever no row's window holds the instant, and the ones a
-// LiteLLM route carries.
+// LiteLLM route carries as its own rates (the route's off-peak block,
+// litellm.OffPeakPricing, carries a single UTC row besides).
 func (c ModelCost) Flat() PriceInForce {
 	return PriceInForce{Input: c.InputPricePerMillion, Cache: c.CachePricePerMillion, Output: c.OutputPricePerMillion, Row: -1}
 }

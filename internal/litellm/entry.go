@@ -137,6 +137,12 @@ func BuildEntry(m config.Model, p config.Provider) (*yaml.Node, error) {
 	}
 
 	info := pricingInfo(m.Cost)
+	// The registry's off-peak hours, where LiteLLM can hold them (a skipped
+	// model is named by the sync's warnings, offPeakSkipWarning); a model's own
+	// model_info.off_peak_pricing replaces it below like any derived key.
+	if block, _ := OffPeakPricing(m.Cost); block != nil {
+		info = append(info, kv{OffPeakKey, block})
+	}
 	extra := make([]string, 0, len(m.ModelInfo))
 	for k := range m.ModelInfo {
 		extra = append(extra, k)
