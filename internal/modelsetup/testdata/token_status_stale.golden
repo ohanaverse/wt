@@ -1,0 +1,9 @@
+token file   /Users/user_name/.config/wt-model/server.token
+mode         0600 (ok)
+modified     2026-11-30 18:39:00
+fingerprint  08ae6000
+server       pid 4242, listening 127.0.0.1:8787, started 2026-11-30 18:38:00
+server holds this token   no — started before the file changed; run `wt-model restart`
+client copies on this machine
+  /Users/user_name/.config/agent-wt/remote-model-server.token   differs
+  files holding the current value: none

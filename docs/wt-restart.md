@@ -110,7 +110,10 @@ short the wait for the new server that follows.
   `~/.wt-model.err.log`, if the log changed during the restart) and prints the
   command to run by hand:
   `launchctl kickstart -k gui/<uid>/local.wt-model.serve`, or, after a reload
-  or a start, `launchctl bootstrap gui/<uid> PLIST`.
+  or a start, `launchctl bootstrap gui/<uid> PLIST`. The two texts that wait
+  (the old process still shutting down, no new server started) also point at
+  `wt-model token status`, which says whether the running server holds the
+  token file's token.
 - **A bootout that was refused.** Exit 1, nothing changed: launchctl refused
   it and the job still runs (or, after an answer that launchd may still act
   on, such as `Operation now in progress`, the same process still runs 60

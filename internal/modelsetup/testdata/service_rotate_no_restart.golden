@@ -1,0 +1,9 @@
+rotate the wt-model token in 1 step:
+  1. replace the token file /Users/user_name/.config/wt-model/server.token with a generated token (mode 0600, no backup)
+left alone and notes:
+  - the token file does not exist; this creates it
+  - the server keeps the old token until it restarts: run wt-model restart
+  - or by hand: wt-model serve --listen 127.0.0.1:8787 --token-file /Users/user_name/.config/wt-model/server.token
+  - the old token is not kept: no backup is written
+  - running agent sessions hold the old token: relaunch them after the restart
+  - remote clients hold the old token: copy the new one to remote-model-server.token in each client's agent-wt config home (~/.config/agent-wt by default), mode 0600

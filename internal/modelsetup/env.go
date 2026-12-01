@@ -42,6 +42,10 @@ const (
 // (from modelmode) plus the removal and the dated backup.
 type FS interface {
 	modelmode.FS
+	// Readlink is the target a symlink at path names (an error when path is
+	// no symlink). It is a read: like ReadFile, Stat and Lstat it is not
+	// guarded in a test binary.
+	Readlink(path string) (string, error)
 	Remove(path string) error
 	// WriteNew writes path with perm like WriteAtomic, but fails with
 	// fs.ErrExist when path exists (a dangling symlink included): the data
@@ -157,6 +161,9 @@ type Env struct {
 	// reload runs (the reload may stop the very session that issued it) and
 	// returns the function that lifts it. Nil is a no-op shield.
 	Shield func() (release func())
+	// Scan is the read-only file access of the stale-copy scan (ScanStale).
+	// Nil reads nothing and reports every location as skipped.
+	Scan ScanFS
 }
 
 // DefaultEnv is the real machine. Its launchctl, lsof and ps seams refuse in
@@ -173,6 +180,7 @@ func DefaultEnv() Env {
 		LiteLLM:    realLiteLLM{},
 		TLSPair:    realTLSPair,
 		Record:     servestate.Default(),
+		Scan:       realScan{},
 	}
 }
 
@@ -219,6 +227,9 @@ var errUnderTest = errors.New("the machine's services and process table are not 
 type realFS struct {
 	modelmode.RealFS
 }
+
+// Readlink is os.Readlink: a read, unguarded like the other reads.
+func (realFS) Readlink(p string) (string, error) { return os.Readlink(p) }
 
 // Remove refuses in a test binary any path outside the temp directory
 // (through modelmode's guard, and the nearest existing ancestor's), so a

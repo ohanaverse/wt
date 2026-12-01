@@ -232,8 +232,9 @@ func gatewayLine(g modelsetup.GatewayState, mode modelmode.Mode) editorkit.Line 
 // setupStatusLines is the status block: the effective mode and where it
 // came from (with remoteElsewhere under it when that is remote), the url,
 // the token file, the pair, the agent, the server check, the LiteLLM checks,
-// the env-override line and the problems.
-func setupStatusLines(st modelsetup.State, home string) []editorkit.Line {
+// the env-override line and the problems. restartKey is whether R acts now
+// (the token row says "press R" only then).
+func setupStatusLines(st modelsetup.State, home string, restartKey bool) []editorkit.Line {
 	lines := []editorkit.Line{modeview.ModeLine(st.State)}
 	if st.Resolution.Mode == modelmode.ModeRemote {
 		lines = append(lines, editorkit.Line{Label: "", Text: remoteElsewhere, Tone: editorkit.ToneDim})
@@ -243,7 +244,11 @@ func setupStatusLines(st modelsetup.State, home string) []editorkit.Line {
 	if st.Config.ParseErr != "" {
 		pair = editorkit.Line{Label: "pair", Text: "not read", Tone: editorkit.ToneDim}
 	}
-	lines = append(lines, modeview.TokenLine(st.State, home), pair)
+	lines = append(lines, modeview.TokenLine(st.State, home))
+	if l, ok := tokenCheckLine(st.TokenCheck, restartKey); ok {
+		lines = append(lines, l)
+	}
+	lines = append(lines, pair)
 	lines = append(lines, agentLines(st)...)
 	lines = append(lines, modeview.ServerCheckLine(st.State))
 	lines = append(lines, litellmLines(st)...)
@@ -253,6 +258,26 @@ func setupStatusLines(st modelsetup.State, home string) []editorkit.Line {
 		lines = append(lines, env)
 	}
 	return append(lines, modeview.ProblemLines(st.State)...)
+}
+
+// tokenCheckLine continues the token group with whether the server holds the
+// token file's token: nothing when the check was not made or the server did
+// not answer (the server-check row says why). Only the fingerprint shows.
+func tokenCheckLine(tc modelsetup.TokenCheck, restartKey bool) (editorkit.Line, bool) {
+	if !tc.Checked {
+		return editorkit.Line{}, false
+	}
+	head := "ok (" + tc.Fingerprint + "); "
+	switch tc.Holds {
+	case modelsetup.HoldsYes:
+		return editorkit.Line{Text: head + "server holds it", Tone: editorkit.ToneNone}, true
+	case modelsetup.HoldsNo:
+		if restartKey {
+			return editorkit.Line{Text: head + "restart needed (press R)", Tone: editorkit.ToneWarn}, true
+		}
+		return editorkit.Line{Text: head + "server does not hold it", Tone: editorkit.ToneWarn}, true
+	}
+	return editorkit.Line{}, false
 }
 
 // remotePointerNote is the mirror of the Mode tab's local pointer note
@@ -351,7 +376,7 @@ func (m *model) setupBody(room int) string {
 			head = append(head, styles[editorkit.ToneBad].Render(l))
 		}
 	}
-	groups := editorkit.Groups(setupStatusLines(st, m.home), m.width, styles)
+	groups := editorkit.Groups(setupStatusLines(st, m.home, m.setupControlBlocked() == ""), m.width, styles)
 	radios, notes := m.modeChoice()
 	var fieldLines []string
 	if fields := m.setupFieldLines(); len(fields) > 0 {

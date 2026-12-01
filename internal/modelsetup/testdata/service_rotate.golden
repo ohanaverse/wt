@@ -1,0 +1,8 @@
+rotate the wt-model token in 3 steps:
+  1. replace the token file /Users/user_name/.config/wt-model/server.token with a generated token (mode 0600, no backup)
+  2. restart the running job (launchctl kickstart -k)
+  3. wait for the new wt-model to answer
+left alone and notes:
+  - the old token is not kept: no backup is written
+  - running agent sessions hold the old token: relaunch them after the restart
+  - remote clients hold the old token: copy the new one to remote-model-server.token in each client's agent-wt config home (~/.config/agent-wt by default), mode 0600

@@ -1,9 +1,12 @@
 package tokenfile
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -206,5 +209,51 @@ func TestLoadNeverReadsALooseFile(t *testing.T) {
 	var te *Error
 	if !errors.As(err, &te) || te.Kind != KindLoose {
 		t.Fatalf("Load = %v, want KindLoose", err)
+	}
+}
+
+// TestFingerprintIsDomainSeparated pins that the fingerprint is not the
+// plain SHA-256 of the token: a fingerprint of this system must match no
+// other system's hash of the same string (spec section 2).
+func TestFingerprintIsDomainSeparated(t *testing.T) {
+	plain := sha256.Sum256([]byte("abc"))
+	if got := Fingerprint("abc"); got == hex.EncodeToString(plain[:4]) { // "ba7816bf"
+		t.Fatalf("fingerprint %q is the undomained hash", got)
+	}
+	want := sha256.Sum256([]byte("wt-model-token-fp-v1\x00abc"))
+	if got := Fingerprint("abc"); got != hex.EncodeToString(want[:4]) {
+		t.Errorf("Fingerprint(abc) = %q, want %q", got, hex.EncodeToString(want[:4]))
+	}
+}
+
+// TestFingerprintIs8Hex proves a fingerprint is always 8 lowercase hex
+// characters, stable across calls, and differs between two tokens, so it can
+// stand in for a token in a plan line or a status row.
+func TestFingerprintIs8Hex(t *testing.T) {
+	re := regexp.MustCompile(`^[0-9a-f]{8}$`)
+	for _, tok := range []string{"", "a", strings.Repeat("k", 44)} {
+		if got := Fingerprint(tok); !re.MatchString(got) {
+			t.Errorf("Fingerprint(%d chars) = %q, want 8 lowercase hex", len(tok), got)
+		}
+	}
+	if Fingerprint("a") == Fingerprint("b") {
+		t.Error("Fingerprint(a) == Fingerprint(b)")
+	}
+	if Fingerprint("a") != Fingerprint("a") {
+		t.Error("Fingerprint is not stable across calls")
+	}
+}
+
+// TestShort pins the short-token threshold: 31 characters is short, 32 is
+// not, and an empty token is short.
+func TestShort(t *testing.T) {
+	if !Short(strings.Repeat("x", 31)) {
+		t.Error("31 characters should be short")
+	}
+	if Short(strings.Repeat("x", 32)) {
+		t.Error("32 characters should not be short")
+	}
+	if !Short("") {
+		t.Error("empty should be short")
 	}
 }

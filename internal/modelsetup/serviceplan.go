@@ -64,6 +64,13 @@ type ServicePlan struct {
 	// restart outcome file.
 	LockPath string
 	LastPath string
+	// Home and ConfigHome are the host's, copied from the state by a rotate
+	// plan: ApplyService takes only the plan, and the stale-copy scan needs
+	// them with TokenFile.
+	Home, ConfigHome string
+	// ScanTranscripts is the caller's ask (rotate only) to scan the agents'
+	// transcript directories too.
+	ScanTranscripts bool
 }
 
 // RestartLastPath is the file that records the last restart's outcome.
@@ -101,22 +108,92 @@ func restartClause(s SessionsState) string {
 	return "no running wt-model server was found"
 }
 
-// BuildServicePlan decides the steps that restart the model server from st.
-// It is pure: everything it needs is in st. A refusal is a *RefusalError and
-// leaves no step behind.
+// BuildServicePlan decides the steps that restart the model server, or
+// replace its token and restart it, from st. It is pure: everything it needs
+// is in st. A refusal is a *RefusalError and leaves no step behind.
 func BuildServicePlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 	switch want.Op {
 	case OpRestart:
 		return buildRestartPlan(st, want)
 	case OpRotate:
-		return ServicePlan{}, &RefusalError{Reasons: []string{reason("rotate is not available yet", "use wt-model restart")}}
+		return buildRotatePlan(st, want)
 	}
 	return ServicePlan{}, &RefusalError{Reasons: []string{reason(fmt.Sprintf("service operation %q is not known", string(want.Op)), "use restart")}}
 }
 
-func buildRestartPlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
-	refuse := func(fact, wayOut string) (ServicePlan, error) {
-		return ServicePlan{}, &RefusalError{Reasons: []string{reason(fact, wayOut)}}
+// restartShape is how a restart brings the server back, as restart and rotate
+// both need it: the kind, the steps, the notes and advice that go with them,
+// the question's clause, and the listen address and token file the restarted
+// server reads.
+type restartShape struct {
+	Kind   RestartKind
+	Steps  []Step
+	Notes  []string
+	Advice []Advice
+	// Clause is the question without its "; VERB anyway?" tail.
+	Clause string
+	// Listen and TokenFile are what the restarted server is started with.
+	Listen, TokenFile string
+}
+
+// unusableAgent is the fact that stops a LaunchAgent restart before anything
+// else: the platform, a missing plist or an unreadable one. readErr is true
+// for the last. "" means none of the three applies.
+func unusableAgent(st ServiceState) (fact string, readErr bool) {
+	switch {
+	case !st.Platform.OK:
+		return "the LaunchAgent cannot be used here: " + st.Platform.Reason, false
+	case !st.Agent.Present:
+		return "no wt-model LaunchAgent plist at " + st.Agent.PlistPath, false
+	case st.Agent.Err != "":
+		return "the LaunchAgent plist " + st.Agent.PlistPath + " cannot be read (" + st.Agent.Err + ")", true
+	}
+	return "", false
+}
+
+// checkRecordMatchesPlist is rule 3: a live record of a server the plist did
+// not start. A live record whose pid is the loaded job's describes the
+// agent's own server: an edited plist then differs from it by design and the
+// reload handles that. Only a record of another process (a serve started by
+// hand) is compared with the plist, by the address serve binds. An empty name
+// in the plist says nothing and is not compared.
+func checkRecordMatchesPlist(st ServiceState) (fact string, disagree bool) {
+	rec := st.Record.Record
+	if !st.Record.Seen || !st.Record.Alive {
+		return "", false
+	}
+	job := st.Agent.Job
+	if job.Loaded && job.Running && job.PID != 0 && rec.PID == job.PID {
+		return "", false
+	}
+	if (st.Agent.TokenFile != "" && filepath.Clean(rec.TokenFile) != filepath.Clean(st.Agent.TokenFile)) ||
+		(st.Agent.Listen != "" && !sameListen(rec.Listen, st.Agent.Listen)) {
+		return fmt.Sprintf("the running server was not started by the LaunchAgent: it uses %s with %s, the plist names %s with %s",
+			rec.Listen, rec.TokenFile, st.Agent.Listen, st.Agent.TokenFile), true
+	}
+	return "", false
+}
+
+// splitProblem splits a token problem line into its fact and its way out: the
+// text after the last "; " is the way out ("run wt-model setup" when there is
+// none).
+func splitProblem(problem string) (fact, wayOut string) {
+	fact, wayOut = problem, "run wt-model setup"
+	if i := strings.LastIndex(problem, "; "); i >= 0 {
+		fact, wayOut = problem[:i], problem[i+2:]
+	}
+	return fact, wayOut
+}
+
+// planRestartShape decides how the server is restarted: the restart rules 1
+// and 2 (a usable agent), 3 (the record matches the plist, where it always
+// sat), 4 (the token file serve would load), 5 (the TLS pair), 6 (the kind
+// and its steps) and 7 (the notes and advice). For OpRotate it skips rule 4:
+// the write fixes a missing, empty or loose file, and rotate's own target
+// checks decide what still refuses.
+func planRestartShape(st ServiceState, want ServiceWant) (restartShape, error) {
+	refuse := func(fact, wayOut string) (restartShape, error) {
+		return restartShape{}, &RefusalError{Reasons: []string{reason(fact, wayOut)}}
 	}
 	// byHand is the way out of a host where the LaunchAgent cannot be used:
 	// the live server's own command, else setup.
@@ -125,14 +202,11 @@ func buildRestartPlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 		byHand = "restart it by hand with: " + ServeCommand(st.Record.Record.Listen, st.Record.Record.TokenFile)
 	}
 
-	if !st.Platform.OK {
-		return refuse("the LaunchAgent cannot be used here: "+st.Platform.Reason, byHand)
-	}
-	if !st.Agent.Present {
-		return refuse("no wt-model LaunchAgent plist at "+st.Agent.PlistPath, byHand)
-	}
-	if st.Agent.Err != "" {
-		return refuse("the LaunchAgent plist "+st.Agent.PlistPath+" cannot be read ("+st.Agent.Err+")", "fix or remove it, or run wt-model setup")
+	if fact, readErr := unusableAgent(st); fact != "" {
+		if readErr {
+			return refuse(fact, "fix or remove it, or run wt-model setup")
+		}
+		return refuse(fact, byHand)
 	}
 	// A plist wt did not write is restarted only as the job launchd already
 	// runs (a kickstart): wt never bootstraps it (the Setup plan's rule), and
@@ -166,27 +240,11 @@ func buildRestartPlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 	if tokenFile == "" {
 		tokenFile = st.Token.Path
 	}
-	// A live record whose pid is the loaded job's describes the agent's own
-	// server: an edited plist then differs from it by design and the reload
-	// below handles that. Only a record of another process (a serve started
-	// by hand) is compared with the plist, by the address serve binds.
-	if rec := st.Record.Record; st.Record.Seen && st.Record.Alive {
-		job := st.Agent.Job
-		ownServer := job.Loaded && job.Running && job.PID != 0 && rec.PID == job.PID
-		if !ownServer &&
-			((st.Agent.TokenFile != "" && filepath.Clean(rec.TokenFile) != filepath.Clean(st.Agent.TokenFile)) ||
-				(st.Agent.Listen != "" && !sameListen(rec.Listen, st.Agent.Listen))) {
-			return refuse(fmt.Sprintf("the running server was not started by the LaunchAgent: it uses %s with %s, the plist names %s with %s",
-				rec.Listen, rec.TokenFile, st.Agent.Listen, st.Agent.TokenFile),
-				"stop that server, or run wt-model setup to make the plist match it")
-		}
+	if fact, disagree := checkRecordMatchesPlist(st); disagree {
+		return refuse(fact, "stop that server, or run wt-model setup to make the plist match it")
 	}
-	if st.Token.Problem != "" {
-		fact, wayOut := st.Token.Problem, "run wt-model setup"
-		// The problem text already ends with its own way out.
-		if i := strings.LastIndex(fact, "; "); i >= 0 {
-			fact, wayOut = fact[:i], fact[i+2:]
-		}
+	if want.Op != OpRotate && st.Token.Problem != "" {
+		fact, wayOut := splitProblem(st.Token.Problem)
 		return refuse(fact, wayOut)
 	}
 	// A key pair serve itself would refuse (a loose key, a key that is not the
@@ -197,57 +255,69 @@ func buildRestartPlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 			"fix tls_cert and tls_key under [gateway] in the wt-model home's config.toml, or remove both for plain http")
 	}
 
-	p := ServicePlan{
-		Op:        want.Op,
-		Listen:    listen,
-		TokenFile: tokenFile,
-		PlistPath: st.Agent.PlistPath,
-		LockPath:  SetupLockPath(st.ConfigHome),
-		LastPath:  RestartLastPath(st.ConfigHome),
-	}
-	if st.Record.Seen {
-		p.Before.PID, p.Before.Started = st.Record.Record.PID, st.Record.Record.Started
-	}
-
+	sh := restartShape{Listen: listen, TokenFile: tokenFile, Clause: restartClause(st.Sessions)}
 	switch {
 	case !st.Agent.Job.Loaded:
-		p.Restart = RestartBootstrap
+		sh.Kind = RestartBootstrap
 	case !st.Agent.Managed:
 		if want.Reload {
 			return refuse("wt never boots out and bootstraps a plist it did not write", "drop --reload")
 		}
-		p.Restart = RestartKickstart
-		p.Notes = append(p.Notes, "the plist is not managed by wt, so it is not re-read; only the running job is restarted")
+		sh.Kind = RestartKickstart
+		sh.Notes = append(sh.Notes, "the plist is not managed by wt, so it is not re-read; only the running job is restarted")
 	case (len(st.Agent.Job.Arguments) > 0 && !slices.Equal(st.Agent.Job.Arguments, st.Agent.Args)) || want.Reload:
-		p.Restart = RestartReload
+		sh.Kind = RestartReload
 	default:
-		p.Restart = defaultRestartKind
+		sh.Kind = defaultRestartKind
 	}
 
 	wait := Step{Kind: StepWait, Action: ActionWaitNewServer, Detail: "wait for the new wt-model to answer"}
-	switch p.Restart {
+	switch sh.Kind {
 	case RestartKickstart:
-		p.Steps = []Step{{Kind: StepKickstart, Detail: "restart the running job (launchctl kickstart -k)"}, wait}
+		sh.Steps = []Step{{Kind: StepKickstart, Detail: "restart the running job (launchctl kickstart -k)"}, wait}
 	case RestartReload:
-		p.Steps = []Step{
+		sh.Steps = []Step{
 			{Kind: StepBootout, Detail: "unload the LaunchAgent (launchctl bootout)"},
-			{Kind: StepBootstrap, Path: p.PlistPath, Detail: "load the LaunchAgent from " + p.PlistPath + " (launchctl bootstrap)"},
+			{Kind: StepBootstrap, Path: st.Agent.PlistPath, Detail: "load the LaunchAgent from " + st.Agent.PlistPath + " (launchctl bootstrap)"},
 			wait,
 		}
-		p.Advice = append(p.Advice, Advice{Warning: true, Text: "run this from a plain terminal; the server is unloaded for a moment"})
+		sh.Advice = append(sh.Advice, Advice{Warning: true, Text: "run this from a plain terminal; the server is unloaded for a moment"})
 	case RestartBootstrap:
-		p.Steps = []Step{{Kind: StepBootstrap, Path: p.PlistPath, Detail: "load the LaunchAgent from " + p.PlistPath + " (launchctl bootstrap)"}, wait}
+		sh.Steps = []Step{{Kind: StepBootstrap, Path: st.Agent.PlistPath, Detail: "load the LaunchAgent from " + st.Agent.PlistPath + " (launchctl bootstrap)"}, wait}
 	}
 
 	if st.Sessions.Outcome == SessionsRefused {
-		p.Advice = append(p.Advice, Advice{Text: "the running server refuses the token in " + p.TokenFile +
+		sh.Advice = append(sh.Advice, Advice{Text: "the running server refuses the token in " + tokenFile +
 			" \u2014 it was started before the file changed; restarting makes it read the new one"})
 	}
 	if st.InSession {
-		p.Advice = append(p.Advice, Advice{Warning: true, Text: "this command is running inside a session that uses this server; " +
+		sh.Advice = append(sh.Advice, Advice{Warning: true, Text: "this command is running inside a session that uses this server; " +
 			"its model requests fail until the server answers again \u2014 run it from a plain terminal"})
 	}
-	p.Question = serviceQuestion(restartClause(st.Sessions), "restart")
+	return sh, nil
+}
+
+func buildRestartPlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
+	sh, err := planRestartShape(st, want)
+	if err != nil {
+		return ServicePlan{}, err
+	}
+	p := ServicePlan{
+		Op:        want.Op,
+		Listen:    sh.Listen,
+		TokenFile: sh.TokenFile,
+		PlistPath: st.Agent.PlistPath,
+		LockPath:  SetupLockPath(st.ConfigHome),
+		LastPath:  RestartLastPath(st.ConfigHome),
+		Restart:   sh.Kind,
+		Steps:     sh.Steps,
+		Notes:     sh.Notes,
+		Advice:    sh.Advice,
+		Question:  serviceQuestion(sh.Clause, "restart"),
+	}
+	if st.Record.Seen {
+		p.Before.PID, p.Before.Started = st.Record.Record.PID, st.Record.Record.Started
+	}
 	return p, nil
 }
 

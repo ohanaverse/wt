@@ -470,7 +470,7 @@ func TestSetupTabViewIsASCII(t *testing.T) {
 // url password reaches the screen, even when a State or Desired a dep hands
 // back carries one.
 func TestSetupTabNeverShowsASecret(t *testing.T) {
-	st := fullState()
+	st := tokenCheckState(modelsetup.HoldsNo)
 	st.Config.Table.Token = "tok-INLINE-SECRET"
 	st.Config.Table.URL = "https://me:pw-URL-SECRET@gpu.example:8787/"
 	st.Server.Message = "model server at https://me:pw-MSG-SECRET@gpu.example:8787 is not reachable"
@@ -489,6 +489,67 @@ func TestSetupTabNeverShowsASecret(t *testing.T) {
 				t.Errorf("at %dx%d the view shows %q:\n%s", size[0], size[1], secret, v)
 			}
 		}
+	}
+}
+
+// tcFingerprint is the fingerprint the token rows of these tests show.
+const tcFingerprint = "3fa91c07"
+
+// tokenCheckState is fullState with the token file's check filled: sound,
+// fingerprint tcFingerprint, and the server's answer as given.
+func tokenCheckState(holds modelsetup.HoldsState) modelsetup.State {
+	st := fullState()
+	st.TokenCheck = modelsetup.TokenCheck{Checked: true, Fingerprint: tcFingerprint, Holds: holds}
+	return st
+}
+
+// TestSetupTabTokenRowSaysServerHoldsIt pins that the token group says the
+// server accepted the token file's token, with its fingerprint, and that an
+// unreachable server or an unchecked file adds no line (the server-check row
+// says why).
+func TestSetupTabTokenRowSaysServerHoldsIt(t *testing.T) {
+	v := plain(setupEditor(t, &setupMachine{states: []modelsetup.State{tokenCheckState(modelsetup.HoldsYes)}}, 120, 50))
+	if !strings.Contains(v, "ok ("+tcFingerprint+"); server holds it") {
+		t.Errorf("the token row does not say the server holds it:\n%s", v)
+	}
+	for name, st := range map[string]modelsetup.State{
+		"unreachable": tokenCheckState(modelsetup.HoldsUnreachable),
+		"unchecked":   fullState(),
+	} {
+		v := plain(setupEditor(t, &setupMachine{states: []modelsetup.State{st}}, 120, 50))
+		if strings.Contains(v, "server holds it") || strings.Contains(v, "restart needed") || strings.Contains(v, "does not hold it") || strings.Contains(v, tcFingerprint) {
+			t.Errorf("%s: the view carries a token-check line:\n%s", name, v)
+		}
+	}
+}
+
+// TestSetupTabTokenRowSaysRestartNeeded pins that a server that refused the
+// file's token gets "restart needed (press R)" only while R acts, and
+// "server does not hold it" when R is blocked (here by the mode choice moved
+// off local), so the row and the hint line agree and never promise a key
+// that does nothing.
+func TestSetupTabTokenRowSaysRestartNeeded(t *testing.T) {
+	st := tokenCheckState(modelsetup.HoldsNo)
+	m := setupEditor(t, &setupMachine{states: []modelsetup.State{st}}, 120, 50)
+	v := plain(m)
+	if !strings.Contains(v, "ok ("+tcFingerprint+"); restart needed (press R)") || strings.Contains(v, "does not hold it") {
+		t.Errorf("R acts, yet the token row is:\n%s", v)
+	}
+	if h := hintLine(m); !strings.Contains(h, "s/x/R") {
+		t.Errorf("the row names R but the hints %q do not", h)
+	}
+
+	m = setupEditor(t, &setupMachine{states: []modelsetup.State{st}}, 120, 50)
+	m.setup.want.Mode = modelmode.ModeNative
+	if why := m.setupControlBlocked(); !strings.Contains(why, "choose local first") {
+		t.Fatalf("R is not blocked by the mode choice: %q", why)
+	}
+	v = plain(m)
+	if !strings.Contains(v, "ok ("+tcFingerprint+"); server does not hold it") || strings.Contains(v, "press R") {
+		t.Errorf("R is blocked, yet the token row is:\n%s", v)
+	}
+	if h := hintLine(m); strings.Contains(h, "s/x/R") {
+		t.Errorf("R is blocked, yet the hints %q name it", h)
 	}
 }
 
@@ -948,6 +1009,9 @@ func TestSetupTabFitsTheTerminalInEveryPhase(t *testing.T) {
 		"remote machine": func(t *testing.T, w, h int) *model {
 			return setupEditor(t, &setupMachine{states: []modelsetup.State{remoteState()}}, w, h)
 		},
+		"token restart needed": func(t *testing.T, w, h int) *model {
+			return setupEditor(t, &setupMachine{states: []modelsetup.State{tokenCheckState(modelsetup.HoldsNo)}}, w, h)
+		},
 		"confirm": func(t *testing.T, w, h int) *model {
 			return keys(t, setupEditor(t, &setupMachine{states: []modelsetup.State{fullState()}, plan: long}, w, h), "a")
 		},
@@ -980,6 +1044,9 @@ func TestSetupTabFitsTheTerminalInEveryPhase(t *testing.T) {
 		"local fields": func(m *model) bool { return m.setup.phase == setupEdit && m.setup.field == sfMaster },
 		"remote machine": func(m *model) bool {
 			return m.setup.phase == setupView && m.setup.loaded && m.setup.want.Mode == modelmode.ModeLocal
+		},
+		"token restart needed": func(m *model) bool {
+			return m.setup.phase == setupView && m.setup.loaded && m.setup.state.TokenCheck.Holds == modelsetup.HoldsNo
 		},
 		"confirm":      func(m *model) bool { return m.setup.phase == setupConfirm && m.setup.prompt == promptApply },
 		"remove agent": func(m *model) bool { return m.setup.phase == setupConfirm && m.setup.prompt == promptRemoveAgent },

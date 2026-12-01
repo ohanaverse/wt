@@ -26,6 +26,12 @@ type serviceRun struct {
 	// Success prints the command's own outcome line on stdout after a plan
 	// that ran to the end; it is not called for a failure or a dry run.
 	Success func(out io.Writer, r modelsetup.ServiceResult)
+	// Failure prints the command's own report on stdout after a plan that
+	// failed *after* changing something (exit 2). It runs before the recovery
+	// note, so the returned error is still the last line. A rotate needs it:
+	// the old token is kept nowhere, so the stale-copy report computed on
+	// that path can never be rebuilt by a later command.
+	Failure func(out io.Writer, r modelsetup.ServiceResult)
 }
 
 // quietWriter passes writes to w and swallows its errors: a closed pipe on a
@@ -90,6 +96,12 @@ func (h *host) runServicePlan(cmd *cobra.Command, rec servestate.Store, run serv
 		fmt.Fprintf(errOut, "wt-model: note: %s\n", n)
 	}
 	if res.Err != nil {
+		// A failure after a change still prints the command's report (for a
+		// rotate, who holds the old token). Before any change there is
+		// nothing to report: the scan's answer would be a false "none".
+		if run.Failure != nil && res.Changed {
+			run.Failure(out, res)
+		}
 		// The recovery goes first: the returned error is what main reports
 		// as the one "wt-model:" line, and it must be the last thing said.
 		if res.Recovery != "" {

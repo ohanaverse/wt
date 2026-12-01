@@ -97,7 +97,7 @@ func TestApplyServiceWaitNamesOldProcessStillShuttingDown(t *testing.T) {
 	f.onKickstart = nil // the record never changes
 	f.setRecord(servestate.Record{PID: 4123, Listen: DefaultListen, TokenFile: plLocalTok})
 	res := ApplyService(context.Background(), f.Env(), kickstartPlan(t), nil)
-	if res.Err == nil || !strings.Contains(res.Err.Error(), "still shutting down") || !strings.Contains(res.Err.Error(), "nothing was lost") {
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "still shutting down") || !strings.Contains(res.Err.Error(), "nothing was lost") || !strings.Contains(res.Err.Error(), "wt-model token status") {
 		t.Fatalf("Err = %v, want the still-shutting-down text", res.Err)
 	}
 	if !res.Changed || res.Recovery == "" {
@@ -587,8 +587,11 @@ func TestApplyServiceTimeoutQuotesTheErrLogWhenNoRecordAppears(t *testing.T) {
 			t.Errorf("Err = %q, want %q", msg, w)
 		}
 	}
-	if strings.Contains(msg, svcSentinel) || strings.Contains(msg, "token status") {
-		t.Errorf("Err = %q holds the token or names a command this build lacks", msg)
+	if strings.Contains(msg, svcSentinel) {
+		t.Errorf("Err = %q holds the token", msg)
+	}
+	if !strings.Contains(msg, "wt-model token status") {
+		t.Errorf("Err = %q, want it to point at wt-model token status", msg)
 	}
 
 	f = applyServiceFake(t)

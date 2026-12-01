@@ -2,6 +2,7 @@ package modelsetup
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
@@ -9,8 +10,14 @@ import (
 
 // TestMain points the config home at a scratch directory for the whole test
 // binary and arms the registry write guard, so no test touches the real one.
+// It also redirects HOME and WT_LITELLM_CONFIG into that directory (the
+// isolation already unsets WT_REGISTRY and MODELMAN_REGISTRY), so a test that
+// reaches the home directory or the LiteLLM config through a real path reads
+// scratch state, never the developer's.
 func TestMain(m *testing.M) {
-	_, cleanup := config.IsolateConfigHomeForTest()
+	dir, cleanup := config.IsolateConfigHomeForTest()
+	os.Setenv("HOME", dir)
+	os.Setenv("WT_LITELLM_CONFIG", filepath.Join(dir, "litellm", "config.yaml"))
 	code := m.Run()
 	cleanup()
 	os.Exit(code)

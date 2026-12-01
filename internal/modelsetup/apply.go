@@ -317,11 +317,22 @@ func applyToken(env Env, s Step) error {
 	if s.Path == "" {
 		return errors.New("the token step names no file")
 	}
+	tok, err := newToken(env)
+	if err != nil {
+		return err
+	}
+	return env.FS.WriteAtomic(s.Path, []byte(tok+"\n"), 0o600)
+}
+
+// newToken is a fresh token: tokenBytes bytes from the host's RandRead in
+// standard base64, with no trailing newline. Setup and rotate both make their
+// tokens here.
+func newToken(env Env) (string, error) {
 	b := make([]byte, tokenBytes)
 	if err := env.Host.RandRead(b); err != nil {
-		return fmt.Errorf("generate a token: %w", err)
+		return "", fmt.Errorf("generate a token: %w", err)
 	}
-	return env.FS.WriteAtomic(s.Path, []byte(base64.StdEncoding.EncodeToString(b)+"\n"), 0o600)
+	return base64.StdEncoding.EncodeToString(b), nil
 }
 
 // applyPair writes wt-model's LiteLLM pair. The master key is read from the

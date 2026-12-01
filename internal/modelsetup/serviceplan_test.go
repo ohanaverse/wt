@@ -505,15 +505,8 @@ func TestServiceQuestionJoinsClauseAndVerb(t *testing.T) {
 	}
 }
 
-// TestBuildServicePlanRotateIsNotPlannedYet pins the interim refusal of the
-// rotate op (Task 2.3 deletes this test when rotate becomes plannable): it
-// matters because a plan for an op nothing builds yet could not be applied.
-func TestBuildServicePlanRotateIsNotPlannedYet(t *testing.T) {
-	p, err := BuildServicePlan(baseServiceState(), ServiceWant{Op: OpRotate})
-	mustRefuseService(t, p, err, "rotate is not available yet")
-}
-
-// servicePlans are the three restart plans whose text is pinned by a golden.
+// servicePlans are the restart and rotate plans whose text is pinned by a
+// golden.
 func servicePlans(t *testing.T) map[string]ServicePlan {
 	reload := editedPlistState("--listen", "127.0.0.1:9999")
 	reload.Sessions = SessionsState{Outcome: SessionsRefused}
@@ -522,7 +515,12 @@ func servicePlans(t *testing.T) map[string]ServicePlan {
 	boot.InSession = true
 	hand := baseServiceState()
 	hand.Agent.Managed = false
+	noAgent := baseServiceState()
+	noAgent.Agent = AgentState{PlistPath: plAgentPath}
+	noAgent.Token.Exists = false
 	return map[string]ServicePlan{
+		"service_rotate.golden":            mustServicePlan(t, baseServiceState(), ServiceWant{Op: OpRotate}),
+		"service_rotate_no_restart.golden": mustServicePlan(t, noAgent, ServiceWant{Op: OpRotate, NoRestart: true}),
 		"service_restart_kickstart.golden": mustServicePlan(t, hand, restartWant()),
 		"service_restart_reload.golden":    mustServicePlan(t, reload, restartWant()),
 		"service_restart_bootstrap.golden": mustServicePlan(t, boot, restartWant()),
@@ -530,8 +528,8 @@ func servicePlans(t *testing.T) map[string]ServicePlan {
 }
 
 // TestServicePlanFormatMatchesTheGoldens pins the exact confirm text of a
-// kickstart, a reload and a bootstrap restart so any wording change is
-// reviewed. Run with UPDATE_GOLDEN=1 to regenerate.
+// kickstart, a reload and a bootstrap restart and of a rotate with and
+// without a restart, so any wording change is reviewed. Run with UPDATE_GOLDEN=1 to regenerate.
 func TestServicePlanFormatMatchesTheGoldens(t *testing.T) {
 	for name, p := range servicePlans(t) {
 		got := p.Format()
@@ -553,6 +551,8 @@ func TestServicePlanFormatMatchesTheGoldens(t *testing.T) {
 		"service_restart_kickstart.golden": "restart wt-model in 2 steps:",
 		"service_restart_reload.golden":    "restart wt-model in 3 steps:",
 		"service_restart_bootstrap.golden": "restart wt-model in 2 steps:",
+		"service_rotate.golden":            "rotate the wt-model token in 3 steps:",
+		"service_rotate_no_restart.golden": "rotate the wt-model token in 1 step:",
 	}
 	for name, want := range first {
 		b, err := os.ReadFile("testdata/" + name)

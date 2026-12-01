@@ -64,6 +64,17 @@ token is `~/.config/agent-wt/remote-model-server.token` (same content, mode
 `~/.config/wt-model/server.token`; the layouts are in
 [../../docs/guides/13-deployment-use-cases.md](../../docs/guides/13-deployment-use-cases.md).
 
+A token is never shown; a fingerprint (8 hex characters of a domain-separated
+SHA-256 of it) says whether two copies are the same. On the machine that runs
+the server, `wt-model token status` prints the server's file fingerprint,
+whether the running server holds that token, and which client copies on that
+machine match; `wt-model token rotate` replaces the token with a generated one,
+restarts the server onto it and names the files and holders that still have the
+old one (running sessions must be relaunched; a remote client needs the new
+token). Both are host commands, described in
+[wt-model.md](wt-model.md#wt-model-token); a session has no token command of
+its own here.
+
 ### Environment overrides
 
 | Variable | Overrides |

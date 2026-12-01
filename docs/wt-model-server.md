@@ -43,6 +43,7 @@ Bare `wt-model` prints its help and exits 0.
 | `wt-model warm <provider> <model>` | Load a model into a running omlx server with one short request | [wt-start-stop.md](wt-start-stop.md#wt-model-warm-provider-model) |
 | `wt-model stop <provider>\|--all` | Stop every running model of a provider, or every local model, asking first about a model client sessions use | [wt-start-stop.md](wt-start-stop.md) |
 | `wt-model restart [--dry-run] [--yes] [--reload]` | Restart the serve LaunchAgent: one atomic kickstart, or a reload when the plist changed; asks first when client sessions are live | [wt-restart.md](wt-restart.md) |
+| `wt-model token status [--scan-transcripts]` / `wt-model token rotate [--dry-run] [--yes] [--no-restart] [--scan-transcripts]` | Show the token file, whether the running server holds its token, and where copies are; replace the token with a generated one, restart onto it and name the stale copies. Neither prints a token: a fingerprint stands for it | [wt-model.md](wt-model.md#wt-model-token) |
 
 `wt-model stop` takes a provider or `--all`, never a model id: given one it
 is a usage error (exit 1) naming `wt stop <model>`, the session command that
@@ -159,9 +160,21 @@ LiteLLM key, so neither is ever open.
   umask 077; head -c 32 /dev/urandom | base64 > ~/.config/wt-model/server.token
   ```
 
-- To rotate, write a new file (the same command), restart `wt-model serve`
-  (`wt-model restart` does it) and give every client the new token. The old
-  token stops working when the old process ends.
+- To rotate, run `wt-model token rotate` (`--dry-run` first): it writes a new
+  generated token to the same file (the command above, in effect; 0600, the
+  old token is kept nowhere), restarts the server onto it, checks that the new
+  server accepts it and prints the new fingerprint. It then names the files
+  that still hold the old token, and reminds you of the holders no scan can
+  see: running agent sessions (relaunch them) and remote clients (they need the
+  new token: copy it to `remote-model-server.token` in each client's agent-wt
+  config home, `~/.config/agent-wt` by default, mode 0600). The old token stops
+  working when
+  the old process ends. By hand the same steps are: write a new file with the
+  command above, `wt-model restart`, and give every client the new token.
+  `wt-model token status` says whether the running server holds the file's
+  token. Both commands show a fingerprint (8 hex characters of a
+  domain-separated SHA-256), never the token; see
+  [wt-model.md](wt-model.md#wt-model-token).
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also
 accepts it as `x-api-key: TOKEN`; when an `Authorization: Bearer` header is

@@ -3,12 +3,35 @@
 package tokenfile
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"strings"
 )
+
+// FingerprintDomain separates this system's token fingerprints from any other
+// system's hash of the same string.
+const FingerprintDomain = "wt-model-token-fp-v1\x00"
+
+// MinLength is the shortest token the setup and rotate paths call long enough;
+// anything shorter is "short" (see Short).
+const MinLength = 32
+
+// Fingerprint returns the first 8 lowercase hex characters of
+// SHA-256(FingerprintDomain + token). It is for comparing two copies of a
+// token (a status row, a plan line) without showing either; it is not a
+// secret and is not safe to show for a short or human-chosen token, which a
+// guess could confirm.
+func Fingerprint(token string) string {
+	sum := sha256.Sum256([]byte(FingerprintDomain + token))
+	return hex.EncodeToString(sum[:4])
+}
+
+// Short reports whether a token is shorter than MinLength.
+func Short(token string) bool { return len(token) < MinLength }
 
 // Kind says which check a token file failed.
 type Kind int

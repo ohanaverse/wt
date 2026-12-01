@@ -61,6 +61,9 @@ type serviceFakes struct {
 	questions []string
 	answer    bool
 	answerErr error
+
+	// scan is the stale-copy scan's file access; Env installs it.
+	scan *fakeScan
 }
 
 func newServiceFakes(t *testing.T) *serviceFakes {
@@ -71,6 +74,7 @@ func newServiceFakes(t *testing.T) *serviceFakes {
 		now:       time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC),
 		env:       map[string]string{},
 		pidsAlive: map[int]bool{},
+		scan:      &fakeScan{files: map[string][]byte{}},
 	}
 	cfgDir := filepath.Join(f.home, ".config", "wt-model")
 	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
@@ -152,6 +156,46 @@ func (f *serviceFakes) currentPID() int {
 	return r.PID
 }
 
+// fakeScan is the double's ScanFS: a map of path to content, never the real
+// home. What: it records every path the scan asks for in asked. Why: the real
+// scan seam refuses under testing.Testing(), so an uninstalled fake would
+// make every stale-copy scan skip its locations instead of reading them.
+type fakeScan struct {
+	files map[string][]byte
+	asked []string
+}
+
+func (s *fakeScan) ReadCapped(path string, _ int64) ([]byte, modelsetup.ScanStatus, error) {
+	s.asked = append(s.asked, path)
+	data, ok := s.files[path]
+	if !ok {
+		return nil, modelsetup.ScanAbsent, os.ErrNotExist
+	}
+	return data, modelsetup.ScanRead, nil
+}
+
+func (s *fakeScan) Walk(_ context.Context, root string, visit func(string) error) error {
+	s.asked = append(s.asked, root)
+	for p := range s.files {
+		if strings.HasPrefix(p, root+string(filepath.Separator)) {
+			if err := visit(p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// askedUnder reports whether the scan was asked for root or anything under it.
+func (s *fakeScan) askedUnder(root string) bool {
+	for _, p := range s.asked {
+		if p == root || strings.HasPrefix(p, root+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
 type fakeServiceLaunchd struct {
 	modelsetup.Launchd
 	f *serviceFakes
@@ -225,6 +269,7 @@ func (f *serviceFakes) Env() modelsetup.Env {
 	base.Net = fakeServiceNet{Net: base.Net, f: f}
 	base.Host = fakeServiceHost{Host: base.Host, f: f}
 	base.Record = f.store
+	base.Scan = f.scan
 	base.Sessions = func(context.Context, servestate.Record) (map[string]int, error) {
 		return f.sessions, f.sessionsErr
 	}

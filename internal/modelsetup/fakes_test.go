@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,10 +33,18 @@ type fakeEnv struct {
 	modTimes map[string]time.Time // Stat's ModTime by path
 	modes    map[string]os.FileMode
 	writeErr map[string]error // WriteAtomic of this path fails, writing nothing
+	readErr  map[string]error // ReadFile of this path fails (nil map: none)
 	// dangling holds paths that are a symlink whose target does not exist:
 	// Lstat sees them, Stat and ReadFile report them absent.
 	dangling  map[string]bool
 	backupErr error
+	// links maps a path to the target the symlink there names: Lstat sees a
+	// symlink, Stat and ReadFile follow it to files[target], Readlink returns
+	// the target. dirs holds paths that are directories; owners the owner uid
+	// by path (absent: unknown, which readTokenFile treats as owned).
+	links  map[string]string
+	dirs   map[string]bool
+	owners map[string]int
 
 	// Launchd.
 	launchdUnavailable bool
@@ -107,8 +116,9 @@ type fakeEnv struct {
 	// Net.
 	ping        modelapi.Ping
 	pingErr     error
-	pingErrs    []error  // consumed one per Ping before ping/pingErr apply
-	pingTokens  []string // the token of each Ping, in order
+	pingErrs    []error              // consumed one per Ping before ping/pingErr apply
+	pingTokens  []string             // the token of each Ping, in order
+	pingEps     []modelping.Endpoint // each Ping's endpoint, token included: a test reads fields, never prints it
 	getStatus   int
 	getBody     []byte
 	getErr      error
@@ -144,6 +154,90 @@ type fakeEnv struct {
 
 	routes    []string
 	routesErr error
+
+	// scanFiles is what the Scan seam holds by path (see putScan).
+	scanFiles map[string]scanFile
+}
+
+// scanFile is one file of the fake Scan seam: its content (the first bytes
+// only, for ScanSkipped) and the status ReadCapped answers. tail, when set,
+// is what ReadTail answers, so a test can script the two ends of an oversize
+// file without allocating 4 MiB.
+type scanFile struct {
+	data []byte
+	tail []byte
+	st   ScanStatus
+}
+
+// putScan places a file in the fake Scan seam.
+func (f *fakeEnv) putScan(path, content string, st ScanStatus) {
+	if f.scanFiles == nil {
+		f.scanFiles = map[string]scanFile{}
+	}
+	f.scanFiles[path] = scanFile{data: []byte(content), st: st}
+}
+
+// fakeScan is the in-memory ScanFS. It records "Scan.ReadCapped path" and
+// "Scan.Walk root", never data.
+type fakeScan struct{ f *fakeEnv }
+
+func (x fakeScan) ReadCapped(p string, _ int64) ([]byte, ScanStatus, error) {
+	x.f.rec("Scan.ReadCapped %s", p)
+	sf, ok := x.f.scanFiles[p]
+	if !ok {
+		return nil, ScanAbsent, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+	}
+	return append([]byte(nil), sf.data...), sf.st, nil
+}
+
+// putScanEnds places an oversize file whose head and tail the fake answers
+// separately, so a token at the end of a long transcript can be tested.
+func (f *fakeEnv) putScanEnds(path, head, tail string) {
+	if f.scanFiles == nil {
+		f.scanFiles = map[string]scanFile{}
+	}
+	f.scanFiles[path] = scanFile{data: []byte(head), tail: []byte(tail), st: ScanSkipped}
+}
+
+// ReadTail answers the file's scripted tail, else its last max bytes. It
+// records "Scan.ReadTail path", never data.
+func (x fakeScan) ReadTail(p string, max int64) ([]byte, error) {
+	x.f.rec("Scan.ReadTail %s", p)
+	sf, ok := x.f.scanFiles[p]
+	if !ok {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+	}
+	if sf.tail != nil {
+		return append([]byte(nil), sf.tail...), nil
+	}
+	data := sf.data
+	if int64(len(data)) > max {
+		data = data[int64(len(data))-max:]
+	}
+	return append([]byte(nil), data...), nil
+}
+
+// Walk visits the files under root in sorted order and stops at the first
+// error visit returns, or at a cancelled or expired ctx (checked per entry,
+// as the real walk does for directories too).
+func (x fakeScan) Walk(ctx context.Context, root string, visit func(string) error) error {
+	x.f.rec("Scan.Walk %s", root)
+	var paths []string
+	for p := range x.f.scanFiles {
+		if strings.HasPrefix(p, root+"/") {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	for _, p := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := visit(p); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 // newFakeEnv returns a darwin host with a fixed clock, launchd available, and
@@ -153,6 +247,10 @@ func newFakeEnv(t *testing.T) *fakeEnv {
 	return &fakeEnv{
 		t:            t,
 		files:        map[string][]byte{},
+		dangling:     map[string]bool{},
+		links:        map[string]string{},
+		dirs:         map[string]bool{},
+		owners:       map[string]int{},
 		modes:        map[string]os.FileMode{},
 		jobs:         map[string]LaunchdJob{},
 		lingering:    map[string]int{},
@@ -182,6 +280,7 @@ func (f *fakeEnv) Env() Env {
 			return f.routes, f.routesErr
 		},
 		Record: f.recordStore(),
+		Scan:   fakeScan{f},
 		Sessions: func(context.Context, servestate.Record) (map[string]int, error) {
 			f.rec("Sessions")
 			f.sessionsCalls++
@@ -284,10 +383,13 @@ func (f *fakeEnv) called(prefix string) bool {
 type fakeFS struct{ f *fakeEnv }
 
 type fakeInfo struct {
-	name string
-	size int
-	mode os.FileMode
-	mod  time.Time
+	name  string
+	size  int
+	mode  os.FileMode
+	mod   time.Time
+	dir   bool
+	owner int
+	owned bool // owner is known; Sys is nil otherwise
 }
 
 // getReply is one canned Net.Get answer.
@@ -301,12 +403,49 @@ func (i fakeInfo) Name() string       { return i.name }
 func (i fakeInfo) Size() int64        { return int64(i.size) }
 func (i fakeInfo) Mode() fs.FileMode  { return i.mode }
 func (i fakeInfo) ModTime() time.Time { return i.mod }
-func (i fakeInfo) IsDir() bool        { return false }
-func (i fakeInfo) Sys() any           { return nil }
+func (i fakeInfo) IsDir() bool        { return i.dir }
+func (i fakeInfo) Sys() any {
+	if !i.owned {
+		return nil
+	}
+	return &syscall.Stat_t{Uid: uint32(i.owner)}
+}
+
+// info is the fake's FileInfo for the file at p whose content and mode are
+// those of the file at src (p itself, or the target of a followed link).
+func (f *fakeEnv) info(p, src string) fakeInfo {
+	i := fakeInfo{name: p, size: len(f.files[src]), mode: f.modes[src], mod: f.modTimes[src], dir: f.dirs[p]}
+	if i.dir {
+		i.mode |= os.ModeDir
+	}
+	for _, k := range []string{p, src} {
+		if uid, ok := f.owners[k]; ok {
+			i.owner, i.owned = uid, true
+			break
+		}
+	}
+	return i
+}
+
+// follow resolves a symlink at p one level (the fake's links are never
+// chained): the target path, or p itself when p is no link. A relative link
+// is resolved against the link's own directory, as the OS does.
+func (f *fakeEnv) follow(p string) string {
+	if t, ok := f.links[p]; ok {
+		if !filepath.IsAbs(t) {
+			t = filepath.Join(filepath.Dir(p), t)
+		}
+		return t
+	}
+	return p
+}
 
 func (x fakeFS) ReadFile(p string) ([]byte, error) {
 	x.f.rec("FS.ReadFile %s", p)
-	d, ok := x.f.files[p]
+	if err := x.f.readErr[p]; err != nil {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: err}
+	}
+	d, ok := x.f.files[x.f.follow(p)]
 	if !ok {
 		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
 	}
@@ -315,23 +454,33 @@ func (x fakeFS) ReadFile(p string) ([]byte, error) {
 
 func (x fakeFS) Stat(p string) (fs.FileInfo, error) {
 	x.f.rec("FS.Stat %s", p)
-	d, ok := x.f.files[p]
-	if !ok {
+	src := x.f.follow(p)
+	if _, ok := x.f.files[src]; !ok && !x.f.dirs[p] {
 		return nil, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
 	}
-	return fakeInfo{p, len(d), x.f.modes[p], x.f.modTimes[p]}, nil
+	return x.f.info(p, src), nil
 }
 
 func (x fakeFS) Lstat(p string) (fs.FileInfo, error) {
 	x.f.rec("FS.Lstat %s", p)
-	if x.f.dangling[p] {
-		return fakeInfo{p, 0, os.ModeSymlink | 0o777, x.f.modTimes[p]}, nil
+	_, linked := x.f.links[p]
+	if x.f.dangling[p] || linked {
+		return fakeInfo{name: p, mode: os.ModeSymlink | 0o777, mod: x.f.modTimes[p]}, nil
 	}
-	d, ok := x.f.files[p]
-	if !ok {
+	if _, ok := x.f.files[p]; !ok && !x.f.dirs[p] {
 		return nil, &fs.PathError{Op: "lstat", Path: p, Err: fs.ErrNotExist}
 	}
-	return fakeInfo{p, len(d), x.f.modes[p], x.f.modTimes[p]}, nil
+	return x.f.info(p, p), nil
+}
+
+// Readlink returns the target of a fake link, fs.ErrInvalid for a path that
+// is no link (like readlink(2) on a regular file).
+func (x fakeFS) Readlink(p string) (string, error) {
+	x.f.rec("FS.Readlink %s", p)
+	if t, ok := x.f.links[p]; ok {
+		return t, nil
+	}
+	return "", &fs.PathError{Op: "readlink", Path: p, Err: fs.ErrInvalid}
 }
 
 func (x fakeFS) WriteAtomic(p string, d []byte, m os.FileMode) error {
@@ -522,6 +671,7 @@ type fakeNet struct{ f *fakeEnv }
 func (x fakeNet) Ping(_ context.Context, ep modelping.Endpoint) (modelapi.Ping, modelping.Kind, string, error) {
 	x.f.rec("Net.Ping %s", ep.Origin())
 	x.f.pingTokens = append(x.f.pingTokens, ep.Token)
+	x.f.pingEps = append(x.f.pingEps, ep)
 	var err error
 	if len(x.f.pingErrs) > 0 {
 		err = x.f.pingErrs[0]

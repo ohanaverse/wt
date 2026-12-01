@@ -1,0 +1,482 @@
+package modelsetup
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+)
+
+// rotateOldToken is a rotate fixture's pre-run token: a sentinel no output of
+// the rotate may hold.
+const rotateOldToken = "SENTINEL-OLD-abcdefghijklmnopqrstuvwxyz012345"
+
+// rotateExpectedToken is the token newToken makes from a fake whose rand
+// starts at start: the test's way to name the new token without the code
+// under test handing it out.
+func rotateExpectedToken(start byte) string {
+	b := make([]byte, tokenBytes)
+	for i := range b {
+		b[i] = start + byte(i)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+// rotateFixture is a managed, loaded agent with a live record (pid 4242),
+// the old token in its token file, one client session and a restart that
+// starts pid 5000; rand starts at 1.
+func rotateFixture(t *testing.T) *fakeEnv {
+	t.Helper()
+	oldT, oldP := RestartTimeout, RestartPoll
+	RestartTimeout, RestartPoll = 5*time.Second, 500*time.Millisecond
+	t.Cleanup(func() { RestartTimeout, RestartPoll = oldT, oldP })
+	f := svcManaged(t, svcToken)
+	f.putFile(svcToken, rotateOldToken+"\n", 0o600)
+	f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken, Started: f.now})
+	f.sessionsReply = map[string]int{"omlx/a": 1}
+	f.rand = 1
+	newServer := func(f *fakeEnv) {
+		f.setRecord(servestate.Record{PID: 5000, Listen: svcListen, TokenFile: svcToken, Started: f.now.Add(time.Second)})
+	}
+	f.onKickstart, f.onBootstrap = newServer, newServer
+	return f
+}
+
+// rotatePlan observes and plans a rotate on f, failing the test on a refusal.
+func rotatePlan(t *testing.T, f *fakeEnv, want ServiceWant) ServicePlan {
+	t.Helper()
+	st := ObserveService(context.Background(), f.Env(), ServiceObserve{})
+	return mustServicePlan(t, st, want)
+}
+
+// callIndex is the index of the first call starting with prefix, or -1.
+func callIndex(f *fakeEnv, prefix string) int {
+	for i, c := range f.calls {
+		if strings.HasPrefix(c, prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+// TestApplyServiceRotateWritesThenRestartsThenVerifies pins the order of a
+// rotate: write the file, restart, then ping with the file's new content, all
+// inside the setup lock. It matters because a restart before the write would
+// bring the server back on the old token, and a ping with the old one would
+// report a rotation that did not take.
+func TestApplyServiceRotateWritesThenRestartsThenVerifies(t *testing.T) {
+	f := rotateFixture(t)
+	p := rotatePlan(t, f, rotateWant())
+	f.calls = nil
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil {
+		t.Fatalf("Err = %v", res.Err)
+	}
+	order := []string{"FS.Lock begin", "FS.WriteAtomic " + svcToken + " 0600", "Launchd.Kickstart", "Net.Ping", "FS.Lock end"}
+	prev := -1
+	for _, want := range order {
+		i := callIndex(f, want)
+		if i < 0 || i <= prev {
+			t.Fatalf("call %q at %d (after %d), want in order; calls %q", want, i, prev, f.calls)
+		}
+		prev = i
+	}
+	tok := rotateExpectedToken(1)
+	if !res.Changed || res.NewFingerprint != tokenfile.Fingerprint(tok) {
+		t.Errorf("Changed = %v, NewFingerprint = %q, want changed and the new token's fingerprint", res.Changed, res.NewFingerprint)
+	}
+	if string(f.files[svcToken]) != tok+"\n" || f.modes[svcToken] != 0o600 {
+		t.Errorf("the token file does not hold the new token with mode 0600")
+	}
+	if len(f.pingTokens) == 0 {
+		t.Fatal("no ping")
+	}
+	for _, pt := range f.pingTokens {
+		if pt != tok {
+			t.Errorf("a ping used a token other than the file's new content")
+		}
+	}
+	if res.PID != 5000 || len(res.Done) != 3 {
+		t.Errorf("PID = %d, Done = %v, want pid 5000 and write, kickstart, wait", res.PID, res.Done)
+	}
+}
+
+// TestApplyServiceRotateBootstrapsAnUnloadedAgent pins that a rotate on an
+// agent launchd does not list writes the token and then bootstraps and waits:
+// it matters because the restart engine's other shapes (bootstrap, reload)
+// must see the plan without the token step and still verify with the new one.
+func TestApplyServiceRotateBootstrapsAnUnloadedAgent(t *testing.T) {
+	f := rotateFixture(t)
+	f.jobs[AgentLabel] = LaunchdJob{}
+	p := rotatePlan(t, f, rotateWant())
+	f.calls = nil
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil || !res.Changed || res.PID != 5000 {
+		t.Fatalf("Err = %v, Changed = %v, PID = %d", res.Err, res.Changed, res.PID)
+	}
+	w, b := callIndex(f, "FS.WriteAtomic "+svcToken), callIndex(f, "Launchd.Bootstrap")
+	if w < 0 || b < 0 || w >= b {
+		t.Errorf("write at %d, bootstrap at %d, want the write first", w, b)
+	}
+}
+
+// TestApplyServiceRotateReadsSessionsFirst pins that the sessions are read in
+// the observation, before the write: it matters because the server's 401
+// after the write would make the read read as "refused" and hide the real
+// count from the question.
+func TestApplyServiceRotateReadsSessionsFirst(t *testing.T) {
+	f := rotateFixture(t)
+	p := rotatePlan(t, f, rotateWant())
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil {
+		t.Fatalf("Err = %v", res.Err)
+	}
+	s, w := callIndex(f, "Sessions"), callIndex(f, "FS.WriteAtomic "+svcToken)
+	if s < 0 || w < 0 || s >= w {
+		t.Errorf("Sessions at %d, write at %d, want the sessions read first", s, w)
+	}
+	if f.sessionsCalls != 1 {
+		t.Errorf("sessions calls = %d, want 1 (the apply reads none)", f.sessionsCalls)
+	}
+}
+
+// TestApplyServiceRotateRefusalLeavesOldFileByteForByte pins that every
+// refusal comes from the read-only observe and plan, with the old file
+// untouched and no write or launchd call made. It matters because "refuses
+// before it writes" is the rotate's promise: a half-done rotation locks the
+// user out of a running server.
+func TestApplyServiceRotateRefusalLeavesOldFileByteForByte(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(f *fakeEnv)
+	}{
+		{"symlink", func(f *fakeEnv) {
+			delete(f.files, svcToken)
+			f.files["/dotfiles/server.token"] = []byte(rotateOldToken + "\n")
+			f.modes["/dotfiles/server.token"] = 0o600
+			f.links = map[string]string{svcToken: "/dotfiles/server.token"}
+		}},
+		{"dangling link", func(f *fakeEnv) {
+			delete(f.files, svcToken)
+			f.links = map[string]string{svcToken: "/gone/server.token"}
+			f.dangling = map[string]bool{svcToken: true}
+		}},
+		{"directory", func(f *fakeEnv) {
+			delete(f.files, svcToken)
+			f.dirs = map[string]bool{svcToken: true}
+		}},
+		{"not owned", func(f *fakeEnv) { f.owners = map[string]int{svcToken: f.uid + 1} }},
+		{"no agent", func(f *fakeEnv) { delete(f.files, svcPlist); f.jobs = map[string]LaunchdJob{} }},
+		{"record disagrees with the plist", func(f *fakeEnv) {
+			f.setRecord(servestate.Record{PID: 7777, Listen: svcListen, TokenFile: "/r/record.token", Started: f.now})
+		}},
+		{"unreadable file", func(f *fakeEnv) { f.readErr = map[string]error{svcToken: errors.New("permission denied")} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := rotateFixture(t)
+			c.setup(f)
+			before := map[string]string{}
+			for p, d := range f.files {
+				before[p] = string(d)
+			}
+			f.calls = nil
+			st := ObserveService(context.Background(), f.Env(), ServiceObserve{})
+			p, err := BuildServicePlan(st, rotateWant())
+			var re *RefusalError
+			if !errors.As(err, &re) || len(p.Steps) != 0 {
+				t.Fatalf("err = %v, steps = %d, want a refusal with no steps", err, len(p.Steps))
+			}
+			for path, was := range before {
+				if string(f.files[path]) != was {
+					t.Errorf("%s changed", path)
+				}
+			}
+			for _, prefix := range []string{"FS.WriteAtomic", "FS.Chmod", "FS.Remove", "FS.WriteNew", "FS.Backup", "Launchd.Bootstrap", "Launchd.Bootout", "Launchd.Kickstart"} {
+				if f.called(prefix) {
+					t.Errorf("a refused rotate made a %s call (calls %q)", prefix, f.calls)
+				}
+			}
+		})
+	}
+}
+
+// TestApplyServiceRotateWriteFailureIsNotChanged pins that a failed write is
+// not a change: Changed stays false (exit 1, not 2), nothing restarts and the
+// old bytes stay. It matters because exit 2 tells a script a restart may have
+// been issued, and none was. The recovery must not claim the file is
+// certainly untouched, though: WriteFileDurable renames before it fsyncs the
+// directory, so a late failure can already have replaced it.
+func TestApplyServiceRotateWriteFailureIsNotChanged(t *testing.T) {
+	f := rotateFixture(t)
+	p := rotatePlan(t, f, rotateWant())
+	f.writeErr[svcToken] = errors.New("disk full")
+	f.calls = nil
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Changed || res.Failed == nil || res.Failed.Kind != StepRotateToken {
+		t.Errorf("Changed = %v, Failed = %v, want unchanged and the token step failed", res.Changed, res.Failed)
+	}
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "disk full") {
+		t.Errorf("Err = %v, want the disk full text", res.Err)
+	}
+	if f.called("Launchd.") {
+		t.Errorf("a launchd call followed a failed write: %q", f.calls)
+	}
+	if string(f.files[svcToken]) != rotateOldToken+"\n" {
+		t.Error("the old token file changed")
+	}
+	if res.NewFingerprint != "" {
+		t.Errorf("NewFingerprint = %q on a failed write", res.NewFingerprint)
+	}
+	if strings.Contains(res.Recovery, "the token file is as it was") || !strings.Contains(res.Recovery, "wt-model token status") {
+		t.Errorf("Recovery = %q, want the unconfirmed-content check, not a claim the file is untouched", res.Recovery)
+	}
+}
+
+// TestApplyServiceRotateWrittenButNeverAnswersIsChanged pins a rotate whose
+// new server never answers: the file is written, so Changed is true (exit 2),
+// and the recovery names the fingerprint and the commands. It matters because
+// the user must learn the new token is on disk and the server may hold the old.
+func TestApplyServiceRotateWrittenButNeverAnswersIsChanged(t *testing.T) {
+	f := rotateFixture(t)
+	p := rotatePlan(t, f, rotateWant())
+	f.pingErr = errors.New("connection refused")
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if !res.Changed || res.Err == nil {
+		t.Fatalf("Changed = %v, Err = %v, want changed with an error", res.Changed, res.Err)
+	}
+	if res.NewFingerprint == "" || !strings.Contains(res.Recovery, "wt-model restart") ||
+		!strings.Contains(res.Recovery, res.NewFingerprint) || !strings.Contains(res.Recovery, svcToken) {
+		t.Errorf("Recovery = %q, NewFingerprint = %q", res.Recovery, res.NewFingerprint)
+	}
+}
+
+// TestApplyServiceRotateWritesNoBackup pins that a rotate keeps no copy of the
+// old token: it matters because a backup file is a second place the secret
+// lives, and the spec says rotating means the old one is gone.
+func TestApplyServiceRotateWritesNoBackup(t *testing.T) {
+	f := rotateFixture(t)
+	p := rotatePlan(t, f, rotateWant())
+	before := f.fileNames()
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil {
+		t.Fatalf("Err = %v", res.Err)
+	}
+	if f.called("FS.Backup") {
+		t.Errorf("a backup was asked for: %q", f.calls)
+	}
+	if got := f.fileNames(); strings.Join(got, "|") != strings.Join(before, "|") {
+		t.Errorf("files before %q, after %q", before, got)
+	}
+	for path, d := range f.files {
+		if strings.Contains(string(d), rotateOldToken) {
+			t.Errorf("%s still holds the old token", path)
+		}
+	}
+}
+
+// TestApplyServiceRotateNoRestartWritesOnly pins --no-restart: the file is
+// replaced, launchd is not touched and the result says the server keeps the
+// old token. It matters because a rotate that restarted anyway would defeat
+// the flag's purpose (staging the file).
+func TestApplyServiceRotateNoRestartWritesOnly(t *testing.T) {
+	f := rotateFixture(t)
+	p := rotatePlan(t, f, ServiceWant{Op: OpRotate, NoRestart: true})
+	f.calls = nil
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil || !res.Changed || res.NewFingerprint == "" {
+		t.Fatalf("Err = %v, Changed = %v, NewFingerprint = %q", res.Err, res.Changed, res.NewFingerprint)
+	}
+	if f.called("Launchd.") || f.called("Net.Ping") {
+		t.Errorf("a no-restart rotate touched launchd or pinged: %q", f.calls)
+	}
+	if !strings.Contains(strings.Join(res.Notes, "\n"), "wt-model restart") {
+		t.Errorf("Notes = %q, want the restart note", res.Notes)
+	}
+}
+
+// TestApplyServiceRotateReportsStaleCopiesByName pins that the old token found
+// in a scanned file is reported by path, with the reminders for the holders no
+// scan reaches. It matters because a stale copy is a client that stops working.
+func TestApplyServiceRotateReportsStaleCopiesByName(t *testing.T) {
+	f := rotateFixture(t)
+	models := svcHome + "/.pi/agent/models.json"
+	f.putScan(models, `{"apiKey": "`+rotateOldToken+`"}`, ScanRead)
+	f.putScan(svcHome+"/.config/agent-wt/config.toml", "nothing here", ScanRead)
+	p := rotatePlan(t, f, rotateWant())
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil {
+		t.Fatalf("Err = %v", res.Err)
+	}
+	if len(res.Stale.Holding) != 1 || res.Stale.Holding[0] != models {
+		t.Errorf("Holding = %q, want [%s]", res.Stale.Holding, models)
+	}
+	if len(res.Stale.Reminders) == 0 {
+		t.Error("no reminders")
+	}
+}
+
+// TestApplyServiceRotateCancelledDuringTheWaitStillScans pins that a Ctrl-C
+// during the restart wait ends a rotate with a changed, unconfirmed result
+// (the new token is written) and that the stale scan still runs to the end:
+// the fixed-list files and the transcripts are reported by name even though
+// the caller's context is cancelled. It matters because this report is the
+// only record of which files hold the old token — no backup is kept and a
+// later `token status` scans for the new value — so the cancel must not throw
+// it away.
+func TestApplyServiceRotateCancelledDuringTheWaitStillScans(t *testing.T) {
+	f := rotateFixture(t)
+	f.onKickstart, f.onBootstrap = nil, nil
+	models := svcHome + "/.pi/agent/models.json"
+	transcript := svcHome + "/.claude/projects/p/a.jsonl"
+	f.putScan(models, `{"apiKey": "`+rotateOldToken+`"}`, ScanRead)
+	f.putScan(transcript, "the token was "+rotateOldToken, ScanRead)
+	p := rotatePlan(t, f, rotateWant())
+	p.ScanTranscripts = true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.onCall = func(call string) {
+		if strings.HasPrefix(call, "Launchd.Kickstart") {
+			cancel()
+		}
+	}
+	res := ApplyService(ctx, f.Env(), p, nil)
+	if !res.Changed || res.Err == nil || res.NewFingerprint == "" {
+		t.Fatalf("result = %+v, want changed with an unconfirmed outcome", res)
+	}
+	if !strings.Contains(res.Recovery, "wt-model restart") || !strings.Contains(res.Recovery, "wt-model token status") {
+		t.Errorf("Recovery = %q, want both the restart and the status commands", res.Recovery)
+	}
+	if !contains(res.Stale.Holding, models) || !contains(res.Stale.Holding, transcript) {
+		t.Errorf("Holding = %q, want both %s and %s", res.Stale.Holding, models, transcript)
+	}
+	for _, s := range res.Stale.Skipped {
+		if strings.HasSuffix(s, "the run was cancelled") {
+			t.Errorf("Skipped = %q, want the scan to have outlived the cancel", res.Stale.Skipped)
+		}
+	}
+	if !f.called("Scan.Walk") {
+		t.Error("the transcript roots were not walked after the cancel")
+	}
+}
+
+// TestApplyServiceRotateWithoutAnOldTokenSaysNoScanWasMade pins that a rotate
+// whose old token could not be read (here: no file) reports NoToken instead of
+// a clean "no known file holds the old token", and reads no file looking for
+// it. It matters because an empty old token matches nothing, so a scan would
+// print a reassurance it has no basis for.
+func TestApplyServiceRotateWithoutAnOldTokenSaysNoScanWasMade(t *testing.T) {
+	f := rotateFixture(t)
+	delete(f.files, svcToken)
+	f.putScan(svcHome+"/.pi/agent/models.json", rotateOldToken, ScanRead)
+	p := rotatePlan(t, f, rotateWant())
+	f.calls = nil
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if res.Err != nil {
+		t.Fatalf("Err = %v", res.Err)
+	}
+	if !res.Stale.NoToken {
+		t.Errorf("Stale = %+v, want NoToken", res.Stale)
+	}
+	if len(res.Stale.Holding) != 0 || f.called("Scan.ReadCapped") {
+		t.Errorf("Holding = %q, calls %q, want no scan without an old token", res.Stale.Holding, f.calls)
+	}
+	if len(res.Stale.Reminders) != 2 {
+		t.Errorf("Reminders = %q, want both (sessions and remote clients still hold it)", res.Stale.Reminders)
+	}
+}
+
+// TestApplyServiceRotateScanTimeBoundStillReports pins that a transcript walk
+// stopped by its time bound does not cost the rest of the report: the
+// fixed-list holder is still named, both roots say they stopped after the time
+// bound, and a restart that never confirmed still yields its recovery. It
+// matters because the detached scan after a Ctrl-C must end at its bound with
+// the holder list and the way out intact, not hold the command hostage.
+func TestApplyServiceRotateScanTimeBoundStillReports(t *testing.T) {
+	old := ScanTranscriptBudget
+	ScanTranscriptBudget = time.Nanosecond
+	t.Cleanup(func() { ScanTranscriptBudget = old })
+	time.Sleep(2 * time.Millisecond)
+
+	f := rotateFixture(t)
+	f.onKickstart, f.onBootstrap = nil, nil
+	f.pingErr = errors.New("connection refused")
+	models := svcHome + "/.pi/agent/models.json"
+	f.putScan(models, `{"apiKey": "`+rotateOldToken+`"}`, ScanRead)
+	p := rotatePlan(t, f, rotateWant())
+	p.ScanTranscripts = true
+	res := ApplyService(context.Background(), f.Env(), p, nil)
+	if !res.Changed || res.Err == nil {
+		t.Fatalf("result = %+v, want changed with an unconfirmed restart", res)
+	}
+	if !contains(res.Stale.Holding, models) {
+		t.Errorf("Holding = %q, want %s", res.Stale.Holding, models)
+	}
+	for _, root := range []string{svcHome + "/.claude/projects", svcHome + "/.pi/agent/sessions"} {
+		if !contains(res.Stale.Skipped, root+": stopped after the 1ns time bound") {
+			t.Errorf("Skipped = %q, want the time-bound line for %s", res.Stale.Skipped, root)
+		}
+	}
+	if !strings.Contains(res.Recovery, "wt-model restart") || !strings.Contains(res.Recovery, "wt-model token status") {
+		t.Errorf("Recovery = %q, want both commands", res.Recovery)
+	}
+	if len(res.Stale.Reminders) != 2 {
+		t.Errorf("Reminders = %q, want both", res.Stale.Reminders)
+	}
+}
+
+// TestRotateNeverPrintsTheToken is the rotate's sentinel: neither the old nor
+// the new token appears in the plan text, the progress lines, the result, the
+// error, the recovery, the notes, the stale report or any recorded call, on
+// success, on a failed write and on a server that never answers. It matters
+// because this is the one invariant the spec forbids breaking.
+func TestRotateNeverPrintsTheToken(t *testing.T) {
+	newTok := rotateExpectedToken(1)
+	cases := []struct {
+		name  string
+		setup func(f *fakeEnv)
+	}{
+		{"success", func(f *fakeEnv) {}},
+		{"write failure", func(f *fakeEnv) { f.writeErr[svcToken] = errors.New("disk full") }},
+		{"never answers", func(f *fakeEnv) { f.pingErr = errors.New("connection refused") }},
+		{"seam error quotes the tokens", func(f *fakeEnv) {
+			f.pingErr = fmt.Errorf("bad gateway for Bearer %s and %s", rotateOldToken, newTok)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := rotateFixture(t)
+			f.putScan(svcHome+"/.pi/agent/models.json", rotateOldToken, ScanRead)
+			p := rotatePlan(t, f, rotateWant())
+			c.setup(f)
+			var lines []string
+			res := ApplyService(context.Background(), f.Env(), p, func(s string) { lines = append(lines, s) })
+			out := strings.Join([]string{
+				p.Format(), strings.Join(lines, "\n"),
+				fmt.Sprintf("%+v %#v %v", p, res, res.Err),
+				res.Recovery, strings.Join(res.Notes, "\n"), strings.Join(res.Warnings, "\n"),
+				fmt.Sprintf("%+v", res.Stale), strings.Join(f.calls, "\n"),
+			}, "\n")
+			for name, tok := range map[string]string{"old": rotateOldToken, "new": newTok} {
+				if strings.Contains(out, tok) {
+					t.Errorf("the %s token appears in the rotate's output", name)
+				}
+			}
+			// The old token is never used by an apply-time ping.
+			for _, pt := range f.pingTokens {
+				if pt == rotateOldToken {
+					t.Error("an apply-time ping used the old token")
+				}
+			}
+			if c.name == "success" && string(f.files[svcToken]) != newTok+"\n" {
+				t.Error("the new token is not in the file")
+			}
+		})
+	}
+}

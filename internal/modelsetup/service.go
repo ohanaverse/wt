@@ -8,6 +8,9 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
@@ -38,6 +41,9 @@ type ServiceWant struct {
 	// NoRestart (rotate only) replaces the token file and leaves the server
 	// running on the old one.
 	NoRestart bool
+	// ScanTranscripts (rotate only) adds the agents' transcript directories to
+	// the stale-copy scan.
+	ScanTranscripts bool
 }
 
 // SessionsOutcome says what ObserveService learned about the server's client
@@ -94,7 +100,25 @@ type TokenFileState struct {
 	HasKind bool
 	Perm    os.FileMode
 	ModTime time.Time
-	// Fingerprint and Short are filled by a later change; empty for now.
+	// Symlink is whether Path is a symlink; LinkTarget is its target,
+	// resolved against the link's directory when the link is relative (so it
+	// is always absolute) and cleaned with modelping.Clean.
+	Symlink    bool
+	LinkTarget string
+	// IsDir is whether Path (followed) is a directory.
+	IsDir bool
+	// Dangling is whether Path is a symlink whose target does not exist
+	// (Exists is still true: the link itself is there).
+	Dangling bool
+	// NotOwned is whether the file's owner is not this host's user; an
+	// unknown owner counts as owned. It is judged on the followed (Stat)
+	// info, so for a symlink it is the target's owner, not the link's:
+	// rotate refuses a symlink before it looks at the owner, and for any
+	// other path the followed and the link's own owner are the same.
+	NotOwned bool
+	// Fingerprint (tokenfile.Fingerprint) and Short are filled when the file
+	// was read and holds a token. A loose file is never read, so it has
+	// neither. The token itself is never stored.
 	Fingerprint string
 	Short       bool
 }
@@ -121,14 +145,20 @@ type ServiceState struct {
 	TLSPair string
 }
 
-// ServiceObserve says how ObserveService reads. It is empty for now.
-type ServiceObserve struct{}
+// ServiceObserve says how ObserveService reads.
+type ServiceObserve struct {
+	// SkipSessions leaves the client sessions unasked: a read-only command
+	// that only wants the agent, the record and the token file (token
+	// status) asks no session endpoint, and Sessions.Outcome stays
+	// SessionsNoServer.
+	SkipSessions bool
+}
 
 // ObserveService reads the agent, the runtime record, the token file as serve
 // will load it, the live client sessions and whether this process is inside a
 // session of this server. It writes nothing, holds no token and never pings:
 // the sessions seam reads the record's token file itself.
-func ObserveService(ctx context.Context, env Env, _ ServiceObserve) ServiceState {
+func ObserveService(ctx context.Context, env Env, o ServiceObserve) ServiceState {
 	var st ServiceState
 	st.Platform = observePlatform(env)
 	st.Agent = observeAgent(ctx, env, st.Platform)
@@ -165,7 +195,9 @@ func ObserveService(ctx context.Context, env Env, _ ServiceObserve) ServiceState
 		st.TLSPair = env.TLSPair(env.Host.Now())
 	}
 
-	st.Sessions = observeSessions(ctx, env, st.Record)
+	if !o.SkipSessions {
+		st.Sessions = observeSessions(ctx, env, st.Record)
+	}
 
 	for _, listen := range []string{st.Agent.Listen, st.Record.Record.Listen} {
 		if listen != "" && insideServerSession(env.Host.Getenv, listen) {
@@ -203,12 +235,14 @@ func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState 
 }
 
 // readTokenFile reads the token file through env.FS in tokenfile.Load's
-// order: Stat, CheckMode (a loose file is never read), ReadFile, Parse. The
-// token is checked and dropped; it reaches no field and no error text.
+// order, with the path's own facts first: Lstat (a symlink reads its target
+// through Readlink), Stat of what the path resolves to, CheckMode (a loose
+// file is never read), ReadFile, Parse. The token is checked and dropped; its
+// fingerprint and length class are the only things kept, and it reaches no
+// other field and no error text.
 func readTokenFile(env Env, path string) TokenFileState {
 	ts := TokenFileState{Path: path}
-	info, err := env.FS.Stat(path)
-	if err != nil {
+	notFound := func(err error) {
 		ts.Kind, ts.HasKind = tokenfile.KindStat, true
 		if errors.Is(err, fs.ErrNotExist) {
 			ts.Problem = fmt.Sprintf("token file %s does not exist; run wt-model setup", path)
@@ -216,15 +250,53 @@ func readTokenFile(env Env, path string) TokenFileState {
 			ts.Exists = true
 			ts.Problem = tokenProblem(&tokenfile.Error{Path: path, Kind: tokenfile.KindStat, Detail: fsReason(err), Err: err})
 		}
+	}
+	li, err := env.FS.Lstat(path)
+	if err != nil {
+		notFound(err)
 		return ts
 	}
-	ts.Exists, ts.Perm, ts.ModTime = true, info.Mode().Perm(), info.ModTime()
+	ts.Exists = true
+	if li.Mode()&fs.ModeSymlink != 0 {
+		ts.Symlink = true
+		if target, err := env.FS.Readlink(path); err == nil {
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(path), target)
+			}
+			// A dotfiles link (stow and friends) is relative to the link's
+			// own directory. Name the resolved absolute path: the refusal's
+			// way out is "set the token file to <target>", and a relative one
+			// would be resolved by launchd against its own working directory.
+			ts.LinkTarget = modelping.Clean(target)
+		}
+	}
+	info, err := env.FS.Stat(path)
+	if err != nil {
+		if ts.Symlink && errors.Is(err, fs.ErrNotExist) {
+			ts.Dangling = true
+			ts.Kind, ts.HasKind = tokenfile.KindStat, true
+			ts.Problem = fmt.Sprintf("token file %s is a symlink to %s, which does not exist; run wt-model setup", path, ts.LinkTarget)
+			return ts
+		}
+		ts.Exists = false
+		notFound(err)
+		return ts
+	}
+	ts.Perm, ts.ModTime = info.Mode().Perm(), info.ModTime()
+	if uid, known := fileOwner(info); known && uid != env.Host.UID() {
+		ts.NotOwned = true
+	}
 	fail := func(err error) {
 		var te *tokenfile.Error
 		if errors.As(err, &te) {
 			ts.Kind, ts.HasKind = te.Kind, true
 		}
 		ts.Problem = tokenProblem(err)
+	}
+	if info.IsDir() {
+		ts.IsDir = true
+		fail(&tokenfile.Error{Path: path, Kind: tokenfile.KindRead, Detail: "is a directory"})
+		return ts
 	}
 	if err := tokenfile.CheckMode(path, ts.Perm); err != nil {
 		fail(err)
@@ -237,8 +309,23 @@ func readTokenFile(env Env, path string) TokenFileState {
 	}
 	if _, err := tokenfile.Parse(path, ts.Perm, raw); err != nil {
 		fail(err)
+		return ts
+	}
+	// Parse trims the same way; its token is not returned for an empty file,
+	// and a good one is taken here only to be fingerprinted and dropped.
+	if tok := strings.TrimSpace(string(raw)); tok != "" {
+		ts.Fingerprint, ts.Short = tokenfile.Fingerprint(tok), tokenfile.Short(tok)
 	}
 	return ts
+}
+
+// fileOwner is the owner uid a file's info carries, and false when the info
+// has none (a test's fake, or a file system that reports none).
+func fileOwner(info fs.FileInfo) (uid int, known bool) {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && st != nil {
+		return int(st.Uid), true
+	}
+	return 0, false
 }
 
 // fsReason is the OS reason of a file call's error without the operation and

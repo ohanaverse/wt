@@ -2,9 +2,11 @@ package modelsetup
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -391,4 +393,227 @@ func TestServiceNeverPrintsTheToken(t *testing.T) {
 		t.Error("a loose token file did not refuse the restart plan")
 	}
 	checkPlan("restart refusal", p, err)
+}
+
+// TestReadTokenFileReportsSymlinkDirDanglingAndOwner pins the facts about the
+// token file's path that rotate refuses on and status shows: a symlink and
+// its target, a directory, a dangling link and a foreign owner. It matters
+// because a token written through a dotfiles symlink lands in a repository
+// working tree, and a file this user does not own cannot be replaced safely.
+func TestReadTokenFileReportsSymlinkDirDanglingAndOwner(t *testing.T) {
+	const target = "/Users/user_name/dotfiles/server.token"
+	t.Run("symlink to a real file", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(target, "tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx\n", 0o600)
+		f.links[svcToken] = target
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Symlink || ts.LinkTarget != target || ts.Dangling || !ts.Exists || ts.Problem != "" {
+			t.Errorf("state = %+v, want a good symlink to %s", ts, target)
+		}
+		if ts.Perm != 0o600 {
+			t.Errorf("Perm = %v, want the followed file's 0600", ts.Perm)
+		}
+	})
+	t.Run("relative symlink", func(t *testing.T) {
+		// A stow-style link: its text is relative to the link's directory.
+		// The refusal's way out names this target as the token file to set,
+		// so it must be the resolved absolute path, never the raw link text.
+		f := newFakeEnv(t)
+		f.putFile(target, "tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx\n", 0o600)
+		f.links[svcToken] = "../../dotfiles/server.token"
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Symlink || ts.LinkTarget != target || ts.Problem != "" {
+			t.Errorf("state = %+v, want the resolved target %s", ts, target)
+		}
+	})
+	t.Run("relative dangling symlink", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.links[svcToken] = "../../dotfiles/server.token"
+		f.dangling[svcToken] = true
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Dangling || !strings.Contains(ts.Problem, target) {
+			t.Errorf("state = %+v, want the dangling problem to name %s", ts, target)
+		}
+	})
+	t.Run("dangling symlink", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.dangling[svcToken] = true
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Symlink || !ts.Dangling || !ts.Exists || ts.Problem == "" {
+			t.Errorf("state = %+v, want a dangling symlink that exists and has a problem", ts)
+		}
+	})
+	t.Run("directory", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.dirs[svcToken] = true
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.IsDir || ts.Symlink || ts.Problem == "" {
+			t.Errorf("state = %+v, want IsDir with a problem", ts)
+		}
+	})
+	t.Run("owner", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(svcToken, "tok\n", 0o600)
+		if ts := readTokenFile(f.Env(), svcToken); ts.NotOwned {
+			t.Errorf("an unknown owner reads as NotOwned: %+v", ts)
+		}
+		f.owners[svcToken] = 501
+		if ts := readTokenFile(f.Env(), svcToken); ts.NotOwned {
+			t.Errorf("the host's own uid reads as NotOwned: %+v", ts)
+		}
+		f.owners[svcToken] = 502
+		if ts := readTokenFile(f.Env(), svcToken); !ts.NotOwned {
+			t.Errorf("uid 502 under host uid 501 is not NotOwned: %+v", ts)
+		}
+	})
+}
+
+// TestReadTokenFileProblemLinesAreOneCleanLineWithoutAToken pins the exact
+// text of the directory and dangling-link problems and the owner a symlinked
+// file reports. It matters because status and the plan print Problem as one
+// line, a directory error has no OS error behind it (tokenProblem must not
+// depend on one), a path or link target can carry control characters, and
+// rotate refuses a symlink before it looks at the owner, so NotOwned only
+// has to be right for a path that is not a link.
+func TestReadTokenFileProblemLinesAreOneCleanLineWithoutAToken(t *testing.T) {
+	const secret = "tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx"
+	oneLine := func(t *testing.T, got string) {
+		t.Helper()
+		if strings.ContainsAny(got, "\n\r\t\x1b") || strings.Contains(got, secret) {
+			t.Errorf("problem %q is not one clean line without the token", got)
+		}
+	}
+	t.Run("directory", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(svcToken, secret+"\n", 0o600)
+		f.dirs[svcToken] = true
+		ts := readTokenFile(f.Env(), svcToken)
+		want := "token file " + svcToken + ": is a directory; run wt-model setup"
+		if ts.Problem != want || ts.Kind != tokenfile.KindRead || !ts.HasKind {
+			t.Errorf("state = %+v, want problem %q with KindRead", ts, want)
+		}
+		oneLine(t, ts.Problem)
+	})
+	t.Run("dangling link with a control character in its target", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.dangling[svcToken] = true
+		f.links[svcToken] = "/Users/user_name/dot\nfiles/server.token"
+		ts := readTokenFile(f.Env(), svcToken)
+		want := "token file " + svcToken + " is a symlink to /Users/user_name/dot files/server.token, which does not exist; run wt-model setup"
+		if ts.Problem != want {
+			t.Errorf("Problem = %q, want %q", ts.Problem, want)
+		}
+		oneLine(t, ts.Problem)
+	})
+	t.Run("owner is the followed file's", func(t *testing.T) {
+		const target = "/Users/user_name/dotfiles/server.token"
+		f := newFakeEnv(t)
+		f.putFile(target, secret+"\n", 0o600)
+		f.links[svcToken] = target
+		f.owners[target] = 502
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Symlink || !ts.NotOwned {
+			t.Errorf("state = %+v, want a symlink whose followed target is not owned", ts)
+		}
+	})
+}
+
+// TestReadTokenFileFingerprintsAGoodFileAndNeverStoresTheToken pins that a
+// readable token file gets its fingerprint and short flag and nothing else of
+// the value. It matters because status compares copies by fingerprint, and
+// the state is printed, logged and put in errors.
+func TestReadTokenFileFingerprintsAGoodFileAndNeverStoresTheToken(t *testing.T) {
+	const good = "tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx"
+	t.Run("good", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(svcToken, good+"\n", 0o600)
+		ts := readTokenFile(f.Env(), svcToken)
+		if ts.Fingerprint != tokenfile.Fingerprint(good) || ts.Short {
+			t.Errorf("Fingerprint = %q, Short = %t, want %q and false", ts.Fingerprint, ts.Short, tokenfile.Fingerprint(good))
+		}
+		if got := fmt.Sprintf("%+v", ts); strings.Contains(got, good) {
+			t.Errorf("the state prints the token: %s", got)
+		}
+	})
+	t.Run("short", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(svcToken, "abcde\n", 0o600)
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Short || ts.Fingerprint != tokenfile.Fingerprint("abcde") {
+			t.Errorf("state = %+v, want Short and the fingerprint of the 5-character token", ts)
+		}
+		if got := fmt.Sprintf("%+v", ts); strings.Contains(got, "abcde") {
+			t.Errorf("the state prints the token: %s", got)
+		}
+	})
+	t.Run("loose is not read", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(svcToken, good+"\n", 0o644)
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.HasKind || ts.Kind != tokenfile.KindLoose || ts.Fingerprint != "" || ts.Short {
+			t.Errorf("state = %+v, want KindLoose with no fingerprint", ts)
+		}
+		if f.called("FS.ReadFile " + svcToken) {
+			t.Errorf("a loose token file was read (calls: %q)", f.calls)
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		f := newFakeEnv(t)
+		f.putFile(svcToken, " \n", 0o600)
+		ts := readTokenFile(f.Env(), svcToken)
+		if ts.Fingerprint != "" || ts.Short || ts.Kind != tokenfile.KindEmpty {
+			t.Errorf("state = %+v, want KindEmpty with no fingerprint", ts)
+		}
+	})
+}
+
+// TestRealFSReadlinkReadsASymlinkUnderTempDir pins the real Readlink seam: it
+// returns a link's target and fails on a regular file. It matters because
+// rotate names the resolved target of a symlinked token file in its refusal.
+func TestRealFSReadlinkReadsASymlinkUnderTempDir(t *testing.T) {
+	dir := t.TempDir()
+	target, link, plain := filepath.Join(dir, "target"), filepath.Join(dir, "link"), filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	got, err := realFS{}.Readlink(link)
+	if err != nil || got != target {
+		t.Errorf("Readlink(link) = %q, %v, want %q", got, err, target)
+	}
+	if _, err := (realFS{}).Readlink(plain); err == nil {
+		t.Error("Readlink of a regular file returned no error")
+	}
+}
+
+// TestNewTokenIsBase64OfRandReadWithoutNewline pins newToken's shape and that
+// applyToken writes exactly it plus a newline at 0600. It matters because
+// setup and rotate must make tokens the same way, and serve trims the file.
+func TestNewTokenIsBase64OfRandReadWithoutNewline(t *testing.T) {
+	f := newFakeEnv(t)
+	f.rand = 7
+	got, err := newToken(f.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := newFakeEnv(t)
+	ref.rand = 7
+	b := make([]byte, tokenBytes)
+	if err := ref.Env().Host.RandRead(b); err != nil {
+		t.Fatal(err)
+	}
+	if want := base64.StdEncoding.EncodeToString(b); got != want || strings.Contains(got, "\n") {
+		t.Errorf("newToken = %q, want %q without a newline", got, want)
+	}
+
+	g := newFakeEnv(t)
+	g.rand = 7
+	if err := applyToken(g.Env(), Step{Path: svcToken}); err != nil {
+		t.Fatal(err)
+	}
+	if string(g.files[svcToken]) != got+"\n" || g.modes[svcToken] != 0o600 {
+		t.Errorf("applyToken wrote mode %04o and a file that is not newToken plus a newline", g.modes[svcToken])
+	}
 }
