@@ -17,6 +17,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 )
 
 // apPlistKey is the LITELLM_MASTER_KEY the fake LiteLLM plist holds.
@@ -414,7 +415,8 @@ func TestApplyReadsTheLiteLLMKeyOnlyInThePairStep(t *testing.T) {
 
 // TestControlStartStopRestart pins the tab's start, stop and restart: start
 // bootstraps an unloaded agent and kickstarts a loaded one, stop boots it
-// out (an unloaded job is already stopped), restart is kickstart -k.
+// out (an unloaded job is already stopped). Restart goes through the service
+// engine and is pinned by TestControlRestartUsesTheServiceEngine.
 func TestControlStartStopRestart(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
@@ -426,7 +428,6 @@ func TestControlStartStopRestart(t *testing.T) {
 		{"start unloaded", LaunchdJob{}, ControlStart, "Launchd.Bootstrap " + plAgentPath},
 		{"start loaded", LaunchdJob{Loaded: true}, ControlStart, "Launchd.Kickstart " + AgentLabel + " kill=false"},
 		{"stop", LaunchdJob{Loaded: true, Running: true, PID: 7}, ControlStop, "Launchd.Bootout " + AgentLabel},
-		{"restart", LaunchdJob{Loaded: true, Running: true, PID: 7}, ControlRestart, "Launchd.Kickstart " + AgentLabel + " kill=true"},
 	}
 	for _, c := range cases {
 		f := newFakeEnv(t)
@@ -458,6 +459,55 @@ func TestControlStartStopRestart(t *testing.T) {
 	}
 	if err := Control(ctx, f.Env(), ControlAction(99)); err == nil {
 		t.Errorf("an unknown action was accepted")
+	}
+}
+
+// TestControlRestartUsesTheServiceEngine pins that the Setup tab's R restarts
+// through ObserveService, BuildServicePlan and ApplyService: a managed, loaded
+// agent gets one kickstart -k and no bootout, and a host with no plist is
+// refused with a *RefusalError instead of a blind kickstart. It matters
+// because the engine's refusals and its wait for the new server must apply to
+// the key as they do to wt-model restart.
+func TestControlRestartUsesTheServiceEngine(t *testing.T) {
+	oldT, oldP := RestartTimeout, RestartPoll
+	RestartTimeout, RestartPoll = 5*time.Second, 500*time.Millisecond
+	t.Cleanup(func() { RestartTimeout, RestartPoll = oldT, oldP })
+
+	f := newFakeEnv(t)
+	f.putFile(plAgentPath, string(RenderAgentPlist(plSpec())), 0o644)
+	f.putFile(plLocalTok, "TOKEN-VALUE\n", 0o600)
+	f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: 4123}
+	f.jobArgs = map[string][]string{AgentLabel: {plBinary, "serve", "--listen", DefaultListen, "--token-file", plLocalTok}}
+	f.setRecord(servestate.Record{PID: 4123, Listen: DefaultListen, TokenFile: plLocalTok, Started: f.now.Add(-time.Hour)})
+	f.onKickstart = func(f *fakeEnv) {
+		f.setRecord(servestate.Record{PID: 5000, Listen: DefaultListen, TokenFile: plLocalTok, Started: f.now.Add(time.Second)})
+	}
+	if err := Control(context.Background(), f.Env(), ControlRestart); err != nil {
+		t.Fatalf("Control(restart): %v", err)
+	}
+	n := 0
+	for _, c := range f.calls {
+		switch {
+		case c == "Launchd.Kickstart "+AgentLabel+" kill=true":
+			n++
+		case strings.HasPrefix(c, "Launchd.Kickstart"), strings.HasPrefix(c, "Launchd.Bootout"):
+			t.Errorf("unexpected launchd call %q", c)
+		}
+	}
+	if n != 1 {
+		t.Errorf("kickstart -k calls = %d, want 1 (calls %q)", n, f.calls)
+	}
+
+	// No plist: refused, nothing issued.
+	f = newFakeEnv(t)
+	f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: 7}
+	err := Control(context.Background(), f.Env(), ControlRestart)
+	var re *RefusalError
+	if !errors.As(err, &re) {
+		t.Errorf("err = %v, want a *RefusalError", err)
+	}
+	if f.called("Launchd.Kickstart") || f.called("Launchd.Bootout") {
+		t.Errorf("a refused restart issued %q", f.calls)
 	}
 }
 

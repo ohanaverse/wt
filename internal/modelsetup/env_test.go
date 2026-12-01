@@ -5,13 +5,48 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 )
+
+// TestLaunchctlCommandLeavesTheTerminalsProcessGroup pins that every
+// launchctl child runs in its own process group: it matters because the
+// reload's signal shield guards only wt-model, and a terminal Ctrl-C sent to
+// the foreground group would otherwise kill a launchctl bootout, print or
+// bootstrap in the middle of the unloaded window (F2).
+func TestLaunchctlCommandLeavesTheTerminalsProcessGroup(t *testing.T) {
+	cmd := launchctlCmd(context.Background(), "print", "gui/501/"+AgentLabel)
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setpgid {
+		t.Fatalf("SysProcAttr = %+v, want Setpgid", cmd.SysProcAttr)
+	}
+	if filepath.Base(cmd.Path) != "launchctl" && cmd.Args[0] != "launchctl" {
+		t.Errorf("command = %q, want launchctl", cmd.Args)
+	}
+}
+
+// TestPrintExitMeansNotLoaded pins how a failed `launchctl print` is read:
+// an ordinary non-zero exit is "not loaded", but a print a signal killed says
+// nothing, so it must be an error the bootout poll keeps polling through
+// rather than an "unloaded" that starts the bootstrap too early (F2).
+func TestPrintExitMeansNotLoaded(t *testing.T) {
+	exitErr := exec.Command("/bin/sh", "-c", "exit 113").Run()
+	if exitErr == nil || !printExitMeansNotLoaded(exitErr) {
+		t.Errorf("exit 113: %v, want not loaded", exitErr)
+	}
+	killed := exec.Command("/bin/sh", "-c", "kill -KILL $$").Run()
+	if killed == nil || printExitMeansNotLoaded(killed) {
+		t.Errorf("killed by a signal: %v, want ambiguous (an error)", killed)
+	}
+	if printExitMeansNotLoaded(errors.New("exec: not found")) {
+		t.Errorf("a start failure read as not loaded")
+	}
+}
 
 // TestDefaultEnvRefusesLaunchdAndListenerLookupsUnderTest proves the real
 // launchctl, lsof and ps seams fail closed in a test binary, so no test can
@@ -315,5 +350,84 @@ func TestRealWithLockExcludes(t *testing.T) {
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("the lock file is gone: %v", err)
+	}
+}
+
+// TestParseLaunchdArguments feeds the real launchctl print parser a captured
+// fragment, so the loaded argv and the pid are read without launchctl. It
+// matters because the restart decision compares this argv with the plist's: a
+// block that parses wrong would reload a healthy server, and one that is
+// absent must read as unknown (nil), never as a difference.
+func TestParseLaunchdArguments(t *testing.T) {
+	job := parseLaunchdPrint(launchctlPrint)
+	want := []string{"/usr/local/bin/wt-model", "serve", "--listen", "127.0.0.1:8787", "--token-file", "/h/.config/wt-model/server.token"}
+	if strings.Join(job.Arguments, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("Arguments = %q, want %q", job.Arguments, want)
+	}
+	if !job.Loaded || !job.Running || job.PID != 4242 {
+		t.Errorf("job = %+v, want loaded and running with pid 4242", job)
+	}
+
+	for name, out := range map[string]string{
+		"no block":     "local.wt-model.serve = {\n\tstate = waiting\n}\n",
+		"unterminated": "x = {\n\targuments = {\n\t\t/bin/wt-model\n\t\tserve\n",
+	} {
+		if got := parseLaunchdPrint(out); got.Arguments != nil || !got.Loaded {
+			t.Errorf("%s: job = %+v, want loaded with nil Arguments", name, got)
+		}
+	}
+}
+
+// TestEnvNilServeSeamsTakeTheirDefaults pins the stated defaults of the
+// optional serve seams: a nil PidAlive is servestate.PidAlive, a nil Sessions
+// is servestate.Sessions (a record whose pid is not running is a StaleError
+// before any token read or dial), a nil Shield is a no-op and a Shield that
+// returns a nil release is safe to release. It matters because the engine
+// resolves these through Env's methods only; a nil field called directly
+// would panic on the real machine's DefaultEnv, which leaves all three nil.
+func TestEnvNilServeSeamsTakeTheirDefaults(t *testing.T) {
+	var env Env
+	if !env.pidAlive(os.Getpid()) || env.pidAlive(0) {
+		t.Error("nil PidAlive: want this process alive and pid 0 dead")
+	}
+	_, err := env.sessions(context.Background(), servestate.Record{PID: 0})
+	var stale *servestate.StaleError
+	if !errors.As(err, &stale) {
+		t.Errorf("nil Sessions: err = %v, want *servestate.StaleError", err)
+	}
+	env.shield()() // no-op, must not panic
+
+	calls := 0
+	env.Shield = func() func() { calls++; return nil }
+	env.shield()()
+	if calls != 1 {
+		t.Errorf("Shield called %d times, want 1", calls)
+	}
+
+	released := 0
+	env.Shield = func() func() { return func() { released++ } }
+	env.shield()()
+	env.PidAlive = func(int) bool { return false }
+	env.Sessions = func(context.Context, servestate.Record) (map[string]int, error) {
+		return map[string]int{"m": 1}, nil
+	}
+	got, _ := env.sessions(context.Background(), servestate.Record{})
+	if released != 1 || env.pidAlive(os.Getpid()) || got["m"] != 1 {
+		t.Errorf("set seams not used: released=%d got=%v", released, got)
+	}
+}
+
+// TestParseLaunchdArgumentsLiveCapture runs the parser over the lines of a
+// real launchctl print for a scratch job (captured on macOS 2026-12-01 from a
+// throwaway label running /bin/sleep 300: tab indentation, the job's state,
+// program and arguments lines, the pid line, and the nested state lines
+// launchctl prints further down). It matters because the other parser test
+// uses a hand-written fragment: this one pins that the real format is what
+// the parser reads.
+func TestParseLaunchdArgumentsLiveCapture(t *testing.T) {
+	out := "gui/501/local.wt-model.scratch = {\n\tactive count = 1\n\ttype = LaunchAgent\n\tstate = running\n\n\tprogram = /bin/sleep\n\targuments = {\n\t\t/bin/sleep\n\t\t300\n\t}\n\n\tpid = 58500\n\tendpoints = {\n\t}\n\tproperties = {\n\t\tstate = active\n\t}\n}\n"
+	job := parseLaunchdPrint(out)
+	if strings.Join(job.Arguments, "|") != "/bin/sleep|300" || job.PID != 58500 || !job.Running || !job.Loaded {
+		t.Errorf("job = %+v, want args /bin/sleep|300, pid 58500, running", job)
 	}
 }

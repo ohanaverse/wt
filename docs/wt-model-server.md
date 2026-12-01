@@ -42,6 +42,7 @@ Bare `wt-model` prints its help and exits 0.
 | `wt-model served <provider>` | The model ids a local provider's server is serving now | [wt-start-stop.md](wt-start-stop.md#wt-model-served-provider) |
 | `wt-model warm <provider> <model>` | Load a model into a running omlx server with one short request | [wt-start-stop.md](wt-start-stop.md#wt-model-warm-provider-model) |
 | `wt-model stop <provider>\|--all` | Stop every running model of a provider, or every local model, asking first about a model client sessions use | [wt-start-stop.md](wt-start-stop.md) |
+| `wt-model restart [--dry-run] [--yes] [--reload]` | Restart the serve LaunchAgent: one atomic kickstart, or a reload when the plist changed; asks first when client sessions are live | [wt-restart.md](wt-restart.md) |
 
 `wt-model stop` takes a provider or `--all`, never a model id: given one it
 is a usage error (exit 1) naming `wt stop <model>`, the session command that
@@ -159,8 +160,8 @@ LiteLLM key, so neither is ever open.
   ```
 
 - To rotate, write a new file (the same command), restart `wt-model serve`
-  and give every client the new token. The old token stops working when the
-  old process ends.
+  (`wt-model restart` does it) and give every client the new token. The old
+  token stops working when the old process ends.
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also
 accepts it as `x-api-key: TOKEN`; when an `Authorization: Bearer` header is
@@ -389,10 +390,12 @@ tls_key  = "~/.config/wt-model/tls/server.key"
   and waits on the new url. The Mode tab swaps only the scheme of a stored
   loopback url (`127.0.0.1`, `::1`, `localhost`, any port; a non-loopback or
   hand-written url is kept) and, since a session cannot restart serve, notes
-  that it must be restarted on the host (`wt-model setup` does it).
-- **Rotation and renewal.** Replace both files and reload the LaunchAgent
-  ([Renewal and rotation](#renewal-and-rotation)). There is no hot reload,
-  and a restart cuts the streams in flight.
+  that it must be restarted on the host (`wt-model setup` or
+  `wt-model restart` does it).
+- **Rotation and renewal.** Replace both files and run `wt-model restart`
+  ([Renewal and rotation](#renewal-and-rotation)); it refuses, before it
+  stops anything, a key pair serve would refuse. There is no hot reload, and
+  a restart cuts the streams in flight.
 
 ### Making a certificate
 
@@ -461,15 +464,14 @@ is to be confirmed by the phase 3 live check (#597).
 2. Restart the serve LaunchAgent:
 
    ```bash
-   launchctl bootout gui/$(id -u)/local.wt-model.serve
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.wt-model.serve.plist
+   wt-model restart
    ```
 
    Run it from a terminal that does not depend on the gateway (not from an
-   agent session that reaches its model through this server: the bootout
-   ends that session's requests). Do not use `launchctl kickstart -k` for
-   it: that restarts the job launchd already holds, while bootout then
-   bootstrap loads it afresh.
+   agent session that reaches its model through this server: the restart
+   ends that session's requests). `wt-model restart` reloads (bootout, then
+   bootstrap) by itself when the plist's arguments differ from the loaded
+   job's.
 3. A session machine that copied the old self-signed certificate as its
    `ca_file` needs the new one copied too.
 
@@ -755,6 +757,8 @@ server elsewhere (remote)", the mirror of the Mode tab's local pointer note.
   changes nothing else. A plan that restarts or unloads a running LiteLLM or
   wt-model (`launchctl kickstart -k`, `bootout`) says so: requests in flight
   are cut at once, unlike `wt-model litellm restart`, which lets them finish.
+  The same restart, without the rest of the plan, is
+  [`wt-model restart`](wt-restart.md).
   A key rotation reloads LiteLLM (it unloads the job and bootstraps the edited
   plist; a `kickstart -k` would restart the definition launchd already holds,
   with the old key), so LiteLLM is down for the reload, about 15 seconds.

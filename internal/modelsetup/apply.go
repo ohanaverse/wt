@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io/fs"
 	neturl "net/url"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
@@ -154,10 +156,15 @@ func stepLabel(s Step) string {
 	case StepKickstart:
 		return "restart the LaunchAgent"
 	case StepWait:
-		if s.Action == ActionWaitLiteLLM {
+		switch s.Action {
+		case ActionWaitLiteLLM:
 			return "wait for LiteLLM"
+		case ActionWaitNewServer:
+			return "wait for the new wt-model"
 		}
 		return "wait for wt-model"
+	case StepRotateToken:
+		return "replace the token file"
 	case StepRemovePlist:
 		return "remove the LaunchAgent plist"
 	case StepLiteLLMPlist:
@@ -358,25 +365,80 @@ func bootout(ctx context.Context, env Env, label string) (warning string, err er
 	err = env.Launchd.Bootout(ctx, label)
 	if err != nil {
 		if job, perr := env.Launchd.Print(ctx, label); perr == nil && !job.Loaded {
-			return "the LaunchAgent " + label + " was not loaded; nothing to unload", nil
+			return notLoadedWarning(label), nil
 		}
 		return "", err
 	}
-	deadline := env.Host.Now().Add(BootoutTimeout)
+	gone, _, err := waitUnlisted(ctx, env, label, BootoutTimeout)
+	if err != nil {
+		return "", err
+	}
+	if !gone {
+		target := "gui/" + strconv.Itoa(env.Host.UID()) + "/" + label
+		return "", &stillListedError{fmt.Sprintf("launchd still lists %s %s after the bootout; wait a moment, check with `launchctl print %s`, then apply again",
+			label, BootoutTimeout, target)}
+	}
+	return "", nil
+}
+
+// notLoadedWarning is the warning of a bootout of a label launchd did not
+// hold.
+func notLoadedWarning(label string) string {
+	return "the LaunchAgent " + label + " was not loaded; nothing to unload"
+}
+
+// errStillListed is the cause of a bootout launchd accepted while it still
+// lists the label at the end of the poll (the old process has not exited):
+// errors.Is tells it apart from a bootout launchctl refused.
+var errStillListed = errors.New("launchd still lists the job after the bootout")
+
+// stillListedError is an errStillListed with its own message.
+type stillListedError struct{ msg string }
+
+func (e *stillListedError) Error() string        { return e.msg }
+func (e *stillListedError) Is(target error) bool { return target == errStillListed }
+
+// waitUnlisted polls Print every BootoutPoll until launchd no longer lists
+// the label (gone) or timeout has passed on the Host clock; last is the last
+// job a print answered. A print that failed says nothing (a launchctl a
+// signal killed, say), so the poll goes on through it; err is only a sleep
+// the context ended.
+func waitUnlisted(ctx context.Context, env Env, label string, timeout time.Duration) (gone bool, last LaunchdJob, err error) {
+	deadline := env.Host.Now().Add(timeout)
 	for {
 		job, perr := env.Launchd.Print(ctx, label)
-		if perr == nil && !job.Loaded {
-			return "", nil
+		if perr == nil {
+			if !job.Loaded {
+				return true, job, nil
+			}
+			last = job
 		}
 		if !env.Host.Now().Before(deadline) {
-			target := "gui/" + strconv.Itoa(env.Host.UID()) + "/" + label
-			return "", fmt.Errorf("launchd still lists %s %s after the bootout; wait a moment, check with `launchctl print %s`, then apply again",
-				label, BootoutTimeout, target)
+			return false, last, nil
 		}
 		if err := env.Host.Sleep(ctx, BootoutPoll); err != nil {
-			return "", err
+			return false, last, err
 		}
 	}
+}
+
+// bootoutMayBeIssued reports whether a bootout that launchctl answered with
+// an error may still have been taken by launchd: launchd's "Operation now in
+// progress" (error 36) for a job that exits slowly, or a launchctl that a
+// signal or the context ended before it reported. Any other error is a
+// refusal.
+func bootoutMayBeIssued(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			return true
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "in progress") || strings.Contains(msg, "signal: ")
 }
 
 // waitReady pings the plan's server every ReadyPoll until it answers or
@@ -456,8 +518,10 @@ func (a ControlAction) String() string {
 
 // Control starts, stops or restarts wt's LaunchAgent. Start bootstraps the
 // plist when the job is not loaded and kickstarts it otherwise; Stop boots
-// it out (a job that is not loaded is already stopped); Restart is
-// kickstart -k.
+// it out (a job that is not loaded is already stopped); Restart goes through
+// the service engine (ObserveService, BuildServicePlan, ApplyService), so it
+// takes the same refusals, restart kind and wait for the new server as
+// wt-model restart, and asks no question.
 func Control(ctx context.Context, env Env, a ControlAction) error {
 	switch a {
 	case ControlStart:
@@ -477,7 +541,12 @@ func Control(ctx context.Context, env Env, a ControlAction) error {
 		_, err := bootout(ctx, env, AgentLabel)
 		return err
 	case ControlRestart:
-		return env.Launchd.Kickstart(ctx, AgentLabel, true)
+		st := ObserveService(ctx, env, ServiceObserve{})
+		plan, err := BuildServicePlan(st, ServiceWant{Op: OpRestart})
+		if err != nil {
+			return err
+		}
+		return ApplyService(ctx, env, plan, nil).Err
 	}
 	return fmt.Errorf("%s is not a LaunchAgent action", a)
 }

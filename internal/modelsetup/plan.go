@@ -87,6 +87,9 @@ const (
 	StepMasterKey        StepKind = "master-key"
 	StepChmod            StepKind = "chmod"
 	StepKickstartLiteLLM StepKind = "kickstart-litellm"
+
+	// StepRotateToken replaces the token file in a service (rotate) plan.
+	StepRotateToken StepKind = "rotate-token"
 )
 
 // The two step kinds the session side writes, aliased from modelmode.
@@ -117,6 +120,13 @@ const (
 	// ActionWaitLiteLLM marks a wait step that waits for LiteLLM (its
 	// /health/liveliness under Step.Value) rather than wt-model.
 	ActionWaitLiteLLM StepAction = "wait-litellm"
+	// ActionWaitNewServer marks a wait step of a service plan: it waits for
+	// a new wt-model process (not the one that was running before the
+	// restart) to answer.
+	ActionWaitNewServer StepAction = "wait-new-server"
+	// ActionRotateToken marks a StepRotateToken step: it writes a freshly
+	// generated token to the token file (the value is never in the plan).
+	ActionRotateToken StepAction = "rotate-token"
 )
 
 // The three token actions, aliased from modelmode.

@@ -21,6 +21,12 @@ func TestStepLabelNamesWhatAWaitWaitsFor(t *testing.T) {
 	if got := stepLabel(Step{Kind: StepKickstart}); got != "restart the LaunchAgent" {
 		t.Errorf("another step's label changed: %q", got)
 	}
+	if got := stepLabel(Step{Kind: StepWait, Action: ActionWaitNewServer}); got != "wait for the new wt-model" {
+		t.Errorf("a new-server wait is labelled %q", got)
+	}
+	if got := stepLabel(Step{Kind: StepRotateToken, Action: ActionRotateToken}); got != "replace the token file" {
+		t.Errorf("a rotate-token step is labelled %q", got)
+	}
 	r := failed(Result{}, litellm, errors.New("timed out"))
 	if r.Err == nil || !strings.HasPrefix(r.Err.Error(), "wait for LiteLLM: ") {
 		t.Errorf("the failure of a LiteLLM wait reads %v", r.Err)

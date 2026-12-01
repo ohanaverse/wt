@@ -2,14 +2,10 @@ package servestate
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net"
-	"syscall"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
@@ -29,7 +25,7 @@ import (
 // before the token is read or any request is made.
 // ctx bounds the whole exchange. No error carries the token.
 func Sessions(ctx context.Context, r Record) (map[string]int, error) {
-	return sessions(ctx, r, pidAlive)
+	return sessions(ctx, r, PidAlive)
 }
 
 // sessions is Sessions with the liveness check passed per call (a test seam,
@@ -42,17 +38,9 @@ func sessions(ctx context.Context, r Record, alive func(int) bool) (map[string]i
 	if err != nil {
 		return nil, err
 	}
-	ep := modelping.Endpoint{URL: dialURL(r.Listen), Token: tok}
-	if r.TLSCert != "" {
-		leaf, err := tlsfile.LeafOf(r.TLSCert)
-		if err != nil {
-			return nil, fmt.Errorf("the model server's certificate named in its runtime record: %w", err)
-		}
-		ep.URL, ep.CAFile, ep.ServerName = dialURLTLS(r.Listen), r.TLSCert, tlsfile.DialName(leaf)
-		// serve validated the certificate when it started and serves it
-		// until restarted: verify it (that file only) as of that time, so
-		// one that expired since still lets host commands read sessions.
-		ep.VerifyAt = r.Started
+	ep, err := r.Endpoint(tok)
+	if err != nil {
+		return nil, err
 	}
 	var cat modelapi.Catalog
 	if err := modelping.GetJSON(ctx, ep, "/control/v1/catalog", &cat); err != nil {
@@ -74,31 +62,4 @@ type StaleError struct{ PID int }
 
 func (e *StaleError) Error() string {
 	return fmt.Sprintf("the model server (pid %d) is not running: stale record", e.PID)
-}
-
-// dialAddr is the host:port a host command reaches a server bound to listen
-// at: loopback when its host is unspecified (0.0.0.0, [::]), else listen
-// itself.
-func dialAddr(listen string) string {
-	if host, port, err := net.SplitHostPort(listen); err == nil {
-		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-			return "127.0.0.1:" + port
-		}
-	}
-	return listen
-}
-
-// dialURL is the plain-http url of dialAddr.
-func dialURL(listen string) string { return "http://" + dialAddr(listen) }
-
-// dialURLTLS is the https url of dialAddr.
-func dialURLTLS(listen string) string { return "https://" + dialAddr(listen) }
-
-// pidAlive reports whether pid is a running process (EPERM means alive).
-func pidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }

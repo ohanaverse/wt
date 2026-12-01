@@ -27,6 +27,8 @@ type AgentPlist struct {
 	Binary    string
 	Listen    string
 	TokenFile string
+	// Args is the whole ProgramArguments, in order.
+	Args []string
 }
 
 func xmlEsc(s string) string {
@@ -111,6 +113,7 @@ func ParseAgentPlist(data []byte) (AgentPlist, error) {
 		s, _ := a.(string)
 		strs = append(strs, s)
 	}
+	p.Args = strs
 	if len(strs) > 0 {
 		p.Binary = strs[0]
 	}

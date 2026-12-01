@@ -56,6 +56,32 @@ func reason(err error) string {
 	return err.Error()
 }
 
+// CheckMode reports a *Error of KindLoose when group or other can access a
+// file of this mode (anything but 0600 or stricter), else nil. It reads no
+// file: a caller checks the mode before it reads, so a loose file is never
+// read.
+func CheckMode(path string, perm os.FileMode) error {
+	if perm&0o077 != 0 {
+		return &Error{Path: path, Kind: KindLoose, Detail: fmt.Sprintf("%04o", perm&0o777)}
+	}
+	return nil
+}
+
+// Parse validates a token file from its mode and bytes: CheckMode first, then
+// the trimmed token, or a KindEmpty *Error when it holds none. A loose empty
+// file reports loose. A caller that has not read yet runs CheckMode before
+// reading (Load does), so Parse's own check repeats it harmlessly.
+func Parse(path string, perm os.FileMode, raw []byte) (string, error) {
+	if err := CheckMode(path, perm); err != nil {
+		return "", err
+	}
+	tok := strings.TrimSpace(string(raw))
+	if tok == "" {
+		return "", &Error{Path: path, Kind: KindEmpty}
+	}
+	return tok, nil
+}
+
 // Load reads the token from path. The file must not be accessible by group
 // or other (mode 0600 or stricter) and must hold a non-empty token;
 // surrounding whitespace is trimmed. A failure is an *Error.
@@ -64,16 +90,12 @@ func Load(path string) (string, error) {
 	if err != nil {
 		return "", &Error{Path: path, Kind: KindStat, Detail: reason(err), Err: err}
 	}
-	if st.Mode().Perm()&0o077 != 0 {
-		return "", &Error{Path: path, Kind: KindLoose, Detail: fmt.Sprintf("%04o", st.Mode().Perm())}
+	if err := CheckMode(path, st.Mode().Perm()); err != nil {
+		return "", err
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", &Error{Path: path, Kind: KindRead, Detail: reason(err), Err: err}
 	}
-	tok := strings.TrimSpace(string(raw))
-	if tok == "" {
-		return "", &Error{Path: path, Kind: KindEmpty}
-	}
-	return tok, nil
+	return Parse(path, st.Mode().Perm(), raw)
 }

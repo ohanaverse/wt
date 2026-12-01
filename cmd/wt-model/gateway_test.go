@@ -143,14 +143,19 @@ func TestGatewaySubscriptionWorksWithAnUnusableTLSPair(t *testing.T) {
 	}
 }
 
-// TestGatewayRestartHintIsBootoutAndBootstrap pins #693's restart wording:
-// serve must be started afresh to re-read [gateway], so every place that says
-// how names a bootout and a bootstrap (x then s in setup, or the launchctl
-// commands) and none recommends a kickstart. Show, the write and the help all
-// say it.
-func TestGatewayRestartHintIsBootoutAndBootstrap(t *testing.T) {
+// TestGatewayRestartHintNamesWtModelRestart pins the restart wording of the
+// gateway command: serve reads [gateway] once, at start, and a restart is
+// 'wt-model restart' (a kickstart re-reads config.toml, checked live in Task
+// 1.0), so show, the write and both helps name that command and none of them
+// talks of launchctl, bootout, bootstrap, a kickstart or the Setup keys x then
+// s. It exists so a hand-typed launchctl recipe does not come back.
+func TestGatewayRestartHintNamesWtModelRestart(t *testing.T) {
 	asWTModel(t)
 	seedProxyHome(t, "http://127.0.0.1:4000", "sk-test", 0o600)
+	const want = "restart wt-model serve for it to take effect: run 'wt-model restart'"
+	if got := restartHint(); got != want {
+		t.Errorf("restartHint() = %q, want %q", got, want)
+	}
 	show, _, err := execWTModel(t, testHost(), "gateway")
 	if err != nil {
 		t.Fatal(err)
@@ -161,25 +166,19 @@ func TestGatewayRestartHintIsBootoutAndBootstrap(t *testing.T) {
 	}
 	help1, _, _ := execWTModel(t, testHost(), "gateway", "--help")
 	help2, _, _ := execWTModel(t, testHost(), "gateway", "subscription", "--help")
-	for name, out := range map[string]string{"show": show, "write": wrote, "gateway help": help1} {
-		if !strings.Contains(out, "bootout") || !strings.Contains(out, "bootstrap") {
-			t.Errorf("%s lacks bootout and bootstrap:\n%s", name, out)
+	for name, out := range map[string]string{"show": show, "write": wrote, "gateway help": help1, "subscription help": help2} {
+		if !strings.Contains(out, "wt-model restart") {
+			t.Errorf("%s lacks wt-model restart:\n%s", name, out)
 		}
-		if strings.Contains(noKickstartAdvice(out), "kickstart") {
-			t.Errorf("%s recommends kickstart:\n%s", name, out)
+		for _, bad := range []string{"bootout", "bootstrap", "kickstart", "launchctl", "x then s"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("%s mentions %q:\n%s", name, bad, out)
+			}
 		}
 	}
-	if strings.Contains(noKickstartAdvice(help2), "kickstart") {
-		t.Errorf("subscription help mentions kickstart:\n%s", help2)
+	for name, out := range map[string]string{"show": show, "write": wrote} {
+		if !strings.Contains(out, want) {
+			t.Errorf("%s lacks the restart hint %q:\n%s", name, want, out)
+		}
 	}
-	if !strings.Contains(wrote, "x then s") || !strings.Contains(wrote, "local.wt-model.serve") {
-		t.Errorf("the write's hint lacks the setup keys or the job:\n%s", wrote)
-	}
-}
-
-// noKickstartAdvice drops the two phrases that name a kickstart only to rule
-// it out, so what is left must not mention one.
-func noKickstartAdvice(s string) string {
-	s = strings.ReplaceAll(s, "A kickstart does not do it.", "")
-	return strings.ReplaceAll(s, "not a kickstart", "")
 }

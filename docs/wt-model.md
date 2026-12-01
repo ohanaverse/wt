@@ -748,10 +748,9 @@ unless `--force-in-use`, which also removes redirects in use); a plain
 
 **Upgrade order.** An older `wt-model` refuses every registry write once
 `[[aliases]]` exists, and ignores alias rows (its start, stop and sync neither
-add nor remove them). Run `make install` and restart the serve LaunchAgent
-before the first `alias set`; edit the plist if its program changed, then
-`launchctl bootout` and `bootstrap` it: a `kickstart` alone keeps the old
-loaded definition. Install the server and the clients together: a client
+add nor remove them). Run `make install`, then run `wt-model restart` before
+the first `alias set` (it reloads the job itself when the plist's arguments
+changed, which a `kickstart` alone would not pick up). Install the server and the clients together: a client
 refuses a server whose wire schema differs from its own, in either direction
 (`wt/CHANGELOG.md`, the scores cutover moved it to 3).
 
@@ -956,12 +955,8 @@ leaves one file per change in `backups/`; delete old ones by hand. Asking for wh
 `already on; nothing was changed` and writes nothing, and `--dry-run` says what
 would change and writes nothing.
 
-A change takes effect when serve is started afresh: a bootout then a bootstrap
-(in `wt-model setup` press `x` then `s`; or `launchctl bootout
-gui/<uid>/local.wt-model.serve`, then `launchctl bootstrap gui/<uid>
-~/Library/LaunchAgents/local.wt-model.serve.plist`); the command says so. A
-`kickstart` is not offered: it restarts the definition launchd already holds,
-and `R` is that restart.
+A change takes effect when serve is restarted: run `wt-model restart` (or press
+`R` in `wt-model setup`); the command says so.
 With the mode on, serve checks the proxy for subscription hazards at start and
 then every minute, and turns the mode off at the first hazard (it stays off
 until serve is restarted)

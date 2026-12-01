@@ -2,7 +2,9 @@ package modelsetup
 
 import (
 	"bytes"
+	"context"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -49,8 +51,9 @@ func TestParseAgentPlistRoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := AgentPlist{Managed: true, Label: AgentLabel, Binary: s.Binary, Listen: s.Listen, TokenFile: s.TokenFile}
-	if p != want {
+	want := AgentPlist{Managed: true, Label: AgentLabel, Binary: s.Binary, Listen: s.Listen, TokenFile: s.TokenFile,
+		Args: []string{s.Binary, "serve", "--listen", s.Listen, "--token-file", s.TokenFile}}
+	if !reflect.DeepEqual(p, want) {
 		t.Errorf("got %+v, want %+v", p, want)
 	}
 }
@@ -105,5 +108,28 @@ func TestRenderEscapesXMLSpecials(t *testing.T) {
 func TestParseAgentPlistRejectsBinary(t *testing.T) {
 	if _, err := ParseAgentPlist([]byte("bplist00\x00\x01")); err == nil {
 		t.Fatal("expected an error for a binary plist")
+	}
+}
+
+// TestParseAgentPlistKeepsProgramArguments pins that the whole
+// ProgramArguments survives parsing (Args), here and in Observe's AgentState.
+// The restart decision compares it with what launchd has loaded, so the
+// plist's side must be the exact argv, not the three fields picked from it.
+func TestParseAgentPlistKeepsProgramArguments(t *testing.T) {
+	s := testSpec()
+	want := []string{s.Binary, "serve", "--listen", s.Listen, "--token-file", s.TokenFile}
+	p, err := ParseAgentPlist(RenderAgentPlist(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(p.Args, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("Args = %q, want %q", p.Args, want)
+	}
+
+	f := newFakeEnv(t)
+	f.putFile(obsAgentPath, string(RenderAgentPlist(s)), 0o644)
+	st := Observe(context.Background(), f.Env(), ObserveOptions{})
+	if strings.Join(st.Agent.Args, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("AgentState.Args = %q, want %q", st.Agent.Args, want)
 	}
 }

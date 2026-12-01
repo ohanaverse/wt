@@ -117,7 +117,7 @@ configured`, then `— set url and token_file under [model-server] in config.tom
 (or WT_MODEL_URL and WT_MODEL_TOKEN_FILE), or choose the mode in wt config
 (Mode tab): native, local or remote`. A server that does not answer its
 ping adds the mode's way out: for local, `start it with wt-model setup or
-run launchctl kickstart -k gui/<uid>/local.wt-model.serve`; for remote, the url
+run wt-model restart`; for remote, the url
 it tried and `check the server there, or change the url or mode in wt config
 (Mode tab)`. The last clause says what did not happen, per command:
 `nothing was launched` (a launch that asks for a model: `-M`, `-T`, `-F`), `nothing was started`

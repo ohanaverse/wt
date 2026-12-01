@@ -97,3 +97,114 @@ func TestLoadStatErrorsKeepTheMissingDistinction(t *testing.T) {
 		t.Errorf("ENOTDIR error text = %q, want the OS reason kept in it", err.Error())
 	}
 }
+
+// TestParseMatchesLoad proves Parse over (path, perm, bytes) gives the same
+// token and the same error kind, detail and text as Load over the file on
+// disk. The service engine validates a token file through an FS seam with
+// Parse; if the two drifted, a token file would be judged differently by the
+// session client and by the setup flow.
+func TestParseMatchesLoad(t *testing.T) {
+	dir := t.TempDir()
+	cases := []struct {
+		name string
+		body string
+		mode os.FileMode
+	}{
+		{"good", "tok\n", 0o600},
+		{"blank", "  \n", 0o600},
+		{"loose", "tok", 0o644},
+		{"loose-empty", "", 0o640},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := filepath.Join(dir, c.name)
+			if err := os.WriteFile(p, []byte(c.body), c.mode); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(p, c.mode); err != nil {
+				t.Fatal(err)
+			}
+			st, err := os.Stat(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantTok, wantErr := Load(p)
+			gotTok, gotErr := Parse(p, st.Mode().Perm(), []byte(c.body))
+			if gotTok != wantTok {
+				t.Errorf("token = %q, Load gave %q", gotTok, wantTok)
+			}
+			if (gotErr == nil) != (wantErr == nil) {
+				t.Fatalf("Parse err = %v, Load err = %v", gotErr, wantErr)
+			}
+			if wantErr == nil {
+				return
+			}
+			var g, w *Error
+			if !errors.As(gotErr, &g) || !errors.As(wantErr, &w) {
+				t.Fatalf("not *Error: Parse %v, Load %v", gotErr, wantErr)
+			}
+			if g.Kind != w.Kind || g.Detail != w.Detail || gotErr.Error() != wantErr.Error() {
+				t.Errorf("Parse = %+v (%q), Load = %+v (%q)", g, gotErr, w, wantErr)
+			}
+		})
+	}
+}
+
+// TestParseLooseAndEmpty pins CheckMode and Parse on their own: a loose mode
+// reports its octal detail, a blank file is empty, a good file is trimmed,
+// and the loose check runs before the empty one so a loose empty file reports
+// loose. The service engine's messages depend on that order.
+func TestParseLooseAndEmpty(t *testing.T) {
+	kind := func(err error) (*Error, bool) {
+		var te *Error
+		return te, errors.As(err, &te)
+	}
+	const path = "/x/server.token"
+
+	_, err := Parse(path, 0o644, []byte("tok"))
+	if te, ok := kind(err); !ok || te.Kind != KindLoose || te.Detail != "0644" {
+		t.Errorf("loose: %v", err)
+	}
+	_, err = Parse(path, 0o600, []byte(" \n"))
+	if te, ok := kind(err); !ok || te.Kind != KindEmpty {
+		t.Errorf("empty: %v", err)
+	}
+	tok, err := Parse(path, 0o600, []byte("  abc \n"))
+	if err != nil || tok != "abc" {
+		t.Errorf("good = %q, %v", tok, err)
+	}
+	_, err = Parse(path, 0o640, []byte(" "))
+	if te, ok := kind(err); !ok || te.Kind != KindLoose {
+		t.Errorf("loose and empty: %v", err)
+	}
+	if err := CheckMode("/x", 0o600); err != nil {
+		t.Errorf("CheckMode 0600 = %v", err)
+	}
+	err = CheckMode("/x", 0o604)
+	if te, ok := kind(err); !ok || te.Kind != KindLoose || te.Detail != "0604" {
+		t.Errorf("CheckMode 0604: %v", err)
+	}
+}
+
+// TestLoadNeverReadsALooseFile proves a group- or other-accessible file is
+// reported loose even when the owner cannot read it: Load checks the mode
+// before it reads, so the failure is KindLoose, never KindRead. A refactor
+// that read first would change which message the user sees and would read a
+// file that must not be read.
+func TestLoadNeverReadsALooseFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	p := filepath.Join(t.TempDir(), "server.token")
+	if err := os.WriteFile(p, []byte("tok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o204); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(p)
+	var te *Error
+	if !errors.As(err, &te) || te.Kind != KindLoose {
+		t.Fatalf("Load = %v, want KindLoose", err)
+	}
+}

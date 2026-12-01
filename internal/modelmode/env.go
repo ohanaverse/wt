@@ -176,7 +176,9 @@ func (x RealFS) WriteAtomic(p string, d []byte, m os.FileMode) error {
 		}
 		p = real
 	}
-	return config.WriteFileAtomic(p, d, m)
+	// Durable, not just atomic: this writes the token, the plist and the
+	// config, and a rotation overwrites the only copy of the token.
+	return config.WriteFileDurable(p, d, m)
 }
 
 // RealConfig is the real config home seam.

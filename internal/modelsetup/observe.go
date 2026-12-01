@@ -66,6 +66,8 @@ type AgentState struct {
 	Job              LaunchdJob
 	Listen, Binary   string
 	TokenFile        string
+	// Args is the plist's ProgramArguments, in order.
+	Args []string
 	// Content is the plist file as read (it holds no secret: the token is a
 	// path), so a plan can tell whether a rewrite would change it.
 	Content []byte
@@ -206,51 +208,15 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 	var st State
 	getenv := env.Host.Getenv
 
-	// Platform.
-	switch {
-	case env.Host.GOOS() != "darwin":
-		st.Platform.Reason = "the local model server runs as a macOS LaunchAgent; this is " + env.Host.GOOS()
-	case !env.Launchd.Available():
-		st.Platform.Reason = "launchctl is not available"
-	default:
-		st.Platform.OK = true
-	}
+	st.Platform = observePlatform(env)
 
 	// Tools and home: the admin host facts (the session half re-reads home
 	// itself through env.Mode(); no test pins call order across the seams).
 	st.Tools.UID = env.Host.UID()
 	st.Tools.Path = getenv("PATH")
-	home, herr := env.Host.Home()
 	st.Tools.Binary, st.Tools.BinaryErr = findModelBinary(env)
 
-	// Agent.
-	if herr == nil {
-		st.Agent.PlistPath = filepath.Join(home, "Library", "LaunchAgents", AgentLabel+".plist")
-		if data, err := env.FS.ReadFile(st.Agent.PlistPath); err == nil {
-			st.Agent.Present = true
-			st.Agent.Content = data
-			if p, perr := ParseAgentPlist(data); perr != nil {
-				st.Agent.Err = perr.Error()
-			} else {
-				st.Agent.Managed, st.Agent.Listen, st.Agent.Binary, st.Agent.TokenFile = p.Managed, p.Listen, p.Binary, p.TokenFile
-			}
-		} else if modelmode.DanglingLink(env.FS, st.Agent.PlistPath) {
-			// A link there that does not resolve is a plist that exists (a
-			// plan must not write over the link), but one wt cannot read.
-			st.Agent.Present, st.Agent.Err = true, st.Agent.PlistPath+" is a symlink that does not resolve"
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			st.Agent.Err = err.Error()
-		}
-	} else {
-		st.Agent.Err = "home directory: " + herr.Error()
-	}
-	if st.Platform.OK && ctx.Err() == nil {
-		job, err := env.Launchd.Print(ctx, AgentLabel)
-		if err != nil {
-			st.Agent.Err = joinErr(st.Agent.Err, "launchctl: "+err.Error())
-		}
-		st.Agent.Job = job
-	}
+	st.Agent = observeAgent(ctx, env, st.Platform)
 
 	// The session half, over the four session seams: config and mode read,
 	// the token choice, the files a plan may choose and the ping. The agent's
@@ -382,6 +348,56 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		st.Gateway = env.Gateway()
 	}
 	return st
+}
+
+// observePlatform says whether the local mode can be set up here: macOS with
+// launchd. Observe and ObserveService both call it, so they cannot disagree.
+func observePlatform(env Env) Platform {
+	var p Platform
+	switch {
+	case env.Host.GOOS() != "darwin":
+		p.Reason = "the local model server runs as a macOS LaunchAgent; this is " + env.Host.GOOS()
+	case !env.Launchd.Available():
+		p.Reason = "launchctl is not available"
+	default:
+		p.OK = true
+	}
+	return p
+}
+
+// observeAgent reads the wt-model LaunchAgent: its plist and, on a platform
+// that can run it, the launchd job. It reads the home itself.
+func observeAgent(ctx context.Context, env Env, platform Platform) AgentState {
+	var ag AgentState
+	home, herr := env.Host.Home()
+	if herr == nil {
+		ag.PlistPath = filepath.Join(home, "Library", "LaunchAgents", AgentLabel+".plist")
+		if data, err := env.FS.ReadFile(ag.PlistPath); err == nil {
+			ag.Present = true
+			ag.Content = data
+			if p, perr := ParseAgentPlist(data); perr != nil {
+				ag.Err = perr.Error()
+			} else {
+				ag.Managed, ag.Listen, ag.Binary, ag.TokenFile, ag.Args = p.Managed, p.Listen, p.Binary, p.TokenFile, p.Args
+			}
+		} else if modelmode.DanglingLink(env.FS, ag.PlistPath) {
+			// A link there that does not resolve is a plist that exists (a
+			// plan must not write over the link), but one wt cannot read.
+			ag.Present, ag.Err = true, ag.PlistPath+" is a symlink that does not resolve"
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			ag.Err = err.Error()
+		}
+	} else {
+		ag.Err = "home directory: " + herr.Error()
+	}
+	if platform.OK && ctx.Err() == nil {
+		job, err := env.Launchd.Print(ctx, AgentLabel)
+		if err != nil {
+			ag.Err = joinErr(ag.Err, "launchctl: "+err.Error())
+		}
+		ag.Job = job
+	}
+	return ag
 }
 
 // DefaultLocalTokenPath is where the local plan creates the model server's

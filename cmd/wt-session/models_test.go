@@ -740,7 +740,7 @@ func closedServerConfig(t *testing.T, mode, url string) (body, addr string) {
 // TestUnreachableLocalServerNamesTheFix pins the local mode's hint on a
 // failed ping: the wt-model this machine is meant to run is down, so the
 // error names both ways to bring it back (`wt-model setup` and
-// the launchctl kickstart of its LaunchAgent for this user's uid), keeps the
+// `wt-model restart`, no launchctl recipe), keeps the
 // classified cause for errors.As and still ends with the caller's clause.
 func TestUnreachableLocalServerNamesTheFix(t *testing.T) {
 	body, _ := closedServerConfig(t, "local", "")
@@ -750,11 +750,13 @@ func TestUnreachableLocalServerNamesTheFix(t *testing.T) {
 		t.Fatal("openModels succeeded against a stopped server")
 	}
 	msg := err.Error()
-	want := fmt.Sprintf("launchctl kickstart -k gui/%d/local.wt-model.serve", os.Getuid())
-	for _, s := range []string{"is not reachable", "local mode", "wt-model setup", want} {
+	for _, s := range []string{"is not reachable", "local mode", "wt-model setup", "run wt-model restart"} {
 		if !strings.Contains(msg, s) {
 			t.Errorf("err = %q, missing %q", msg, s)
 		}
+	}
+	if strings.Contains(msg, "launchctl") {
+		t.Errorf("err = %q names launchctl", msg)
 	}
 	var ue *modelclient.UnreachableError
 	if !errors.As(err, &ue) || !strings.HasSuffix(msg, "; nothing was launched") {

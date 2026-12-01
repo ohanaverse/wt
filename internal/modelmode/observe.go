@@ -294,6 +294,11 @@ func configHome(xdg, home string, herr error) string {
 	return filepath.Join(home, ".config")
 }
 
+// ConfigHome is the config home as the session half reads it: XDG_CONFIG_HOME
+// (a leading ~ expanded), else ~/.config, else "" when neither can be known.
+// herr is the error of the Home lookup that produced home.
+func ConfigHome(xdg, home string, herr error) string { return configHome(xdg, home, herr) }
+
 // readToken fills ts from the token file and returns the token, or "" when it
 // is missing, empty, unreadable or loose (a loose file is never read). A
 // symlink that does not resolve reads as existing, with an error naming it.

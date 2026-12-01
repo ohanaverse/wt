@@ -2,6 +2,10 @@ package main
 
 import (
 	"errors"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
@@ -40,5 +44,37 @@ func (h *host) setupEnv() modelsetup.Env {
 	env.DesiredRoutes = litellm.DesiredRouteIDsFor(func(c *config.Config) localmodels.Snapshot {
 		return h.probeInventory(c)
 	}, func(c *config.Config) *litellm.AdminClient { return h.adminFor(c) })
+	env.Shield = realShield
+	if env.Record == (servestate.Store{}) {
+		env.Record = servestate.Default()
+	}
 	return env
+}
+
+// realShield holds off the signals that would end this process while a
+// reload runs (the reload may stop the very session that issued it): it
+// notifies a buffered channel, drained by a goroutine, for SIGINT, SIGTERM,
+// SIGHUP and SIGPIPE, so none of them takes its default action. The returned
+// release stops the notification and the goroutine, once however often it is
+// called.
+func realShield() func() {
+	ch := make(chan os.Signal, 8)
+	done := make(chan struct{})
+	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGPIPE)
+	go func() {
+		for {
+			select {
+			case <-ch:
+			case <-done:
+				return
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			signal.Stop(ch)
+			close(done)
+		})
+	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
@@ -65,6 +66,16 @@ type seams struct {
 	// cannot be read the reader stores why in *unread (nil: not wanted), so
 	// `alias rm` refuses rather than reading it as "no session".
 	clientSessions func(ctx context.Context, w io.Writer, rec servestate.Store, unread *error) func() map[string]int
+	// confirmChange asks before a service change (`wt-model restart`, later
+	// rotate and copy-to) acts on the running model server: the y/N prompt on
+	// the controlling terminal (realConfirmRemove, which appends " [y/N] "
+	// itself and returns cli.ErrNoTerminal with no terminal), so piped input
+	// can never authorise it. testHost refuses it unanswered.
+	confirmChange func(question string) (bool, error)
+	// serviceEnv is the machine the service commands plan and act on
+	// (setupEnv in a real run). testHost keeps it: DefaultEnv's launchctl
+	// seams refuse in a test binary, so it fails closed.
+	serviceEnv func() modelsetup.Env
 	// stdinTTY reports whether stdin is a terminal.
 	stdinTTY func() bool
 	// stdoutWidth is the terminal's width in columns, or 0 when stdout is
@@ -209,6 +220,8 @@ func newHost() *host {
 	h.syncRoutesAfterWrite = h.realSyncRoutesAfterWrite
 	h.syncRoutesAfterAliasRemoval = h.realSyncRoutesAfterAliasRemoval
 	h.confirmRemove = h.realConfirmRemove
+	h.confirmChange = h.realConfirmRemove
+	h.serviceEnv = h.setupEnv
 	h.confirmCloudSync = h.promptCloudSync
 	h.ollamaCLI = h.realOllamaCLI
 	h.stopSessions = func() map[string]int { return nil }

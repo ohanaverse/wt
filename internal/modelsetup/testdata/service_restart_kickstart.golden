@@ -1,0 +1,5 @@
+restart wt-model in 2 steps:
+  1. restart the running job (launchctl kickstart -k)
+  2. wait for the new wt-model to answer
+left alone and notes:
+  - the plist is not managed by wt, so it is not re-read; only the running job is restarted

@@ -2,6 +2,7 @@ package modelmode
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -358,5 +359,21 @@ func TestObserveClassifiesEachPingFailure(t *testing.T) {
 				t.Errorf("API/Schema = %d/%d, want %d/%d", st.Server.API, st.Server.Schema, c.api, c.schema)
 			}
 		})
+	}
+}
+
+// TestConfigHome pins the one rule for where the config home is: the
+// XDG_CONFIG_HOME setting when there is one, else ~/.config, else unknown.
+// The model server's setup and the session read share it, so a path built on
+// one side is the path the other looks at.
+func TestConfigHome(t *testing.T) {
+	if got := ConfigHome("", "/h", nil); got != "/h/.config" {
+		t.Errorf("ConfigHome(no xdg) = %q, want /h/.config", got)
+	}
+	if got := ConfigHome("/x", "/h", nil); got != "/x" {
+		t.Errorf("ConfigHome(xdg) = %q, want /x", got)
+	}
+	if got := ConfigHome("", "", errors.New("e")); got != "" {
+		t.Errorf("ConfigHome(no home) = %q, want empty", got)
 	}
 }

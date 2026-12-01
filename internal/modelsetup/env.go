@@ -20,12 +20,14 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 )
 
 const (
@@ -61,6 +63,11 @@ type FS interface {
 type LaunchdJob struct {
 	Loaded, Running bool
 	PID             int
+	// Arguments is the argv launchd has loaded for the job, one string per
+	// entry of the `arguments = { ... }` block of launchctl print. Nil means
+	// unknown (no block, or one that did not parse) and is never a reason to
+	// reload the job.
+	Arguments []string
 }
 
 // Launchd is the user's launchd domain (gui/<uid>).
@@ -136,6 +143,20 @@ type Env struct {
 	// would refuse to start. It reads the private key, so it is an admin-side
 	// seam only. Nil is not asked (a test that does not care).
 	TLSPair func(now time.Time) string
+	// Record is the runtime record serve writes while it runs (serve.json in
+	// the wt-model home). A zero Store reads nothing.
+	Record servestate.Store
+	// Sessions asks the server a record names which models have client
+	// sessions (model id -> count). It reads the token itself from
+	// r.TokenFile, so the engine passes none. Nil means servestate.Sessions.
+	Sessions func(ctx context.Context, r servestate.Record) (map[string]int, error)
+	// PidAlive says whether a process is running. Nil means
+	// servestate.PidAlive.
+	PidAlive func(pid int) bool
+	// Shield holds off the signals that would end this process while a
+	// reload runs (the reload may stop the very session that issued it) and
+	// returns the function that lifts it. Nil is a no-op shield.
+	Shield func() (release func())
 }
 
 // DefaultEnv is the real machine. Its launchctl, lsof and ps seams refuse in
@@ -151,6 +172,7 @@ func DefaultEnv() Env {
 		Host:       realHost{},
 		LiteLLM:    realLiteLLM{},
 		TLSPair:    realTLSPair,
+		Record:     servestate.Default(),
 	}
 }
 
@@ -158,6 +180,34 @@ func DefaultEnv() Env {
 // needs, nothing more (the wider seams stay on this side of the boundary).
 func (e Env) Mode() modelmode.Env {
 	return modelmode.Env{FS: e.FS, Config: e.Config, Net: e.Net, Host: e.Host}
+}
+
+// sessions is the Sessions seam with its nil default applied: the engine
+// calls this, never the field, so a nil seam reads the live server.
+func (e Env) sessions(ctx context.Context, r servestate.Record) (map[string]int, error) {
+	if e.Sessions == nil {
+		return servestate.Sessions(ctx, r)
+	}
+	return e.Sessions(ctx, r)
+}
+
+// pidAlive is the PidAlive seam with its nil default applied.
+func (e Env) pidAlive(pid int) bool {
+	if e.PidAlive == nil {
+		return servestate.PidAlive(pid)
+	}
+	return e.PidAlive(pid)
+}
+
+// shield is the Shield seam with its nil default applied: a nil seam gives a
+// no-op shield, and a seam that returns a nil release is made safe to call.
+func (e Env) shield() (release func()) {
+	if e.Shield != nil {
+		if release = e.Shield(); release != nil {
+			return release
+		}
+	}
+	return func() {}
 }
 
 // errUnderTest is what the real launchctl, lsof and ps seams return in a test
@@ -313,40 +363,90 @@ func (realLaunchd) Available() bool {
 
 func domain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
+// launchctlCmd is the one way a launchctl child is built. It runs in its own
+// process group, so a Ctrl-C at the terminal (sent to the foreground group)
+// reaches only wt-model, whose reload shield decides; without it the signal
+// would kill a bootout, print or bootstrap in the middle of a reload.
+func launchctlCmd(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "launchctl", args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return cmd
+}
+
 // launchctl runs one launchctl command and returns its combined output.
 func launchctl(ctx context.Context, args ...string) ([]byte, error) {
 	if testing.Testing() {
 		return nil, errUnderTest
 	}
-	out, err := exec.CommandContext(ctx, "launchctl", args...).CombinedOutput()
+	out, err := launchctlCmd(ctx, args...).CombinedOutput()
 	if err != nil {
 		return out, fmt.Errorf("launchctl %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
 	return out, nil
 }
 
+// printExitMeansNotLoaded reports whether a failed `launchctl print` says the
+// label is not loaded: an ordinary non-zero exit does. A print a signal
+// killed (or that never ran) says nothing about the job, so its caller gets
+// an error and a poll keeps polling.
+func printExitMeansNotLoaded(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return false
+	}
+	return true
+}
+
 func (realLaunchd) Print(ctx context.Context, label string) (LaunchdJob, error) {
 	if testing.Testing() {
 		return LaunchdJob{}, errUnderTest
 	}
-	out, err := exec.CommandContext(ctx, "launchctl", "print", domain()+"/"+label).CombinedOutput()
+	out, err := launchctlCmd(ctx, "print", domain()+"/"+label).CombinedOutput()
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		if printExitMeansNotLoaded(err) {
 			return LaunchdJob{}, nil // not loaded
 		}
 		return LaunchdJob{}, fmt.Errorf("launchctl print: %w", err)
 	}
+	return parseLaunchdPrint(string(out)), nil
+}
+
+// parseLaunchdPrint reads what a loaded job's launchctl print says: its pid
+// (a running job) and the argv launchd holds for it, from the tab-indented
+// `arguments = {` ... `}` block (one argument per line, whitespace-trimmed).
+// A missing or unterminated block leaves Arguments nil.
+func parseLaunchdPrint(out string) LaunchdJob {
 	job := LaunchdJob{Loaded: true}
-	for _, line := range strings.Split(string(out), "\n") {
+	var args []string
+	inArgs, haveArgs := false, false
+	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
+		if inArgs {
+			if line == "}" {
+				inArgs, haveArgs = false, true
+				continue
+			}
+			args = append(args, line)
+			continue
+		}
+		if line == "arguments = {" && !haveArgs {
+			inArgs = true
+			args = []string{}
+			continue
+		}
 		if v, ok := strings.CutPrefix(line, "pid = "); ok {
 			if pid, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && pid > 0 {
 				job.PID, job.Running = pid, true
 			}
 		}
 	}
-	return job, nil
+	if haveArgs {
+		job.Arguments = args
+	}
+	return job
 }
 
 func (realLaunchd) Bootstrap(ctx context.Context, plistPath string) error {

@@ -199,21 +199,21 @@ func litellmLines(st modelsetup.State) []editorkit.Line {
 	return append(lines, editorkit.Line{Label: "", Text: "the salt key and provider keys are not checked", Tone: editorkit.ToneDim})
 }
 
-// gatewayRestartAfter is the restart advice in the gateway row and prompt:
-// x then s only in local mode, where those keys work.
+// gatewayRestartAfter is the restart advice in the gateway row: R only in
+// local mode, where that key works.
 func gatewayRestartAfter(mode modelmode.Mode) string {
 	if mode == modelmode.ModeLocal {
-		return "restart serve after (x then s)"
+		return "restart serve after (R, or wt-model restart)"
 	}
-	return "restart serve after (launchctl bootout, then bootstrap)"
+	return "restart serve after (wt-model restart on the host)"
 }
 
 // gatewayRestartPrompt is the parenthesis of the g prompt.
 func gatewayRestartPrompt(mode modelmode.Mode) string {
 	if mode == modelmode.ModeLocal {
-		return "x then s here: bootout, bootstrap"
+		return "R here, or wt-model restart"
 	}
-	return "launchctl bootout, then bootstrap; x and s work only in local mode"
+	return "wt-model restart on the host; R works only in local mode"
 }
 
 // gatewayLine is the status row of the home's [gateway] subscription switch

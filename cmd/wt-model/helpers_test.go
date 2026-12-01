@@ -58,6 +58,10 @@ func testHost() *host {
 	}
 	h.openTTY = func() (*os.File, error) { return nil, errors.New("openTTY not stubbed in this test") }
 	h.confirmRemove = func(string) (bool, error) { return false, errors.New("confirmRemove not stubbed in this test") }
+	// The service commands: no approval is given unless a test answers, and
+	// the env is setupEnv's, whose launchctl seam refuses in a test binary.
+	h.confirmChange = func(string) (bool, error) { return false, errors.New("confirmChange not stubbed in this test") }
+	h.serviceEnv = h.setupEnv
 	// The alias commands' seam: no model server is read.
 	h.clientSessions = func(context.Context, io.Writer, servestate.Store, *error) func() map[string]int {
 		return func() map[string]int { return nil }

@@ -606,15 +606,14 @@ func (m *model) setupControlCmd(a modelsetup.ControlAction) tea.Cmd {
 }
 
 // gatewayRestartText is what the tab says after the switch is written: serve
-// reads [gateway] once, at start, and a restart that reloads it is a bootout
-// and a bootstrap (x then s here), never a kickstart (#693). s and x are
-// blocked unless the mode is local, so any other mode is told the launchctl
-// route instead of keys that would answer "choose local first".
+// reads [gateway] once, at start, and `wt-model restart` (R here) starts it
+// afresh. R works only in local mode, so any other mode is told the command to
+// run on the host instead of a key that would answer "choose local first".
 func gatewayRestartText(mode modelmode.Mode) string {
 	if mode == modelmode.ModeLocal {
-		return "serve must be restarted: press x then s (bootout/bootstrap)"
+		return "serve must be restarted: press R (or run wt-model restart)"
 	}
-	return "serve must be restarted (bootout, then bootstrap with launchctl; x and s work only in local mode)"
+	return "serve must be restarted: run wt-model restart on the host"
 }
 
 // startGateway is g: ask whether to turn the subscription switch the other

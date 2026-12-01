@@ -1,0 +1,5 @@
+restart wt-model in 2 steps:
+  1. load the LaunchAgent from /Users/user_name/Library/LaunchAgents/local.wt-model.serve.plist (launchctl bootstrap)
+  2. wait for the new wt-model to answer
+left alone and notes:
+  - this command is running inside a session that uses this server; its model requests fail until the server answers again - run it from a plain terminal

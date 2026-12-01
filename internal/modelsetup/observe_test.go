@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -426,5 +427,41 @@ func TestObserveReadsTheGatewaySwitch(t *testing.T) {
 	env.Gateway = nil
 	if st := Observe(context.Background(), env, ObserveOptions{}); st.Gateway != (GatewayState{}) {
 		t.Errorf("Gateway = %+v with no seam, want zero", st.Gateway)
+	}
+}
+
+// TestObservePlatformAndAgentMatchObserve pins that the two extracted reads
+// give exactly what Observe reports for the platform and the agent, in a
+// supported host, an unsupported one and one with no plist. ObserveService
+// calls the same two functions, so this is what keeps it and Observe from
+// drifting apart.
+func TestObservePlatformAndAgentMatchObserve(t *testing.T) {
+	managed := string(RenderAgentPlist(AgentSpec{Binary: "/b/wt-model", Listen: DefaultListen, TokenFile: obsTokenPath, Path: "/bin", Home: "/h"}))
+	cases := map[string]func(f *fakeEnv){
+		"darwin with a managed plist and a loaded job": func(f *fakeEnv) {
+			f.putFile(obsAgentPath, managed, 0o644)
+			f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: 7}
+			f.jobArgs = map[string][]string{AgentLabel: {"/b/wt-model", "serve"}}
+		},
+		"not darwin": func(f *fakeEnv) {
+			f.goos = "linux"
+			f.putFile(obsAgentPath, managed, 0o644)
+		},
+		"darwin with no plist": func(f *fakeEnv) {},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := obsConfigured(t)
+			setup(f)
+			ctx := context.Background()
+			want := Observe(ctx, f.Env(), ObserveOptions{})
+			platform := observePlatform(f.Env())
+			if !reflect.DeepEqual(platform, want.Platform) {
+				t.Errorf("observePlatform = %+v, Observe says %+v", platform, want.Platform)
+			}
+			if agent := observeAgent(ctx, f.Env(), platform); !reflect.DeepEqual(agent, want.Agent) {
+				t.Errorf("observeAgent = %+v, Observe says %+v", agent, want.Agent)
+			}
+		})
 	}
 }

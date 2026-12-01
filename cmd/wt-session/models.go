@@ -248,14 +248,14 @@ func (e *pingHintError) Error() string { return e.err.Error() + "; " + e.hint }
 func (e *pingHintError) Unwrap() error { return e.err }
 
 // pingHint words a failed ping for the session's mode. local: the server is
-// this machine's LaunchAgent, so the fix is `wt-model setup` or a
-// kickstart of local.wt-model.serve for this user. remote: the url tried
+// this machine's LaunchAgent, so the fix is `wt-model setup` or
+// `wt-model restart`. remote: the url tried
 // (without credentials, query or fragment) beside the classified error,
 // which already says what went wrong there.
 func pingHint(err error, ms *modelSession) error {
 	switch ms.mode {
 	case modelclient.ModeLocal:
-		return &pingHintError{err: err, hint: fmt.Sprintf("local mode: start it with wt-model setup or run launchctl kickstart -k gui/%d/local.wt-model.serve", os.Getuid())}
+		return &pingHintError{err: err, hint: "local mode: start it with wt-model setup or run wt-model restart"}
 	case modelclient.ModeRemote:
 		return &pingHintError{err: err, hint: "remote mode, url " + displayURL(ms.ep.URL) + " — check the server there, or change the url or mode in wt config (Mode tab)"}
 	}

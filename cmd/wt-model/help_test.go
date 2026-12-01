@@ -33,7 +33,7 @@ func TestHelpNamesSushiWhereItListsProviders(t *testing.T) {
 // wtModelCommandFloor is the commands (the root included) the walk sees in
 // wt-model's tree today, the five `identity` commands among them; lower it
 // only when a command leaves on purpose.
-const wtModelCommandFloor = 34
+const wtModelCommandFloor = 35
 
 // staleNameRE matches an admin command written under its old wt name, and
 // `wt alias` and `wt identity`, which never existed: those commands are

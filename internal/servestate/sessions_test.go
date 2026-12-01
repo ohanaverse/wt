@@ -107,16 +107,6 @@ func TestSessionsDialsLoopbackForAnUnspecifiedHost(t *testing.T) {
 	if n := hits.Load(); n != 2 {
 		t.Fatalf("catalog hits = %d, want 2", n)
 	}
-	for in, want := range map[string]string{
-		"0.0.0.0:8787":   "http://127.0.0.1:8787",
-		"[::]:8787":      "http://127.0.0.1:8787",
-		"127.0.0.1:8787": "http://127.0.0.1:8787",
-		"[::1]:8787":     "http://[::1]:8787",
-	} {
-		if got := dialURL(in); got != want {
-			t.Errorf("dialURL(%q) = %q, want %q", in, got, want)
-		}
-	}
 }
 
 // TestSessionsErrorNeverCarriesTheToken checks that a refused token is an
@@ -297,14 +287,6 @@ func TestSessionsDialHTTPSWhenRecorded(t *testing.T) {
 	r.TLSCert = other
 	if got, err := sessions(context.Background(), r, alive); err == nil || got != nil {
 		t.Fatalf("sessions trusting another certificate = %v, %v; want an error", got, err)
-	}
-	for in, want := range map[string]string{
-		"0.0.0.0:8787":   "https://127.0.0.1:8787",
-		"127.0.0.1:8787": "https://127.0.0.1:8787",
-	} {
-		if got := dialURLTLS(in); got != want {
-			t.Errorf("dialURLTLS(%q) = %q, want %q", in, got, want)
-		}
 	}
 }
 

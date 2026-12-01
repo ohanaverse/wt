@@ -17,6 +17,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 )
 
 // fakeEnv implements every seam in memory. It records each call in order in
@@ -52,6 +53,9 @@ type fakeEnv struct {
 	// label): a plan that unloads two jobs can then time out on one.
 	lingerLabel string
 	lingering   map[string]int
+	// lingerPID, when set, is the pid Print reports for a lingering label
+	// (the old process launchd has not seen exit yet); 0 reports no pid.
+	lingerPID int
 	// parents is each pid's parent for the fake ParentPID (absent: none).
 	parents map[int]int
 	// onCall, when set, sees every recorded call as it is made: a test
@@ -61,6 +65,33 @@ type fakeEnv struct {
 	// litellmPID, when set, makes a Bootstrap of the LiteLLM plist load and
 	// run the local.litellm.proxy job with this pid.
 	litellmPID int
+	// jobArgs is the argv Print reports as loaded, by label (absent: nil,
+	// which means unknown).
+	jobArgs map[string][]string
+	// onKickstart and onBootstrap run after a Kickstart or Bootstrap that
+	// succeeded has been recorded: a restart test uses them to setRecord a
+	// record with a new pid and a later Started (the new server started).
+	onKickstart, onBootstrap func(f *fakeEnv)
+	// bootstrapFailFirst makes the first N Bootstrap calls fail (bootstrapErr
+	// fails every call); bootstrapCalls counts the calls made.
+	bootstrapFailFirst int
+	bootstrapCalls     int
+
+	// Runtime record, sessions, pid liveness and the signal shield.
+	// Env().Record is a real file store in a temp directory (a Store is
+	// file-based, not an interface); recordSeen writes record into it.
+	record     servestate.Record
+	recordSeen bool
+	recordPath string
+	// sessionsReply is what the Sessions seam answers (copied per call),
+	// sessionsErr its error; sessionsCalls counts the calls. pidsAlive is
+	// the PidAlive answer by pid (a pid not in the map is alive).
+	sessionsReply map[string]int
+	sessionsErr   error
+	sessionsCalls int
+	pidsAlive     map[int]bool
+	// shieldCalls and releaseCalls count the shield taken and lifted.
+	shieldCalls, releaseCalls int
 
 	// ConfigStore.
 	configFile config.ModelServerFile
@@ -150,8 +181,87 @@ func (f *fakeEnv) Env() Env {
 			f.rec("DesiredRoutes")
 			return f.routes, f.routesErr
 		},
+		Record: f.recordStore(),
+		Sessions: func(context.Context, servestate.Record) (map[string]int, error) {
+			f.rec("Sessions")
+			f.sessionsCalls++
+			if f.sessionsErr != nil {
+				return nil, f.sessionsErr
+			}
+			m := make(map[string]int, len(f.sessionsReply))
+			for k, v := range f.sessionsReply {
+				m[k] = v
+			}
+			return m, nil
+		},
+		PidAlive: func(pid int) bool {
+			alive, ok := f.pidsAlive[pid]
+			return !ok || alive
+		},
+		Shield: func() func() {
+			f.rec("Shield")
+			f.shieldCalls++
+			return func() {
+				f.rec("Shield.release")
+				f.releaseCalls++
+			}
+		},
 	}
 }
+
+// recordStore is the fake's serve.json store, in a temp directory made on
+// first use; the record is written into it when recordSeen.
+func (f *fakeEnv) recordStore() servestate.Store {
+	if f.recordPath == "" {
+		f.recordPath = filepath.Join(f.t.TempDir(), "serve.json")
+		if f.recordSeen {
+			f.setRecord(f.record)
+		}
+	}
+	return servestate.Store{Path: f.recordPath}
+}
+
+// setRecord makes r the runtime record on disk (and the fake's record).
+func (f *fakeEnv) setRecord(r servestate.Record) {
+	f.t.Helper()
+	f.record, f.recordSeen = r, true
+	if f.recordPath == "" {
+		f.recordPath = filepath.Join(f.t.TempDir(), "serve.json")
+	}
+	if err := (servestate.Store{Path: f.recordPath}).Write(r); err != nil {
+		f.t.Fatalf("write the fake runtime record: %v", err)
+	}
+}
+
+// putFile places a file with its content, mode and modification time (the
+// fake clock's now).
+func (f *fakeEnv) putFile(path, content string, mode os.FileMode) {
+	if f.modTimes == nil {
+		f.modTimes = map[string]time.Time{}
+	}
+	f.files[path], f.modes[path], f.modTimes[path] = []byte(content), mode, f.now
+}
+
+// launchctlPrint is a captured fragment of `launchctl print gui/UID/LABEL`
+// for the model server's job (tab-indented, as launchctl writes it).
+const launchctlPrint = "local.wt-model.serve = {\n" +
+	"\tactive count = 1\n" +
+	"\tpath = /Users/user_name/Library/LaunchAgents/local.wt-model.serve.plist\n" +
+	"\tstate = running\n" +
+	"\n" +
+	"\tprogram = /usr/local/bin/wt-model\n" +
+	"\targuments = {\n" +
+	"\t\t/usr/local/bin/wt-model\n" +
+	"\t\tserve\n" +
+	"\t\t--listen\n" +
+	"\t\t127.0.0.1:8787\n" +
+	"\t\t--token-file\n" +
+	"\t\t/h/.config/wt-model/server.token\n" +
+	"\t}\n" +
+	"\n" +
+	"\tpid = 4242\n" +
+	"\tproperties = keepalive | runatload\n" +
+	"}\n"
 
 func (f *fakeEnv) rec(format string, args ...any) {
 	call := fmt.Sprintf(format, args...)
@@ -306,21 +416,32 @@ func (x fakeLaunchd) Print(_ context.Context, label string) (LaunchdJob, error) 
 	x.f.rec("Launchd.Print %s", label)
 	if x.f.lingering[label] > 0 {
 		x.f.lingering[label]--
-		return LaunchdJob{Loaded: true}, x.f.launchdErr
+		return LaunchdJob{Loaded: true, Running: x.f.lingerPID != 0, PID: x.f.lingerPID}, x.f.launchdErr
 	}
-	return x.f.jobs[label], x.f.launchdErr
+	job := x.f.jobs[label]
+	if args, ok := x.f.jobArgs[label]; ok {
+		job.Arguments = append([]string(nil), args...)
+	}
+	return job, x.f.launchdErr
 }
 
 func (x fakeLaunchd) Bootstrap(_ context.Context, plist string) error {
 	x.f.rec("Launchd.Bootstrap %s", plist)
+	x.f.bootstrapCalls++
 	if x.f.bootstrapErr != nil {
 		return x.f.bootstrapErr
+	}
+	if x.f.bootstrapCalls <= x.f.bootstrapFailFirst {
+		return errors.New("launchctl bootstrap: Input/output error")
 	}
 	if x.f.launchdErr == nil && x.f.bootstrapPID != 0 {
 		x.f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: x.f.bootstrapPID}
 	}
 	if x.f.launchdErr == nil && x.f.litellmPID != 0 && plist == x.f.plistPath {
 		x.f.jobs[litellm.ProxyLabel] = LaunchdJob{Loaded: true, Running: true, PID: x.f.litellmPID}
+	}
+	if x.f.launchdErr == nil && x.f.onBootstrap != nil {
+		x.f.onBootstrap(x.f)
 	}
 	return x.f.launchdErr
 }
@@ -345,6 +466,9 @@ func (x fakeLaunchd) Kickstart(_ context.Context, label string, kill bool) error
 	x.f.rec("Launchd.Kickstart %s kill=%t", label, kill)
 	if err := x.f.kickstartErr[label]; err != nil {
 		return err
+	}
+	if x.f.launchdErr == nil && x.f.onKickstart != nil {
+		x.f.onKickstart(x.f)
 	}
 	return x.f.launchdErr
 }
@@ -537,5 +661,60 @@ func TestFakeEnvRecordsCallsInOrderAndAdvancesTheClock(t *testing.T) {
 	want := []string{"Host.Sleep 3s", "FS.WriteAtomic /x 0600", "Config.SetPair url=false key=true"}
 	if strings.Join(f.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls = %q, want %q", f.calls, want)
+	}
+}
+
+// TestFakeEnvServeSeams pins the knobs the restart tests (Tasks 1.5-1.8)
+// build on: the record is a real file the engine's Store reads, a bootstrap
+// can fail a set number of times and then start a "new server" through
+// onBootstrap, the sessions and pid seams answer from their knobs, and the
+// shield records its take and release in call order.
+func TestFakeEnvServeSeams(t *testing.T) {
+	f := newFakeEnv(t)
+	f.sessionsReply = map[string]int{"m1": 2}
+	f.pidsAlive = map[int]bool{9: false}
+	f.bootstrapFailFirst = 1
+	f.jobArgs = map[string][]string{AgentLabel: {"/b", "serve"}}
+	f.onBootstrap = func(f *fakeEnv) {
+		f.setRecord(servestate.Record{PID: 11, Listen: "127.0.0.1:8787", TokenFile: "/t", Started: f.now})
+	}
+	env := f.Env()
+	ctx := context.Background()
+
+	if _, ok, err := env.Record.Read(); err != nil || ok {
+		t.Fatalf("record before any write: ok=%v err=%v, want none", ok, err)
+	}
+	if err := env.Launchd.Bootstrap(ctx, "/p"); err == nil {
+		t.Error("the first Bootstrap succeeded, want it to fail")
+	}
+	if _, ok, _ := env.Record.Read(); ok {
+		t.Error("onBootstrap ran after a failed Bootstrap")
+	}
+	if err := env.Launchd.Bootstrap(ctx, "/p"); err != nil {
+		t.Fatalf("second Bootstrap: %v", err)
+	}
+	r, ok, err := env.Record.Read()
+	if err != nil || !ok || r.PID != 11 {
+		t.Fatalf("record after onBootstrap = %+v ok=%v err=%v, want pid 11", r, ok, err)
+	}
+	job, _ := env.Launchd.Print(ctx, AgentLabel)
+	if strings.Join(job.Arguments, " ") != "/b serve" {
+		t.Errorf("Arguments = %q", job.Arguments)
+	}
+	got, err := env.Sessions(ctx, r)
+	if err != nil || got["m1"] != 2 || f.sessionsCalls != 1 {
+		t.Errorf("Sessions = %v %v (calls %d)", got, err, f.sessionsCalls)
+	}
+	if env.PidAlive(9) || !env.PidAlive(10) {
+		t.Error("PidAlive: pid 9 should be dead and an unlisted pid alive")
+	}
+	release := env.Shield()
+	release()
+	if f.shieldCalls != 1 || f.releaseCalls != 1 {
+		t.Errorf("shield calls %d release calls %d, want 1 and 1", f.shieldCalls, f.releaseCalls)
+	}
+	f.putFile("/x", "body", 0o600)
+	if info, err := env.FS.Stat("/x"); err != nil || info.Mode() != 0o600 || !info.ModTime().Equal(f.now) {
+		t.Errorf("putFile: %v %v", info, err)
 	}
 }
