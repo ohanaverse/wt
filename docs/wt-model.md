@@ -62,16 +62,17 @@ the identity catalog's answer for that row ([`wt-model identity`](#wt-model-iden
 both are `""` for a row the catalog does not list, and a row's own `family`
 keeps its registry meaning. The text listing prints one line on stderr saying
 how many rows have no identity and pointing at `wt-model identity suggest`
-(the `native` rows, and claude's `opusplan`, are not counted). A problem found
-while reading the identity catalog (a dropped overlay entry, an unreadable
-overlay) is one `identity: ...` line on stderr, with `--json` too; stdout
+(`wt-model: note: 2 models have no identity (...)`; the `native` rows, and
+claude's `opusplan`, are not counted). A problem found while reading the
+identity catalog (a dropped overlay entry, an unreadable overlay) is one
+`wt-model: note: identity: ...` line on stderr, with `--json` too; stdout
 stays the listing or the document.
 
 The command also says what it read of the scores file
 ([wt-scores.md](wt-scores.md)), on stderr and with `--json` too: when the file
 is missing, unreadable or unusable, or its `catalog_version` does not match the
-catalog, one line `scores: <problem> (read <path>)`, then one `scores: ...` line
-per note (an entry dropped, a `[scoring]` value ignored). A usable file with
+catalog, one line `wt-model: note: scores: <problem> (read <path>)`, then one
+`wt-model: note: scores: ...` line per note (an entry dropped, a `[scoring]` value ignored). A usable file with
 nothing to say prints nothing. This is the only place the path is shown: the
 model server's wire never carries it. The path is `WT_SCORES_FILE`, else the
 `[scoring] file` key of the wt-model home's `config.toml`, else `scores.toml` in
@@ -89,11 +90,11 @@ a table, or its `repo` or `local_path` is not a string — is still listed, and
 wt reads that value as absent: the row has no path (so a model meant to be
 found at a `local_path` reads `missing`), or a pairing has no target or draft.
 After the table, one line per such row on stderr says so, in the registry's
-order:
+order, each as a `wt-model: note:` line (style guide N1 and M4):
 
 ```text
-omlx/mine: fetch is not a table; wt reads it as absent (fix the entry in /Users/you/.config/local-ai/registry.toml)
-mlx_lm_server/T+draft-D: fetch.repo is not a string, draft is not a table; wt reads it as absent (fix the entry in /Users/you/.config/local-ai/registry.toml)
+wt-model: note: omlx/mine: fetch is not a table; wt reads it as absent (fix the entry in /Users/you/.config/local-ai/registry.toml)
+wt-model: note: mlx_lm_server/T+draft-D: fetch.repo is not a string, draft is not a table; wt reads it as absent (fix the entry in /Users/you/.config/local-ai/registry.toml)
 ```
 
 The path is the registry wt read, in full. The table on stdout is the same
@@ -109,7 +110,7 @@ A `cost.time_prices` row that breaks the registry's rules is named the same
 way, after the `fetch` and `draft` phrases of its model (illustrative):
 
 ```text
-openrouter/mine: cost.time_prices[0]: windows[0]: start must be HH:MM, got 9:00; wt reads it as absent (fix the entry in /Users/you/.config/local-ai/registry.toml)
+wt-model: note: openrouter/mine: cost.time_prices[0]: windows[0]: start must be HH:MM, got 9:00; wt reads it as absent (fix the entry in /Users/you/.config/local-ai/registry.toml)
 ```
 
 The model picker does not apply such a row, at any hour: it shows the
@@ -849,11 +850,14 @@ a row against its model card, then record it with `add`. `--json` prints
 [`identity-suggest.sample.json`](../../docs/contracts/identity-suggest.sample.json).
 Exit 0 when the report was printed.
 
-A problem found while reading the catalog is one `identity: ...` line on
-stderr for `resolve`, `add` and `wt-model model list` (text and `--json`
+A problem found while reading the catalog is one `wt-model: note: identity: ...`
+line on stderr for `resolve`, `add` and `wt-model model list` (text and `--json`
 alike: stdout stays the listing or the document). `list` and `suggest` print
 it on stderr in their text output, and under `--json` carry the lines in the
-document's `notes[]` instead.
+document's `notes[]` instead. The stderr line is the document's note behind
+the `wt-model: note: ` prefix (style guide N1 and M4, so a filter on
+`wt-model: ` keeps it); the `notes[]` entries themselves still begin
+`identity: `, the package label, and are unchanged.
 
 ### What the overlay may do
 
@@ -869,7 +873,7 @@ identity with such a row is dropped whole. An unknown key (a typo, at file,
 entry or row level) is a note and is ignored; the entry stays. A value of the
 wrong type (`checked_on = 2026-11-29` unquoted is a TOML date, not a string)
 drops only its entry. The catalog never fails a caller: an unreadable overlay
-or a bad entry is one `identity: ...` line on stderr (under `--json`, a
+or a bad entry is one `wt-model: note: identity: ...` line on stderr (under `--json`, a
 `notes[]` entry in the `list` and `suggest` documents instead), and the rest
 of the catalog is used. An entry with no
 `identity_name` is named in a note by its position, `entry #N`. When `add`

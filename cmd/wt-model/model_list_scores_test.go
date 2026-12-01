@@ -51,8 +51,8 @@ func TestModelListPrintsTheScoresProblemAndPath(t *testing.T) {
 			Notes: []string{"scores: 2 entries name an identity the catalog lacks"},
 		}
 	}
-	want := "scores: the file is missing (read /Users/user_name/.config/local-ai/scores.toml)\n" +
-		"scores: 2 entries name an identity the catalog lacks\n"
+	want := "wt-model: note: scores: the file is missing (read /Users/user_name/.config/local-ai/scores.toml)\n" +
+		"wt-model: note: scores: 2 entries name an identity the catalog lacks\n"
 
 	_, errOut, err := execWTModel(t, h, "model", "list")
 	if err != nil {
@@ -87,9 +87,9 @@ func TestPrintScoresNotesShapes(t *testing.T) {
 		res  scores.Result
 		want string
 	}{
-		{"prefixed problem", scores.Result{Path: "/p", Info: scores.Info{Problem: "scores: no file"}}, "scores: no file (read /p)\n"},
-		{"no path", scores.Result{Info: scores.Info{Problem: "no file"}}, "scores: no file\n"},
-		{"notes only", scores.Result{Path: "/p", Notes: []string{"scores: a", "scores: b"}}, "scores: a\nscores: b\n"},
+		{"prefixed problem", scores.Result{Path: "/p", Info: scores.Info{Problem: "scores: no file"}}, "wt-model: note: scores: no file (read /p)\n"},
+		{"no path", scores.Result{Info: scores.Info{Problem: "no file"}}, "wt-model: note: scores: no file\n"},
+		{"notes only", scores.Result{Path: "/p", Notes: []string{"scores: a", "scores: b"}}, "wt-model: note: scores: a\nwt-model: note: scores: b\n"},
 		{"zero value", scores.Result{}, ""},
 	}
 	for _, c := range cases {

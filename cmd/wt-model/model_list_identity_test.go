@@ -134,10 +134,10 @@ func TestModelListNotesRowsWithoutIdentity(t *testing.T) {
 		}
 		return errOut.String()
 	}
-	if got, want := run(twoModelConfig(), false, onlyA), "1 model has no identity (wt-model identity suggest lists them)\n"; got != want {
+	if got, want := run(twoModelConfig(), false, onlyA), "wt-model: note: 1 model has no identity (wt-model identity suggest lists them)\n"; got != want {
 		t.Errorf("stderr = %q, want %q", got, want)
 	}
-	if got, want := run(twoModelConfig(), false, none), "2 models have no identity (wt-model identity suggest lists them)\n"; got != want {
+	if got, want := run(twoModelConfig(), false, none), "wt-model: note: 2 models have no identity (wt-model identity suggest lists them)\n"; got != want {
 		t.Errorf("stderr = %q, want %q", got, want)
 	}
 	native := &config.Config{
@@ -221,7 +221,7 @@ model_name = "unlisted-b"
 	wantNote := `entry "Bad Name"`
 
 	_, errOut, err := execWTModel(t, h, "model", "list")
-	if err != nil || !strings.Contains(errOut, "2 models have no identity (wt-model identity suggest lists them)\n") || !strings.Contains(errOut, wantNote) {
+	if err != nil || !strings.Contains(errOut, "wt-model: note: 2 models have no identity (wt-model identity suggest lists them)\n") || !strings.Contains(errOut, wantNote) {
 		t.Errorf("text: err = %v, stderr = %q; want the no-identity line and the note", err, errOut)
 	}
 

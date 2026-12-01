@@ -145,8 +145,8 @@ The reader never fails: a file that gives no scores is a result that is not
 usable, with one line saying why. The lines are fixed text and none names the
 file's path: the line travels to session machines, and a path is host-side
 information. The host-side `wt-model model list` prints the line on stderr as
-`scores: <problem> (read <path>)`, followed by one `scores: ...` line per note
-([wt-model.md](wt-model.md)); a clean file prints nothing. A session sees only
+`wt-model: note: scores: <problem> (read <path>)`, followed by one
+`wt-model: note: scores: ...` line per note ([wt-model.md](wt-model.md)); a clean file prints nothing. A session sees only
 the path-free line, as the `problem` of the wire's `scores` status.
 
 | situation | the one line |

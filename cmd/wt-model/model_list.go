@@ -46,8 +46,9 @@ func modelListCmd(h *host) *cobra.Command {
 			"the text listing says how many rows have none. A problem found while\n" +
 			"reading the catalog is one line on stderr, with --json too.\n\n" +
 			"The scores file the command read, and why it is empty when it is, are lines\n" +
-			"on stderr as well, with --json too: `scores: <problem> (read <path>)`, then one\n" +
-			"line per note (an entry dropped, a warning about the [scoring] table). A usable\n" +
+			"on stderr as well, with --json too: `wt-model: note: scores: <problem> (read\n" +
+			"<path>)`, then one `wt-model: note: scores: ...` line per note (an entry\n" +
+			"dropped, a warning about the [scoring] table). A usable\n" +
 			"file with nothing to say prints nothing. The path is WT_SCORES_FILE, else\n" +
 			"[scoring] file in the wt-model home's config.toml, else scores.toml in the\n" +
 			"local-ai config directory.\n\n" +
@@ -110,23 +111,24 @@ func realScoresLoad(cat *identity.Catalog) scores.Result {
 }
 
 // printScoresNotes writes what the scores read has to say to errOut: one
-// "scores: <problem> (read <path>)" line when the file is unusable or the
-// scorer's catalog_version disagrees (the path, which only this host command
-// shows, is dropped with its parenthesis when empty; a "scores: " already in
-// the problem is not doubled), then each note. Every string goes through
-// cli.VisibleID, so a control sequence in a file path or a scorer's text never
+// "wt-model: note: scores: <problem> (read <path>)" line when the file is
+// unusable or the scorer's catalog_version disagrees (the path, which only
+// this host command shows, is dropped with its parenthesis when empty; a
+// "scores: " already in the problem is not doubled), then each note, behind
+// the same "wt-model: note: " (style guide N1 and M4; a note already starts
+// "scores: "). Every string goes through cli.VisibleID, so a control sequence in a file path or a scorer's text never
 // reaches the terminal. A clean result prints nothing. Result.Notes is
 // already bounded by the parser and is not bounded again.
 func printScoresNotes(errOut io.Writer, res scores.Result) {
 	if p := res.Info.Problem; p != "" {
-		line := "scores: " + strings.TrimPrefix(cli.VisibleID(p), "scores: ")
+		line := "wt-model: note: scores: " + strings.TrimPrefix(cli.VisibleID(p), "scores: ")
 		if res.Path != "" {
 			line += " (read " + cli.VisibleID(res.Path) + ")"
 		}
 		fmt.Fprintln(errOut, line)
 	}
 	for _, n := range res.Notes {
-		fmt.Fprintln(errOut, cli.VisibleID(n))
+		fmt.Fprintln(errOut, "wt-model: note: "+cli.VisibleID(n))
 	}
 }
 
@@ -253,7 +255,7 @@ func runModelListWith(out, errOut io.Writer, probe func(*config.Config) localmod
 		}
 	}
 	if dropped != "" {
-		fmt.Fprintf(errOut, "(%s not shown at this width; `wt-model model list --json` has every column)\n", dropped)
+		fmt.Fprintf(errOut, "wt-model: note: %s not shown at this width; `wt-model model list --json` has every column\n", dropped)
 	}
 	noteMalformed(errOut, cfg)
 	noteNoIdentity(errOut, rows, ids)
@@ -280,9 +282,9 @@ func noteNoIdentity(errOut io.Writer, rows []modeladmin.Row, ids func(providerID
 	switch n {
 	case 0:
 	case 1:
-		fmt.Fprintln(errOut, "1 model has no identity (wt-model identity suggest lists them)")
+		fmt.Fprintln(errOut, "wt-model: note: 1 model has no identity (wt-model identity suggest lists them)")
 	default:
-		fmt.Fprintf(errOut, "%d models have no identity (wt-model identity suggest lists them)\n", n)
+		fmt.Fprintf(errOut, "wt-model: note: %d models have no identity (wt-model identity suggest lists them)\n", n)
 	}
 }
 
@@ -297,7 +299,7 @@ func noteNoIdentity(errOut io.Writer, rows []modeladmin.Row, ids func(providerID
 // `fetch = "~/models/x"` meant as a local_path only makes the row read
 // "missing", and a time_prices row with a time written "9:00" only leaves
 // the picker showing the flat price. The id is escaped as the table escapes
-// it.
+// it. Each line is `wt-model: note: <id>: ...` (style guide N1 and M4).
 func noteMalformed(errOut io.Writer, cfg *config.Config) {
 	// A malformed fetch is a bad registry entry, so the repair is worded by
 	// the one function that words those.
@@ -308,10 +310,10 @@ func noteMalformed(errOut io.Writer, cfg *config.Config) {
 		refused := m.ServeArgsRefused()
 		problems := slices.DeleteFunc(m.Malformed(), func(p string) bool { return slices.Contains(refused, p) })
 		if len(problems) > 0 {
-			fmt.Fprintf(errOut, "%s: %s; wt reads it as absent (%s)\n", cli.VisibleID(m.ID), strings.Join(problems, ", "), hint)
+			fmt.Fprintf(errOut, "wt-model: note: %s: %s; wt reads it as absent (%s)\n", cli.VisibleID(m.ID), strings.Join(problems, ", "), hint)
 		}
 		if len(refused) > 0 {
-			fmt.Fprintf(errOut, "%s: %s; `wt start` refuses this model until it is fixed (%s, or `wt-model model edit %s --clear-serve-args`)\n",
+			fmt.Fprintf(errOut, "wt-model: note: %s: %s; `wt start` refuses this model until it is fixed (%s, or `wt-model model edit %s --clear-serve-args`)\n",
 				cli.VisibleID(m.ID), strings.Join(refused, ", "), hint, cli.VisibleID(m.ID))
 		}
 	}

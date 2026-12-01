@@ -91,7 +91,7 @@ func TestModelListFitsEightyColumns(t *testing.T) {
 			t.Errorf("model id %s is missing or cut", m.ID)
 		}
 	}
-	if got := errOut.String(); got != "(PATH not shown at this width; `wt-model model list --json` has every column)\n" {
+	if got := errOut.String(); got != "wt-model: note: PATH not shown at this width; `wt-model model list --json` has every column\n" {
 		t.Errorf("stderr = %q, want the note naming the dropped column", got)
 	}
 }
@@ -284,7 +284,7 @@ func TestModelListKeepsSizeWhenEveryIdIsShort(t *testing.T) {
 	if !strings.Contains(out.String(), "SIZE") || !strings.Contains(out.String(), "5.8 GB") {
 		t.Errorf("at %d columns, exactly what six columns need:\n%s\nwant SIZE kept", need, out.String())
 	}
-	if got := errOut.String(); got != "(PATH not shown at this width; `wt-model model list --json` has every column)\n" {
+	if got := errOut.String(); got != "wt-model: note: PATH not shown at this width; `wt-model model list --json` has every column\n" {
 		t.Errorf("stderr = %q, want only PATH named as dropped", got)
 	}
 	for _, line := range strings.Split(out.String(), "\n") {
@@ -498,8 +498,8 @@ func runModelListOver(t *testing.T, registry string, asJSON bool) (stdout, stder
 // malformedNotes are the stderr lines for malformedRegistry(true): one per
 // affected row, in the registry's order, a row's problems joined on one line.
 func malformedNotes(path string) string {
-	return `omlx/z\x1bslip: fetch is not a table; wt reads it as absent (fix the entry in ` + path + ")\n" +
-		`mlx_lm_server/T+draft-D: fetch.repo is not a string, fetch.local_path is not a string, draft is not a table; wt reads it as absent (fix the entry in ` + path + ")\n"
+	return `wt-model: note: omlx/z\x1bslip: fetch is not a table; wt reads it as absent (fix the entry in ` + path + ")\n" +
+		`wt-model: note: mlx_lm_server/T+draft-D: fetch.repo is not a string, fetch.local_path is not a string, draft is not a table; wt reads it as absent (fix the entry in ` + path + ")\n"
 }
 
 // TestModelListNamesAMalformedFetchOrDraft verifies the text listing says
@@ -648,7 +648,7 @@ windows = [{ days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], start = "
 `
 	const problem = "cost.time_prices[0]: windows[0]: start must be HH:MM, got 9:00"
 	out, errOut, path := runModelListOver(t, registry, false)
-	if want := "openrouter/early-bird: " + problem + "; wt reads it as absent (fix the entry in " + path + ")\n"; errOut != want {
+	if want := "wt-model: note: openrouter/early-bird: " + problem + "; wt reads it as absent (fix the entry in " + path + ")\n"; errOut != want {
 		t.Errorf("stderr =\n%s\nwant\n%s", errOut, want)
 	}
 	if !strings.Contains(out, "openrouter/early-bird") || !strings.Contains(out, "openrouter/night-owl") || strings.Contains(out, "time_prices") {
@@ -728,6 +728,9 @@ func TestNoteMalformedSaysARefusedServeArgsIsNotReadAsAbsent(t *testing.T) {
 	var errOut bytes.Buffer
 	noteMalformed(&errOut, cfg)
 	got := errOut.String()
+	if !strings.HasPrefix(got, "wt-model: note: mtplx/Org/M: ") {
+		t.Errorf("note = %q, want it to start with \"wt-model: note: \" (style guide N1, M4)", got)
+	}
 	if strings.Contains(got, "absent") || !strings.Contains(got, "refuses this model") || !strings.Contains(got, "`wt-model model edit mtplx/Org/M --clear-serve-args`") {
 		t.Errorf("note = %q, want a refused-start line and no \"absent\"", got)
 	}

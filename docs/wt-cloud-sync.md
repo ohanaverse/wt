@@ -823,8 +823,8 @@ A row that breaks one of these rules is still loaded, and it is **not
 applied**, whole, at any hour: the picker shows the model's own price, and
 no `~` unless another row of the model applies. `wt-model model list` names the
 row and the rule on stderr; for a time written `9:00`, which is not
-`HH:MM`: `<id>: cost.time_prices[0]: windows[0]: start must be HH:MM, got
-9:00; wt reads it as absent (fix the entry in <registry>)`. The Models tab
+`HH:MM`:
+`wt-model: note: <id>: cost.time_prices[0]: windows[0]: start must be HH:MM, got 9:00; wt reads it as absent (fix the entry in <registry>)`. The Models tab
 of `wt-model model` shows the same under the selected model. wt also refuses to
 write that model's entry until the row is fixed: `wt-model model edit`, a save
 in the Models tab of `wt-model model`, or a `wt-model cloud-sync` with a change for that model is

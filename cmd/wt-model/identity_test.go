@@ -129,7 +129,7 @@ func TestIdentityListPutsCatalogNotesOnStderr(t *testing.T) {
 	if !strings.Contains(out, "qwen3.8-27b") {
 		t.Errorf("stdout lacks the identities:\n%s", out)
 	}
-	if errOut != "identity: overlay /x: bad entry\nidentity: second\n" {
+	if errOut != "wt-model: note: identity: overlay /x: bad entry\nwt-model: note: identity: second\n" {
 		t.Errorf("stderr = %q, want one line per note", errOut)
 	}
 }
@@ -438,8 +438,53 @@ func TestIdentityResolveAndAddPrintCatalogNotesOnStderr(t *testing.T) {
 		return l
 	}
 	out, errOut, err = execWTModel(t, ok, "identity", "add", "ollama/new:1b", "--name", "brand-new", "--evidence", "card")
-	if err != nil || strings.Count(out, "\n") != 1 || errOut != "identity: a note\n" {
+	if err != nil || strings.Count(out, "\n") != 1 || errOut != "wt-model: note: identity: a note\n" {
 		t.Errorf("add: out %q, stderr %q, err %v; want one stdout line and the note on stderr", out, errOut, err)
+	}
+}
+
+// TestIdentityStderrLinesCarryTheBinaryPrefix pins style guide N1 and M4 for
+// every command that prints the catalog's notes (#770): with a broken overlay,
+// every stderr line of `identity list|resolve|add|suggest` and of
+// `model list` starts with "wt-model: note: " (the "identity:" package label
+// follows), so a script that filters wt-model diagnostics on the prefix does
+// not drop a dropped-entry note.
+func TestIdentityStderrLinesCarryTheBinaryPrefix(t *testing.T) {
+	h, _ := brokenOverlayHost(t)
+	// A registry with a malformed fetch, so `model list` also prints
+	// noteMalformed's lines beside the overlay note.
+	modelHome(t, malformedRegistry(true))
+	cases := [][]string{
+		{"identity", "list"},
+		{"identity", "list", "--json"},
+		{"identity", "resolve", "ollama/mine:7b"},
+		{"identity", "resolve", "--json", "ollama/mine:7b"},
+		{"identity", "add", "ollama/other:1b", "--name", "mine", "--evidence", "card"},
+		{"identity", "suggest"},
+		{"identity", "suggest", "--json"},
+		{"model", "list"},
+		{"model", "list", "--json"},
+	}
+	// The text commands print the note on stderr; --json carries it in the
+	// document (list, suggest) or on stderr (resolve, model list).
+	sawNote := 0
+	for _, args := range cases {
+		_, errOut, _ := execWTModel(t, h, args...)
+		if strings.Contains(errOut, "identity: ") && !strings.Contains(errOut, "wt-model: note: identity: ") {
+			t.Errorf("%v: an identity note on stderr lacks the prefix: %q", args, errOut)
+		}
+		for _, line := range strings.Split(strings.TrimRight(errOut, "\n"), "\n") {
+			if line == "" {
+				continue
+			}
+			if !strings.HasPrefix(line, "wt-model: note: ") {
+				t.Errorf("%v: stderr line %q does not start with \"wt-model: note: \"", args, line)
+			}
+			sawNote++
+		}
+	}
+	if sawNote == 0 {
+		t.Fatal("no command printed the overlay note: the test checks nothing")
 	}
 }
 
