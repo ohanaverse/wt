@@ -5,4 +5,4 @@ rotate the wt-model token in 3 steps:
 left alone and notes:
   - the old token is not kept: no backup is written
   - running agent sessions hold the old token: relaunch them after the restart
-  - remote clients hold the old token: copy the new one to remote-model-server.token in each client's agent-wt config home (~/.config/agent-wt by default), mode 0600
+  - remote clients hold the old token: send the new one with wt-model token copy-to HOST

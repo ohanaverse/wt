@@ -298,7 +298,8 @@ func pingOn(ctx context.Context, hc *http.Client, ep Endpoint) (modelapi.Ping, e
 	if err != nil {
 		return modelapi.Ping{}, err
 	}
-	return CheckPing(Addr(ep.URL), r)
+	p, err := CheckPing(Addr(ep.URL), r)
+	return p, ep.WithTokenSource(err)
 }
 
 // GetJSON handshakes with the server (its ping error returned as is), then
@@ -323,7 +324,7 @@ func GetJSON(ctx context.Context, ep Endpoint, path string, out any) error {
 	}
 	switch {
 	case r.Status == http.StatusUnauthorized:
-		return &UnauthorizedError{Addr: addr}
+		return ep.Unauthorized()
 	case r.Status >= 300 && r.Status < 400:
 		return &NotModelServerError{Addr: addr, Why: "it answered HTTP " + strconv.Itoa(r.Status) + ", a redirect, which wt does not follow"}
 	case r.Status < 200 || r.Status > 299:

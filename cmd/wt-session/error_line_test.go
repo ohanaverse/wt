@@ -83,9 +83,9 @@ func TestOneErrorLineThroughTheRealTree(t *testing.T) {
 }
 
 // sessionRunnableFloor is the runnable non-stub commands wt-session has after
-// phase 4 stage 2, plus `usage`, less `stats` (now a retired stub); lower it
-// only when a command leaves on purpose.
-const sessionRunnableFloor = 31
+// phase 4 stage 2, plus `usage`, plus `token import` (#790), less `stats` (now
+// a retired stub); lower it only when a command leaves on purpose.
+const sessionRunnableFloor = 32
 
 // TestEveryRunnableCommandSilencesUsage: a command that runs code and fails
 // must not bury its error under usage text, so the walk in rootCmd silences

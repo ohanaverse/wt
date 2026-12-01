@@ -62,6 +62,22 @@ func testHost() *host {
 	// the env is setupEnv's, whose launchctl seam refuses in a test binary.
 	h.confirmChange = func(string) (bool, error) { return false, errors.New("confirmChange not stubbed in this test") }
 	h.serviceEnv = h.setupEnv
+	// `wt-model token copy-to`: no test may start a real ssh, read the real
+	// known_hosts or the live service state. A test that copies a token
+	// installs fakeSSH (tokencopy_test.go).
+	h.sshStart = func(context.Context, []string, []string) (sshSession, error) {
+		return nil, errors.New("sshStart not stubbed in this test")
+	}
+	h.sshResolve = func(context.Context, string) (sshTarget, error) {
+		return sshTarget{}, errors.New("sshResolve not stubbed in this test")
+	}
+	h.sshKnownHost = func(context.Context, string) (bool, error) {
+		return false, errors.New("sshKnownHost not stubbed in this test")
+	}
+	h.sshHandshakeTimeout = time.Second
+	h.serverToken = func(context.Context, servestate.Store) (serverTokenInfo, error) {
+		return serverTokenInfo{}, errors.New("serverToken not stubbed in this test")
+	}
 	// The alias commands' seam: no model server is read.
 	h.clientSessions = func(context.Context, io.Writer, servestate.Store, *error) func() map[string]int {
 		return func() map[string]int { return nil }

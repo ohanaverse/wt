@@ -8,12 +8,27 @@
 package modelping
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+)
+
+// TokenSource says where an Endpoint's token came from. The empty value means
+// the caller did not say (a host command, or a token typed into the Mode tab),
+// and the 401 then keeps its old text.
+type TokenSource string
+
+const (
+	// TokenSourceConfig is token_file under [model-server] in config.toml.
+	TokenSourceConfig TokenSource = "config"
+	// TokenSourceEnvFile is the file WT_MODEL_TOKEN_FILE names.
+	TokenSourceEnvFile TokenSource = "env-file"
+	// TokenSourceEnvLiteral is the literal WT_MODEL_TOKEN.
+	TokenSourceEnvLiteral TokenSource = "env"
 )
 
 // Endpoint is where the model server is and the token that opens it.
@@ -36,6 +51,34 @@ type Endpoint struct {
 	ServerName string
 	VerifyAt   time.Time
 	Notes      []string
+
+	// TokenFile is the token file the token was read from, and TokenSource is
+	// where that path came from (modelclient.ResolveEndpoint sets both). Empty
+	// means unknown: a token from a literal has no file, and a host command's
+	// endpoint states neither, so the 401 keeps its old text.
+	TokenFile   string
+	TokenSource TokenSource
+	// Local marks a session in local mode, where recovery is wt-model token
+	// status/restart on this machine rather than the refused wt token import.
+	Local bool
+}
+
+// Unauthorized is the typed 401 for this endpoint, with its source and mode.
+func (e Endpoint) Unauthorized() *UnauthorizedError {
+	return &UnauthorizedError{Addr: Addr(e.URL), TokenFile: e.TokenFile, Source: e.TokenSource, Local: e.Local}
+}
+
+// WithTokenSource fills the source and local mode of a *UnauthorizedError
+// found in err (errors.As) and returns err; nil and other errors pass through.
+func (e Endpoint) WithTokenSource(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *UnauthorizedError
+	if errors.As(err, &ue) {
+		ue.TokenFile, ue.Source, ue.Local = e.TokenFile, e.TokenSource, e.Local
+	}
+	return err
 }
 
 // Origin is the URL without trailing slashes.

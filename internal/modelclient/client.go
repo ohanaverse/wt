@@ -121,7 +121,7 @@ func (c *Client) statusErr(r *response) error {
 		return &NotModelServerError{Addr: c.addr(), Why: "it answered HTTP " + strconv.Itoa(r.Status) + ", a redirect, which wt does not follow"}
 	}
 	if r.Status == http.StatusUnauthorized {
-		return &UnauthorizedError{Addr: c.addr()}
+		return c.ep.Unauthorized()
 	}
 	ae, ok := modelping.DecodeAPIError(r.Body)
 	if !ok {
@@ -187,7 +187,7 @@ func (c *Client) Ping(ctx context.Context) (modelapi.Ping, error) {
 	}
 	p, err := modelping.CheckPing(c.addr(), r)
 	if err != nil {
-		return p, err
+		return p, c.ep.WithTokenSource(err)
 	}
 	c.mu.Lock()
 	c.pinged, c.ping = true, p

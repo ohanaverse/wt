@@ -1,8 +1,8 @@
 // wt-model token — look at the model server's token file and replace it:
 // `status` says whether the file is sound and whether the running server
 // holds it, `rotate` writes a generated token, restarts the server onto it,
-// verifies and names the places that may still hold the old one. Neither
-// prints a token: the fingerprint (8 hex of a domain-separated SHA-256) is
+// verifies and names the places that may still hold the old one. None prints
+// a token: the fingerprint (8 hex of a domain-separated SHA-256) is
 // all that is ever shown.
 package main
 
@@ -19,18 +19,19 @@ import (
 )
 
 // tokenCmd is the `wt-model token` group. rec is where the running server
-// keeps its runtime record, read by both subcommands.
+// keeps its runtime record, read by its subcommands.
 func tokenCmd(h *host, rec servestate.Store) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "token",
-		Short: "Check and rotate the model server's token",
+		Short: "Check, rotate and copy the model server's token",
 		Long: "Commands for the wt-model server's token file: status shows whether the\n" +
 			"file is sound and whether the running server accepts it, rotate replaces\n" +
-			"it with a generated token. A token value is never printed; a fingerprint\n" +
-			"(8 hex characters) stands for it.",
+			"it with a generated token, and copy-to sends it to wt on another machine\n" +
+			"over ssh. A token value is never printed; a fingerprint (8 hex characters)\n" +
+			"stands for it.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(tokenStatusCmd(h, rec), tokenRotateCmd(h, rec))
+	cmd.AddCommand(tokenStatusCmd(h, rec), tokenRotateCmd(h, rec), tokenCopyToCmd(h, rec))
 	return cmd
 }
 

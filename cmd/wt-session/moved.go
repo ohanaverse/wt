@@ -48,6 +48,9 @@ var movedCommands = []movedCommand{
 	{"litellm providers", "litellm providers"},
 	{"litellm sync", "litellm sync"},
 	{"litellm restart", "litellm restart"},
+	{"token rotate", "token rotate"},
+	{"token status", "token status"},
+	{"token copy-to", "token copy-to"},
 }
 
 // movedError is the one wording of a command that moved to wt-model: exit 1, one line, nothing changed.

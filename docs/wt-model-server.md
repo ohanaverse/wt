@@ -44,6 +44,7 @@ Bare `wt-model` prints its help and exits 0.
 | `wt-model stop <provider>\|--all` | Stop every running model of a provider, or every local model, asking first about a model client sessions use | [wt-start-stop.md](wt-start-stop.md) |
 | `wt-model restart [--dry-run] [--yes] [--reload]` | Restart the serve LaunchAgent: one atomic kickstart, or a reload when the plist changed; asks first when client sessions are live | [wt-restart.md](wt-restart.md) |
 | `wt-model token status [--scan-transcripts]` / `wt-model token rotate [--dry-run] [--yes] [--no-restart] [--scan-transcripts]` | Show the token file, whether the running server holds its token, and where copies are; replace the token with a generated one, restart onto it and name the stale copies. Neither prints a token: a fingerprint stands for it | [wt-model.md](wt-model.md#wt-model-token) |
+| `wt-model token copy-to [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST` | Send the token to `wt token import` on HOST over ssh, for a remote client; the token goes on stdin only after HOST's ready line, and only its fingerprint is printed | [wt-model.md](wt-model.md#wt-model-token) |
 
 `wt-model stop` takes a provider or `--all`, never a model id: given one it
 is a usage error (exit 1) naming `wt stop <model>`, the session command that
@@ -166,13 +167,16 @@ LiteLLM key, so neither is ever open.
   server accepts it and prints the new fingerprint. It then names the files
   that still hold the old token, and reminds you of the holders no scan can
   see: running agent sessions (relaunch them) and remote clients (they need the
-  new token: copy it to `remote-model-server.token` in each client's agent-wt
-  config home, `~/.config/agent-wt` by default, mode 0600). The old token stops
-  working when
+  new token). Give every client the new token with
+  `wt-model token copy-to HOST` (ssh runs `wt token import` on HOST; the token
+  goes on stdin only after HOST prints `wt-token-import v1 ready`). The old
+  token stops working when
   the old process ends. By hand the same steps are: write a new file with the
-  command above, `wt-model restart`, and give every client the new token.
+  command above, `wt-model restart`, and give every client the new token
+  (by hand: `remote-model-server.token` in each client's agent-wt config home,
+  `~/.config/agent-wt` by default, mode 0600).
   `wt-model token status` says whether the running server holds the file's
-  token. Both commands show a fingerprint (8 hex characters of a
+  token. All three commands show a fingerprint (8 hex characters of a
   domain-separated SHA-256), never the token; see
   [wt-model.md](wt-model.md#wt-model-token).
 
@@ -189,6 +193,50 @@ its own choosing), `api-key`, `x-api-key`, `x-goog-api-key` and
 (#692). A host that names its own key header with LiteLLM's
 `general_settings.litellm_key_header_name`, which wt never writes, has one
 more the gateway does not know; leave it unset.
+
+### Copying the token to a client
+
+`wt-model token copy-to HOST` reads the server's token file on this machine
+and sends it to `wt token import` on HOST over ssh. It is the one path that
+moves a token to another machine without anyone handling its value.
+
+- **The destination is an allowlist, not a denylist**: `[user@]host` with
+  letters, digits, `.`, `_` or `-` (a bracketed IPv6 host too), and neither
+  part may start with `-`. The plan prints the destination ssh resolves
+  (`ssh -G`'s hostname and user) beside the fingerprint, so a `Host` alias
+  that points elsewhere is visible.
+- **The host must already be known**: it must be found in `known_hosts`. An
+  unknown host is accepted only when a terminal answers ssh's own host-key
+  prompt; `--yes` never overrides that, so an agent with `--yes` cannot send
+  the token to a machine the user has never connected to. wt adds no
+  host-key option of its own and honours the user's ssh config.
+- **The ssh options and child environment are fixed**: `-T -o RequestTTY=no
+  -o RemoteCommand=none -o ClearAllForwardings=yes -o PermitLocalCommand=no`,
+  then `--`, HOST and one remote command (`wt token import --handshake`, with
+  a single-quoted `--url 'URL'` when given so IPv6 brackets are not a shell
+  glob; `--remote-wt PATH` replaces `wt` for a remote whose non-login `PATH`
+  lacks `~/.local/bin`). There is no free-form remote command. Before starting
+  ssh, copy-to drops every inherited environment entry whose value contains
+  the token, so `SendEnv` cannot forward it before the handshake.
+- **The handshake comes before the secret**: the token is written to ssh's
+  stdin only after HOST prints `wt-token-import v1 ready`. A remote with an
+  older `wt`, a shell startup that eats stdin, or any other program never
+  prints it, and nothing is sent: ssh is killed and the command says what it
+  saw, cleaned.
+- **Remote output is relayed cleaned and redacted**: flattened, bounded to a
+  few lines, with any occurrence of the token replaced by `[redacted]`.
+- `--url` is optional: when the client has a stored url, the import keeps it;
+  when it has none and none was passed, the remote import fails before writing
+  anything and names the exact rerun. The rerun uses `https://` for a TLS
+  server (from its runtime record, or the stopped server's `[gateway]`
+  certificate), with `ca_file`/`WT_MODEL_CA_FILE` guidance; it never suggests
+  plain http to such a server. A server that listens on loopback only draws a
+  warning before anything is sent (a remote client cannot reach it).
+
+Exit codes: `0` sent and imported (or `--dry-run`); `1` could not start (a bad
+host, url or `--remote-wt`, an unknown host with no terminal, no ssh, no
+usable token file), nothing sent; `2` the handshake never came or the remote
+import failed; `3` approval missing or declined.
 
 ## Proxy url and key
 

@@ -160,7 +160,7 @@ func httpToTLSHint(addr string) string {
 	a := Clean(addr)
 	h := "the model server speaks https: use https://" + a + " in [model-server] url; this request already sent the token unencrypted to " + a
 	if !loopbackAddr(addr) {
-		h += "; rotate the token on the host (wt-model setup)"
+		h += "; rotate the token on the host (wt-model token rotate)"
 	}
 	return h
 }

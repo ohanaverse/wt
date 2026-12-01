@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
+	"testing"
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
@@ -188,6 +192,52 @@ type seams struct {
 	// ModelInfo lists the proxy's deployments (/model/info through the proxy
 	// pair the host config resolves).
 	ModelInfo litellm.ModelInfoFunc
+
+	// The `wt-model token copy-to` seams (tokencopy.go). Each real
+	// implementation refuses in a test binary and testHost fails closed, so
+	// no test reaches a real ssh, a real known_hosts or the live service
+	// state.
+
+	// sshStart streams one ssh command: argv[0] is "ssh", the token goes to
+	// the session's Stdin only after the remote prints the import handshake
+	// line. env is the explicit, token-scrubbed child environment. The real one
+	// is exec.CommandContext over an os.Pipe shared by stdout and stderr.
+	sshStart func(ctx context.Context, argv, env []string) (sshSession, error)
+	// sshResolve resolves HOST the way ssh will, with `ssh -G` (a Host alias
+	// may point elsewhere): the hostname, user and port ssh would dial.
+	sshResolve func(ctx context.Context, host string) (sshTarget, error)
+	// sshKnownHost reports whether HOST is already in the user's known_hosts
+	// (`ssh-keygen -F`): an unknown host needs a terminal for ssh's own
+	// host-key prompt.
+	sshKnownHost func(ctx context.Context, host string) (bool, error)
+	// sshHandshakeTimeout is how long copy-to waits for the remote importer's
+	// ready line before it kills ssh and sends nothing (real: 60s).
+	sshHandshakeTimeout time.Duration
+	// serverToken reads the token file the host's served model server loads
+	// and the address it listens on, through the service engine's observe (no
+	// client-session read) over the command's own record store rec. Its error
+	// is the service state's own problem text when the file is missing or
+	// unusable.
+	serverToken func(ctx context.Context, rec servestate.Store) (serverTokenInfo, error)
+}
+
+// sshTarget is a destination resolved by `ssh -G`: what ssh would dial.
+type sshTarget struct{ HostName, User, Port string }
+
+// sshSession is one streaming ssh command. Stdout is its stdout and stderr
+// merged (one pipe): the remote import's messages and any banner share it.
+type sshSession interface {
+	Stdin() io.WriteCloser // the remote command's stdin
+	Stdout() io.Reader     // its stdout AND stderr, merged
+	Kill()
+	Wait() error
+}
+
+// serverTokenInfo is the file serve reads, the address it listens on, and
+// whether it speaks TLS (which the no-stored-url rerun must preserve).
+type serverTokenInfo struct {
+	Path, Listen string
+	TLS          bool
 }
 
 // newHost is the host of a real run: every seam is the real function.
@@ -217,6 +267,11 @@ func newHost() *host {
 	}
 	h.ProxyEnv = litellm.LoadProxyEnv
 	h.ModelInfo = h.realModelInfo
+	h.sshStart = realSSHStart
+	h.sshResolve = realSSHResolve
+	h.sshKnownHost = realSSHKnownHost
+	h.sshHandshakeTimeout = 60 * time.Second
+	h.serverToken = h.realServerToken
 	h.syncRoutesAfterWrite = h.realSyncRoutesAfterWrite
 	h.syncRoutesAfterAliasRemoval = h.realSyncRoutesAfterAliasRemoval
 	h.confirmRemove = h.realConfirmRemove
@@ -280,4 +335,145 @@ func (h *host) realModelInfo(ctx context.Context) ([]litellm.DeploymentInfo, err
 		return nil, errors.New("no LiteLLM proxy pair is set")
 	}
 	return admin.ModelInfo(ctx)
+}
+
+// realSSHSession is one `ssh` process: its stdin is the remote command's
+// stdin, its stdout is a pipe its stdout and stderr share (the parent's write
+// end is closed after Start, so the read end sees EOF when the child exits).
+type realSSHSession struct {
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	out   *os.File
+}
+
+func (s *realSSHSession) Stdin() io.WriteCloser { return s.stdin }
+func (s *realSSHSession) Stdout() io.Reader     { return s.out }
+func (s *realSSHSession) Kill()                 { _ = s.cmd.Process.Kill() }
+
+// Wait closes the read end and waits for the process: closing first unblocks a
+// child still writing past the reader's cap, and the caller has read to EOF
+// (or its 64 KiB limit) before asking.
+func (s *realSSHSession) Wait() error {
+	_ = s.out.Close()
+	return s.cmd.Wait()
+}
+
+// realSSHStart starts argv[0] (ssh) with the fixed options argv[1:] carry and
+// the explicit token-scrubbed env, streaming stdout and stderr merged through
+// one pipe while stdin stays a pipe for the token. It refuses in a test binary:
+// a test's seam must be a fake.
+func realSSHStart(ctx context.Context, argv, env []string) (sshSession, error) {
+	if testing.Testing() {
+		return nil, errors.New("sshStart refuses to run in a test binary")
+	}
+	if len(argv) == 0 {
+		return nil, errors.New("no ssh command to start")
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = env
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = pw, pw
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = pr.Close()
+		_ = pw.Close()
+		return nil, err
+	}
+	// The parent's write end must go, or the read end never sees EOF.
+	_ = pw.Close()
+	return &realSSHSession{cmd: cmd, stdin: stdin, out: pr}, nil
+}
+
+// realSSHResolve runs `ssh -G -- HOST` and reads the hostname, user and port
+// it would dial. None of its output is shown: a Host alias that points
+// elsewhere is named to the user through the plan, not this line.
+func realSSHResolve(ctx context.Context, host string) (sshTarget, error) {
+	if testing.Testing() {
+		return sshTarget{}, errors.New("sshResolve refuses to run in a test binary")
+	}
+	out, err := exec.CommandContext(ctx, "ssh", "-G", "--", host).Output()
+	if err != nil {
+		return sshTarget{}, fmt.Errorf("could not resolve the ssh destination with ssh -G: %w", err)
+	}
+	var t sshTarget
+	for _, line := range strings.Split(string(out), "\n") {
+		key, value, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		switch key {
+		case "hostname":
+			t.HostName = value
+		case "user":
+			t.User = value
+		case "port":
+			t.Port = value
+		}
+	}
+	if t.HostName == "" {
+		return sshTarget{}, errors.New("ssh -G did not name the destination host")
+	}
+	return t, nil
+}
+
+// realSSHKnownHost runs `ssh-keygen -F HOST`: exit 0 means HOST is in the
+// user's known_hosts, exit 1 that it is not, and anything else is an error.
+// Its output (the found keys) is discarded.
+func realSSHKnownHost(ctx context.Context, host string) (bool, error) {
+	if testing.Testing() {
+		return false, errors.New("sshKnownHost refuses to run in a test binary")
+	}
+	cmd := exec.CommandContext(ctx, "ssh-keygen", "-F", host)
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	err := cmd.Run()
+	switch {
+	case err == nil:
+		return true, nil
+	case exitStatus(err, 1):
+		return false, nil
+	default:
+		return false, fmt.Errorf("could not check known_hosts with ssh-keygen -F: %w", err)
+	}
+}
+
+// exitStatus reports whether err is a command exit with code.
+func exitStatus(err error, code int) bool {
+	var ee *exec.ExitError
+	return errors.As(err, &ee) && ee.ExitCode() == code
+}
+
+// realServerToken reads the service state over the command's own record store
+// rec (as runServicePlan does), with no client-session read: copy-to needs only
+// the token's path and the listen address. A problem with the file is the
+// engine's own one-line sentence, returned as the error.
+func (h *host) realServerToken(ctx context.Context, rec servestate.Store) (serverTokenInfo, error) {
+	if testing.Testing() {
+		return serverTokenInfo{}, errors.New("serverToken refuses to run in a test binary")
+	}
+	env := h.serviceEnv()
+	env.Record = rec
+	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
+	if st.Token.Problem != "" {
+		return serverTokenInfo{}, errors.New(st.Token.Problem)
+	}
+	listen := st.Record.Record.Listen
+	if listen == "" {
+		listen = modelsetup.DefaultListen
+	}
+	tlsOn := st.Record.Record.TLSCert != ""
+	if !st.Record.Seen {
+		// A stopped server has no record to say its scheme. Use the same
+		// [gateway] certificate/date reading as local URL resolution rather
+		// than advising plain http against the next TLS start.
+		tlsOn = env.Config.LocalTLS().On
+	}
+	return serverTokenInfo{Path: st.Token.Path, Listen: listen, TLS: tlsOn}, nil
 }

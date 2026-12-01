@@ -53,6 +53,9 @@ var wantMoved = []movedCommand{
 	{"litellm providers", "litellm providers"},
 	{"litellm sync", "litellm sync"},
 	{"litellm restart", "litellm restart"},
+	{"token rotate", "token rotate"},
+	{"token status", "token status"},
+	{"token copy-to", "token copy-to"},
 }
 
 // explicitMoves are argument rows written out by hand (not derived from
@@ -80,6 +83,14 @@ var explicitMoves = []struct {
 	// An old bin/update/litellm runs a bare `wt litellm restart`: it must
 	// fail with the pointer, never restart the proxy from a session.
 	{[]string{"litellm", "restart"}, "litellm restart", "litellm restart"},
+	// token's three admin commands moved to wt-model. The token group has no
+	// RunE, so a bare `wt token rotate` (or one with real-looking flags) would
+	// otherwise print the group help and exit 0, which would read as success
+	// for a rotation that never ran.
+	{[]string{"token", "rotate"}, "token rotate", "token rotate"},
+	{[]string{"token", "status"}, "token status", "token status"},
+	{[]string{"token", "copy-to", "client.example"}, "token copy-to", "token copy-to"},
+	{[]string{"token", "rotate", "--dry-run", "--yes"}, "token rotate", "token rotate"},
 }
 
 // TestMovedCommandsPointAtWtModel is the one table test of every moved-command

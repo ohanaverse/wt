@@ -71,9 +71,10 @@ whether the running server holds that token, and which client copies on that
 machine match; `wt-model token rotate` replaces the token with a generated one,
 restarts the server onto it and names the files and holders that still have the
 old one (running sessions must be relaunched; a remote client needs the new
-token). Both are host commands, described in
-[wt-model.md](wt-model.md#wt-model-token); a session has no token command of
-its own here.
+token). On a client, `wt token import` saves the token and points the session
+at it; on the server host, `wt-model token copy-to HOST` sends it to that
+importer over ssh. The host commands are described in
+[wt-model.md](wt-model.md#wt-model-token), and the client command below.
 
 ### Environment overrides
 
@@ -152,14 +153,30 @@ the same last clause:
 - A url with no host, or one that does not parse: `the model server url does
   not parse as a url with a host (it is not shown) — write it as
   http://HOST:PORT under [model-server] in config.toml, or in WT_MODEL_URL`.
-- An inline token: `[model-server] token is not used for auth — while it is set wt writes config.toml 0600, and no save loosens an existing stricter mode — put the token in a file with mode 0600 and set token_file`.
+- An inline token: `[model-server] token is not used for auth — while it is set wt writes config.toml 0600, and no save loosens an existing stricter mode — move the token into a file with mode 0600, set token_file, and remove the token key`.
 - A token file group or other can read: `token file PATH is accessible by
   group or other (mode MODE); run 'chmod 600 PATH'`, then `check token_file
   under [model-server] in config.toml` (or `check the file
   WT_MODEL_TOKEN_FILE names` when the variable named it). A missing, empty
   or unreadable file names the path and the reason the same way.
 - A server that does not answer, refuses the token, or speaks another API
-  version: the address tried and the reason, never a fallback.
+  version: the address tried and the reason, never a fallback. A refused
+  token (401) says where the token came from and the way to a rotated one:
+
+  ```text
+  model server at ADDR refused the token (missing or wrong bearer token) from PATH (config token_file) — if the server's token was rotated, get the new one: on the server host run `wt-model token copy-to THIS-HOST`, or here `wt token import`; if not, check token_file under [model-server] in config.toml and that the server was started with the same token
+  ```
+
+  In local mode the rotation clause instead names commands that work on this
+  machine: run `wt-model token status`, then `wt-model restart` if its token
+  file is newer, make the token source match and relaunch the session. It does
+  not name `wt token import`, which local mode refuses. The heartbeat's
+  recovery note makes the same local/remote distinction.
+
+  From `WT_MODEL_TOKEN_FILE` it names that variable as the source; from the
+  literal `WT_MODEL_TOKEN` it says `from WT_MODEL_TOKEN — unset it to use the
+  token file under [model-server], or set it to the server's current token`.
+  A host command, which knows no source, keeps the old bare text.
 - A `ca_file` that cannot be used, before any request: one that is not a
   readable regular file (or is larger than 1 MiB), `ca_file <path> holds no
   PEM certificate`, `ca_file <path> holds a private key: copy only the
@@ -194,7 +211,7 @@ Each TLS failure is one hint, exit 1:
 | It does not name the url's host | `the certificate does not name <host>: regenerate it with a subjectAltName for that host (an IP needs an IP SAN)` |
 | It is outside its dates by this machine's clock | `the model server's certificate expired on <date>` (or `is not valid until <date>`), then `: check both machines' clocks, or renew it on the host (replace tls_cert and tls_key, restart serve)` |
 | `https://` to a plain-HTTP server | `the model server speaks plain http, not https: …`, which also says that serve falls back to plain HTTP when its certificate expired |
-| `http://` to a TLS server | `the model server speaks https: use https://<addr> in [model-server] url; this request already sent the token unencrypted to <addr>`, plus `; rotate the token on the host (wt-model setup)` when the host is not loopback |
+| `http://` to a TLS server | `the model server speaks https: use https://<addr> in [model-server] url; this request already sent the token unencrypted to <addr>`, plus `; rotate the token on the host (wt-model token rotate)` when the host is not loopback |
 
 A hint that names a config file shows the resolved path: with `XDG_CONFIG_HOME` moved it replaces the `~/.config/agent-wt/config.toml` quoted above.
 
@@ -408,6 +425,69 @@ These run with no model server configured:
 - `wt litellm status|set` (the proxy pair's twins, below), and every
   pointer to a command that moved to `wt-model` (below).
 
+## wt token import
+
+`wt token import` is the client half of the token lifecycle (#790): it saves
+the model server's token on this machine and points `[model-server]` at it.
+It is the one live subcommand of `wt token`; `rotate`, `status` and `copy-to`
+run on the server host as `wt-model token ...` and are pointers here (below).
+A token value is never printed: a fingerprint (8 hex characters of a
+domain-separated SHA-256) stands for it, and appears in the one success line.
+
+```text
+wt token import [--url URL] [--from-file PATH] [--no-check] [--handshake]
+```
+
+The work runs in this order, each step refusing before the next. A legacy
+inline `token` under `[model-server]` is refused before the handshake and
+before stdin is read: remove that key by hand first, or the imported file
+would still never be used (its value is neither shown nor deleted).
+
+1. **The input is framed before anything is read into a plan**: exactly one
+   newline-terminated line (an EOF without the newline is a truncation), at
+   most 4 KiB read, printable ASCII with no spaces. Every refusal names the
+   rule and never an input byte. A terminal is refused before its contents are
+   read on every input form: bare stdin, `--from-file -`, or a `--from-file PATH`
+   whose opened handle is a terminal (including `/dev/stdin`, `/dev/fd/0` and
+   `/dev/tty`). The opened-handle check is an ioctl, so `/dev/null` and pipes
+   still pass. Redirect a file (`wt token import < FILE`) or pass a
+   non-terminal `--from-file PATH`. A positional argument is refused without
+   quoting it.
+2. **This machine's mode**: a stored `local` mode is refused even when
+   `WT_MODEL_MODE` or the endpoint environment overrides it, because there the
+   token file is the server's own and an import over it would break the server
+   (the way out is `wt-model token rotate` on that machine).
+   `WT_MODEL_MODE=local` is refused too.
+3. **The url**: `--url` if given, else the stored `[model-server]` url; with
+   neither it refuses (`no model server url is stored here; pass --url`).
+4. **The server check**: the token is always offered to the server, even with
+   `--no-check`. A refused token or another API always exits 1 and leaves an
+   existing token file untouched. A server that does not answer, or a check
+   that could not be made, is allowed only with `--no-check`, which saves the
+   token and says it is unverified. A reachable accepted token prints no
+   unverified note.
+5. **The write**: the Mode tab's remote plan writes the token to
+   `~/.config/agent-wt/remote-model-server.token` at mode 0600 and sets
+   `[model-server]` to `mode = "remote"` with that url. Importing the same
+   token again changes nothing.
+
+`--handshake` prints one fixed line, `wt-token-import v1 ready`, on stdout
+before reading stdin: it is what `wt-model token copy-to HOST` passes, so that
+command sends the token only after an importer on the far end has announced
+itself. Typed by hand it behaves like a plain import after the line.
+
+It prints a `wt: note:` when `WT_MODEL_TOKEN` or `WT_MODEL_TOKEN_FILE` is set
+in this shell (they override the stored file, so a session started here keeps
+using that token), when the token is shorter than 32 characters
+(`wt-model token rotate` generates longer ones), when `--no-check` saved it
+unverified, and when `token_file` was re-pointed at the new file (the old
+file is left in place).
+
+Exit codes: `0` imported (the same token again included); `1` refused before
+anything was written (nothing changed), or failed during the write. In the
+latter case the token file may already hold the new token while
+`[model-server]` still has the old settings; run the import again.
+
 ## Moved to wt-model
 
 The host-admin commands now live in `wt-model`
@@ -429,6 +509,9 @@ argument after an old name gets the same line.
 | `wt litellm providers` | `wt-model litellm providers` |
 | `wt litellm sync` | `wt-model litellm sync` |
 | `wt litellm restart` | `wt-model litellm restart` |
+| `wt token rotate` | `wt-model token rotate` |
+| `wt token status` | `wt-model token status` |
+| `wt token copy-to` | `wt-model token copy-to` |
 | `wt model` | `wt-model model` |
 | `wt model list` | `wt-model model list` |
 | `wt stop <provider>` | `wt-model stop <provider>` |

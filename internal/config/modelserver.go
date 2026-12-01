@@ -55,7 +55,7 @@ func (s ModelServerState) Problems() []string {
 		out = append(out, "[model-server] mode "+strconv.Quote(s.Mode)+" is not native, local or remote")
 	}
 	if s.Token != "" {
-		out = append(out, "[model-server] token is not used for auth — while it is set wt writes config.toml 0600, and no save loosens an existing stricter mode — put the token in a file with mode 0600 and set token_file")
+		out = append(out, "[model-server] token is not used for auth — while it is set wt writes config.toml 0600, and no save loosens an existing stricter mode — move the token into a file with mode 0600, set token_file, and remove the token key")
 	}
 	return out
 }

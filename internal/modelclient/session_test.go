@@ -289,7 +289,7 @@ func TestHeartbeatUnauthorizedNotesTokenAndKeepsRunning(t *testing.T) {
 	default:
 	}
 	ns := n.all()
-	if len(ns) != 1 || !strings.Contains(ns[0], "token_file under [model-server]") || !strings.Contains(ns[0], "rotated") || !strings.Contains(ns[0], "client session") {
+	if len(ns) != 1 || !strings.Contains(ns[0], "token_file under [model-server]") || !strings.Contains(ns[0], "rotated") || !strings.Contains(ns[0], "client session") || !strings.Contains(ns[0], "wt token import") {
 		t.Errorf("notes = %q", ns)
 	}
 	// The note's cost claim must stay truthful: a stopped loop cannot renew
@@ -297,6 +297,36 @@ func TestHeartbeatUnauthorizedNotesTokenAndKeepsRunning(t *testing.T) {
 	// idle clock, and the way out is restarting wt for the new token.
 	if !strings.Contains(ns[0], "restart wt") || !strings.Contains(ns[0], "auto-stop") {
 		t.Errorf("notes = %q lack the renewal cost and the way out", ns)
+	}
+	if err := s.End(ctx()); err != nil {
+		t.Errorf("End: %v", err)
+	}
+}
+
+// TestHeartbeatUnauthorizedLocalNamesHostRecovery pins a local endpoint's
+// heartbeat 401 to wt-model token status/restart, not wt token import. Why:
+// import is deliberately refused on a local machine, so remote-only advice
+// leaves a rotated one-machine session with no usable way out.
+func TestHeartbeatUnauthorizedLocalNamesHostRecovery(t *testing.T) {
+	sf := newSessFake(t)
+	sf.beat = func(w http.ResponseWriter, _ *http.Request, _ int) bool {
+		apiErr(w, 401, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
+		return true
+	}
+	var n notes
+	o, ticks := tickOpts(&n)
+	c := sf.client()
+	c.ep.Local = true
+	s := c.NewSession([]string{"a"}, o)
+	if err := s.Start(ctx()); err != nil {
+		t.Fatal(err)
+	}
+	tick(t, ticks)
+	wait(t, s.done, "the loop to stop")
+	ns := n.all()
+	if len(ns) != 1 || !strings.Contains(ns[0], "wt-model token status") || !strings.Contains(ns[0], "wt-model restart") ||
+		!strings.Contains(ns[0], "restart wt") || strings.Contains(ns[0], "wt token import") {
+		t.Errorf("notes = %q, want local host recovery and no refused import", ns)
 	}
 	if err := s.End(ctx()); err != nil {
 		t.Errorf("End: %v", err)

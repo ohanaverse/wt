@@ -334,6 +334,34 @@ func TestGetJSONPingsFirstThenDecodes(t *testing.T) {
 	}
 }
 
+// TestPingAndGetJSONFillTheTokenSource pins that the typed 401 from Ping and
+// from GetJSON (after a good ping) carries the endpoint's token file, source
+// and local mode. Why: CheckPing has no Endpoint, so the fill is the callers'
+// job and losing the mode would give local users remote-only recovery.
+func TestPingAndGetJSONFillTheTokenSource(t *testing.T) {
+	for _, onPath := range []bool{false, true} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if onPath && r.URL.Path == "/control/v1/ping" {
+				_, _ = w.Write(pingBody(modelapi.APIMajor, modelapi.SchemaVersion, ServerName)) // the file's own helper (ping_test.go:18); the file imports no encoding/json
+				return
+			}
+			w.WriteHeader(401)
+		}))
+		ep := Endpoint{URL: srv.URL, Token: "x", TokenFile: "/f", TokenSource: TokenSourceEnvFile, Local: true}
+		var err error
+		if onPath {
+			err = GetJSON(context.Background(), ep, "/control/v1/catalog", nil)
+		} else {
+			_, err = Ping(context.Background(), ep)
+		}
+		srv.Close()
+		var ue *UnauthorizedError
+		if !errors.As(err, &ue) || ue.TokenFile != "/f" || ue.Source != TokenSourceEnvFile || !ue.Local {
+			t.Errorf("onPath=%v: err = %v, want the source and local mode filled", onPath, err)
+		}
+	}
+}
+
 // TestOldClientDecodesNewPing pins that the additive ping field breaks no
 // client: CheckPing, as every wt so far runs it, accepts a body carrying
 // subscription_passthrough and reports the field.

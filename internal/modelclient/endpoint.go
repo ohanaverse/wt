@@ -97,12 +97,17 @@ func ResolveEndpoint(url, tokenFile, caFile string, env func(string) string) (En
 	}
 	var tok string
 	fromEnv := false
+	var src modelping.TokenSource
 	switch {
 	case env("WT_MODEL_TOKEN_FILE") != "":
 		tokenFile = env("WT_MODEL_TOKEN_FILE")
 		fromEnv = true
+		src = modelping.TokenSourceEnvFile
 		fallthrough
 	case tokenFile != "" && env("WT_MODEL_TOKEN") == "":
+		if !fromEnv {
+			src = modelping.TokenSourceConfig
+		}
 		t, err := tokenfile.Load(tokenFile)
 		if err != nil {
 			return Endpoint{}, sessionTokenError(err, fromEnv)
@@ -110,11 +115,15 @@ func ResolveEndpoint(url, tokenFile, caFile string, env func(string) string) (En
 		tok = t
 	case env("WT_MODEL_TOKEN") != "":
 		tok = env("WT_MODEL_TOKEN")
+		src = modelping.TokenSourceEnvLiteral
 	}
 	if url == "" || tok == "" {
 		return Endpoint{}, &NotConfiguredError{MissingURL: url == "", MissingToken: tok == ""}
 	}
-	ep := Endpoint{URL: url, Token: tok}
+	ep := Endpoint{URL: url, Token: tok, TokenSource: src}
+	if src != modelping.TokenSourceEnvLiteral {
+		ep.TokenFile = tokenFile
+	}
 	caFromEnv := false
 	if v := env("WT_MODEL_CA_FILE"); v != "" {
 		caFile, caFromEnv = v, true

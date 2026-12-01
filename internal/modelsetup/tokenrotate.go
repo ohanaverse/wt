@@ -88,7 +88,7 @@ func buildRotatePlan(st ServiceState, want ServiceWant) (ServicePlan, error) {
 	p.Notes = append(p.Notes,
 		"the old token is not kept: no backup is written",
 		"running agent sessions hold the old token: relaunch them after the restart",
-		"remote clients hold the old token: copy the new one to remote-model-server.token in each client's agent-wt config home (~/.config/agent-wt by default), mode 0600",
+		"remote clients hold the old token: send the new one with wt-model token copy-to HOST",
 	)
 	if st.Token.Short {
 		p.Advice = append(p.Advice, Advice{Text: "the current token is shorter than 32 characters; rotate replaces it with a generated one"})

@@ -23,12 +23,35 @@ func (e *UnreachableError) Error() string {
 		Clean(e.Addr), Clean(e.Reason), Clean(e.Addr))
 }
 
-// UnauthorizedError says the server refused the token.
-type UnauthorizedError struct{ Addr string }
+// UnauthorizedError says the server refused the token. TokenFile and Source,
+// when a caller knew them (modelclient.ResolveEndpoint), name the file the
+// token came from and where that path came from; Local selects this machine's
+// status/restart recovery. Empty source keeps the old host/entered-token text.
+type UnauthorizedError struct {
+	Addr      string
+	TokenFile string
+	Source    TokenSource
+	Local     bool
+}
 
 func (e *UnauthorizedError) Error() string {
-	return fmt.Sprintf("model server at %s refused the token (%s) — check token_file under [model-server] in config.toml and that the server was started with the same token",
-		Clean(e.Addr), modelapi.MsgUnauthorized)
+	head := fmt.Sprintf("model server at %s refused the token (%s)", Clean(e.Addr), modelapi.MsgUnauthorized)
+	const old = " — check token_file under [model-server] in config.toml and that the server was started with the same token"
+	rot := " — if the server's token was rotated, get the new one: on the server host run `wt-model token copy-to THIS-HOST`, or here `wt token import`; if not, "
+	if e.Local {
+		rot = " — if the server's token was rotated, run `wt-model token status` on this machine, then `wt-model restart` if its token file is newer; make this token source match and relaunch this session; if not, "
+	}
+	switch {
+	case e.Source == TokenSourceConfig && e.TokenFile != "":
+		return head + " from " + Clean(e.TokenFile) + " (config token_file)" + rot +
+			"check token_file under [model-server] in config.toml and that the server was started with the same token"
+	case e.Source == TokenSourceEnvFile && e.TokenFile != "":
+		return head + " from " + Clean(e.TokenFile) + " (WT_MODEL_TOKEN_FILE)" + rot +
+			"check the file WT_MODEL_TOKEN_FILE names and that the server was started with the same token"
+	case e.Source == TokenSourceEnvLiteral:
+		return head + " from WT_MODEL_TOKEN — unset it to use the token file under [model-server], or set it to the server's current token"
+	}
+	return head + old
 }
 
 // SkewError says the server and this wt speak different API majors.

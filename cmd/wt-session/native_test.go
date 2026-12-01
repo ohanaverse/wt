@@ -559,6 +559,36 @@ func TestWtModelModeEnvBeatsEverything(t *testing.T) {
 	})
 }
 
+// TestResolveModelsCarriesLocalModeToEndpoint pins the mode bit used by 401
+// recovery. Why: a local endpoint must select wt-model status/restart advice,
+// while a remote endpoint keeps copy-to/import advice.
+func TestResolveModelsCarriesLocalModeToEndpoint(t *testing.T) {
+	t.Run("local", func(t *testing.T) {
+		r := newNativeRig(t)
+		f := newFakeModelServer(t)
+		tok := filepath.Join(t.TempDir(), "tok")
+		if err := os.WriteFile(tok, []byte(f.Token+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r.appendConfig("\n[model-server]\nmode = \"native\"\nurl = \"" + f.URL + "\"\ntoken_file = \"" + tok + "\"\n")
+		t.Setenv("WT_MODEL_MODE", "local")
+		ms, err := (&app{hooks: testHooks()}).openModels(context.Background(), "x")
+		if err != nil || ms.mode != modelclient.ModeLocal || !ms.ep.Local {
+			t.Errorf("mode = %q, local endpoint = %v, err = %v; want a local-marked endpoint", ms.mode, ms.ep.Local, err)
+		}
+	})
+	t.Run("remote", func(t *testing.T) {
+		storedNativeHome(t)
+		f := newFakeModelServer(t)
+		t.Setenv("WT_MODEL_URL", f.URL)
+		t.Setenv("WT_MODEL_TOKEN", f.Token)
+		ms, err := (&app{hooks: testHooks()}).openModels(context.Background(), "x")
+		if err != nil || ms.mode != modelclient.ModeRemote || ms.ep.Local {
+			t.Errorf("mode = %q, local endpoint = %v, err = %v; want a remote endpoint", ms.mode, ms.ep.Local, err)
+		}
+	})
+}
+
 // TestStoredRemoteWithTheTokenFromTheEnvironmentIsValid pins validation on
 // the merged values: mode = "remote" and a url in config.toml with no
 // token_file, WT_MODEL_TOKEN set in the environment, resolves against the

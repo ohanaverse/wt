@@ -231,6 +231,8 @@ func (a *app) resolveModels() (*modelSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A local 401 must name host recovery: wt token import is refused there.
+	ep.Local = res.Mode == modelclient.ModeLocal
 	for _, n := range ep.Notes {
 		fmt.Fprintln(osStderr, "wt: note: "+modelping.Clean(n))
 	}

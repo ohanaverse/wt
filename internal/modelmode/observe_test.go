@@ -228,6 +228,34 @@ func TestObservePingsTheEnteredEndpoint(t *testing.T) {
 	}
 }
 
+// TestObserveNamesTheTokenSource pins the endpoint Observe pings: the file,
+// source and local-mode recovery a session would report, none for an entered
+// check token or the local fallback. Why: the Mode tab shares the 401 text.
+func TestObserveNamesTheTokenSource(t *testing.T) {
+	f := obsConfigured(t)
+	Observe(context.Background(), f.Env(), ObserveOptions{})
+	if ep := f.pingEndpoints[0]; ep.TokenFile != obsTokenPath || ep.TokenSource != modelping.TokenSourceConfig || !ep.Local {
+		t.Error("config endpoint lost its token file, source or local mode")
+	}
+	f = obsConfigured(t)
+	f.env["WT_MODEL_TOKEN_FILE"] = obsTokenPath
+	Observe(context.Background(), f.Env(), ObserveOptions{})
+	if ep := f.pingEndpoints[0]; ep.TokenSource != modelping.TokenSourceEnvFile {
+		t.Error("env-file endpoint lost its token source")
+	}
+	f = obsConfigured(t)
+	f.env["WT_MODEL_TOKEN"] = "literal"
+	Observe(context.Background(), f.Env(), ObserveOptions{})
+	if ep := f.pingEndpoints[0]; ep.TokenSource != modelping.TokenSourceEnvLiteral || ep.TokenFile != "" {
+		t.Error("literal endpoint kept a token file or lost its source")
+	}
+	f = obsConfigured(t)
+	Observe(context.Background(), f.Env(), ObserveOptions{CheckURL: "http://h:1", CheckToken: Secret("tok-ENTERED")})
+	if ep := f.pingEndpoints[0]; ep.TokenSource != "" || ep.TokenFile != "" || ep.Local {
+		t.Error("entered-token endpoint kept a source or local recovery")
+	}
+}
+
 // TestObserveRecordsAClassifiedPingFailure pins that a ping failure reaches
 // State already classified (Kind plus the numbers the server spoke, from the
 // answer itself), not just as an error string.

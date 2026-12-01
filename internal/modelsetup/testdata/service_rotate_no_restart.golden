@@ -6,4 +6,4 @@ left alone and notes:
   - or by hand: wt-model serve --listen 127.0.0.1:8787 --token-file /Users/user_name/.config/wt-model/server.token
   - the old token is not kept: no backup is written
   - running agent sessions hold the old token: relaunch them after the restart
-  - remote clients hold the old token: copy the new one to remote-model-server.token in each client's agent-wt config home (~/.config/agent-wt by default), mode 0600
+  - remote clients hold the old token: send the new one with wt-model token copy-to HOST

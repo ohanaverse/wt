@@ -22,7 +22,7 @@ wt-model identity list|resolve|add|suggest   # which registry rows are the same 
                                   # (a scorer's scores.toml joins through it: wt-scores.md)
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
 wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
-wt-model token status|rotate        # the server's token file: check it, replace it; see "wt-model token" below
+wt-model token status|rotate|copy-to  # the server's token file: check it, replace it, send it to a client; see "wt-model token" below
 ```
 
 `wt-model served` and `wt-model warm` (what a provider serves, and loading a model
@@ -971,15 +971,16 @@ other than `on` or `off`, a `config.toml` that cannot be read or written.
 ```text
 wt-model token status [--scan-transcripts]
 wt-model token rotate [--dry-run] [--yes] [--no-restart] [--scan-transcripts]
+wt-model token copy-to [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
 ```
 
 The model server's token file (the path the `local.wt-model.serve`
 LaunchAgent names with `--token-file`, `~/.config/wt-model/server.token` for a
-setup `wt-model setup` made). Neither command prints a token, puts one in an
-error or keeps one in a backup: the only thing ever shown is a fingerprint,
+setup `wt-model setup` made). None of these commands prints a token, puts one
+in an error or keeps one in a backup: the only thing ever shown is a fingerprint,
 the first 8 hex characters of SHA-256 over a domain label and the token
 (`tokenfile.Fingerprint`). Two copies of a token have the same fingerprint.
-Both commands run on the machine that runs the server.
+All three commands run on the machine that runs the server.
 
 ### `status`
 
@@ -1065,9 +1066,8 @@ then the stale-copy report: the known files that still hold the old token
 (`files still holding the old token: ...`, or `no known file holds the old
 token`), any location not fully scanned, and two reminders for the holders
 no scan can see: running agent sessions hold the old token in their
-environment (relaunch them), and remote clients hold their own copy (copy the
-new token to `remote-model-server.token` in each client's agent-wt config
-home, `~/.config/agent-wt` by default, mode 0600). The scan reads the same fixed
+environment (relaunch them), and remote clients hold their own copy (send the
+new token with `wt-model token copy-to HOST`). The scan reads the same fixed
 list as `status`; `--scan-transcripts` adds the transcripts, with the same
 bounds. The report is printed whenever the new token was written, including on
 the exit-2 path where the restart could not be confirmed: the old token is
@@ -1102,6 +1102,59 @@ token file, and when the session's token file (`WT_MODEL_TOKEN_FILE` or
 `--token-file`. That last case is a stale *copy*: its 401 is a reason to
 update the copy, not to restart the server. Setting up and rotating are
 separate: the tab never rotates.
+
+### `copy-to`
+
+Send the server's token to `wt token import` on another machine, over ssh:
+
+```text
+wt-model token copy-to [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
+```
+
+The token goes to ssh's stdin only, after HOST has printed
+`wt-token-import v1 ready`; it never appears in argv, the environment or the
+terminal, and only its fingerprint is printed. Before starting ssh, copy-to
+removes every inherited environment entry whose value contains the token, so
+`SendEnv` cannot forward it ahead of the handshake. HOST must be `[user@]host`
+(letters, digits, `.`, `_`, `-`, or a bracketed IPv6 host), and already be in
+`known_hosts`: an unknown host is accepted only when a terminal answers ssh's
+own host-key prompt, and `--yes` never overrides that. So an agent with
+`--yes` cannot send the token to a machine the user has never connected to.
+
+The ssh options are fixed (`-T -o RequestTTY=no -o RemoteCommand=none -o
+ClearAllForwardings=yes -o PermitLocalCommand=no`), and the one remote command
+is `wt token import --handshake`, with a single-quoted `--url 'URL'` when given
+(the quoting keeps an IPv6 literal's brackets from becoming a remote-shell
+glob). `--remote-wt PATH` names the `wt` program on HOST's non-login `PATH`
+when plain `wt` is not there. There is no free-form remote command. Remote output is relayed
+cleaned, capped to a few lines, with any occurrence of the token replaced by
+`[redacted]`.
+
+`--url` is optional: a client that already has a stored url keeps it; a
+client with none and no `--url` fails before writing anything, and `copy-to`
+names the exact rerun. Its scheme follows the runtime record's TLS state (or
+the stopped server's `[gateway]` certificate): a TLS server gets `https://`,
+plus advice to set the client's `ca_file` or `WT_MODEL_CA_FILE` unless its CA
+is already trusted. A server that listens on loopback only draws a warning
+before anything is sent (a remote client cannot reach it).
+
+`--dry-run` prints the plan (the destination `ssh -G` resolves, the remote
+command, the fingerprint and the url) and starts no ssh. Without `--yes` it
+asks before sending; with no terminal that is exit 3.
+
+```bash
+wt-model token copy-to --dry-run client.example
+wt-model token copy-to --yes --url http://this-host:8787 client.example
+```
+
+Exit codes:
+
+| Exit | Meaning |
+|---|---|
+| 0 | Sent and imported (or `--dry-run`) |
+| 1 | Could not start: a bad host, url or `--remote-wt`; an unknown host with no terminal; no ssh; no usable token file. Nothing was sent |
+| 2 | The handshake never came, or the remote import failed; the remote's cleaned output is relayed |
+| 3 | Approval missing (no terminal and no `--yes`) or declined |
 
 ## What stays a hand edit of `registry.toml`
 

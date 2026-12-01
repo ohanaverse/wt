@@ -42,11 +42,12 @@ type fakeEnv struct {
 	updateErr error
 
 	// Net.
-	ping       modelapi.Ping
-	pingErr    error
-	pingErrs   []error  // consumed one per Ping before ping/pingErr apply
-	pingTokens []string // the token of each Ping, in order
-	pingCAs    []string // the CAFile of each Ping, in order
+	ping          modelapi.Ping
+	pingErr       error
+	pingErrs      []error              // consumed one per Ping before ping/pingErr apply
+	pingTokens    []string             // the token of each Ping, in order
+	pingCAs       []string             // the CAFile of each Ping, in order
+	pingEndpoints []modelping.Endpoint // each Endpoint Ping was called with, in order
 
 	// Host.
 	env  map[string]string
@@ -198,6 +199,7 @@ func (x fakeNet) Ping(_ context.Context, ep modelping.Endpoint) (modelapi.Ping, 
 	x.f.rec("Net.Ping %s", ep.Origin())
 	x.f.pingTokens = append(x.f.pingTokens, ep.Token)
 	x.f.pingCAs = append(x.f.pingCAs, ep.CAFile)
+	x.f.pingEndpoints = append(x.f.pingEndpoints, ep)
 	var err error
 	if len(x.f.pingErrs) > 0 {
 		err = x.f.pingErrs[0]

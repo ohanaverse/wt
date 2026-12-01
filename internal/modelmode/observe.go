@@ -98,10 +98,12 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 	// used (with ~ expanded) unless WT_MODEL_TOKEN is set; the literal is used
 	// untrimmed. Only when nothing is set in local mode does the local
 	// fallback's token file apply, which a session would not do.
-	var token string
+	var token, tokFile string
+	var tokSrc modelping.TokenSource
 	switch {
 	case getenv("WT_MODEL_TOKEN_FILE") != "":
 		st.Token.Path = getenv("WT_MODEL_TOKEN_FILE")
+		tokFile, tokSrc = st.Token.Path, modelping.TokenSourceEnvFile
 		token = readToken(env, &st.Token)
 	case tbl.TokenFile != "" && getenv("WT_MODEL_TOKEN") == "":
 		st.Token.Path = tbl.TokenFile
@@ -109,10 +111,12 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 			st.Token.Err = err.Error()
 		} else {
 			st.Token.Path = p
+			tokFile, tokSrc = p, modelping.TokenSourceConfig
 			token = readToken(env, &st.Token)
 		}
 	case getenv("WT_MODEL_TOKEN") != "":
 		token = getenv("WT_MODEL_TOKEN")
+		tokSrc = modelping.TokenSourceEnvLiteral
 	case st.Resolution.Mode == ModeLocal && opts.Local.TokenFile != "":
 		st.Token.Path = opts.Local.TokenFile
 		token = readToken(env, &st.Token)
@@ -171,6 +175,7 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 	}
 	if check := strings.TrimSpace(opts.CheckURL); check != "" {
 		url, token = check, strings.TrimSpace(opts.CheckToken.Reveal())
+		tokFile, tokSrc = "", "" // an entered or checked token names no stored file
 		localCA, localName = st.CAFile, ""
 		if path := strings.TrimSpace(opts.CheckTokenFile); token == "" && path != "" {
 			ts := TokenState{Path: path}
@@ -200,7 +205,8 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(url)), "https://") {
 			localCA = "" // ignored for an http url, as the session ignores it
 		}
-		st.Server = PingServer(ctx, env, modelping.Endpoint{URL: url, Token: token, CAFile: localCA, ServerName: localName})
+		localMode := st.Resolution.Mode == ModeLocal && strings.TrimSpace(opts.CheckURL) == ""
+		st.Server = PingServer(ctx, env, modelping.Endpoint{URL: url, Token: token, CAFile: localCA, ServerName: localName, TokenFile: tokFile, TokenSource: tokSrc, Local: localMode})
 		st.Server.URL = ShownURL(url)
 		// Defence in depth: the url pinged holds no '@' here, but the stored
 		// or entered one beside it may.

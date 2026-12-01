@@ -37,11 +37,11 @@ func TestClassifyMapsEachPingError(t *testing.T) {
 	}{
 		{"nil", nil, KindNone, 0, 0},
 		{"unreachable", &UnreachableError{"a", "refused"}, KindUnreachable, 0, 0},
-		{"unauthorized", &UnauthorizedError{"a"}, KindUnauthorized, 0, 0},
+		{"unauthorized", &UnauthorizedError{Addr: "a"}, KindUnauthorized, 0, 0},
 		{"not a wt-model", &NotModelServerError{"a", "x"}, KindNotWtModel, 0, 0},
 		{"skew", &SkewError{"a", 2, 1}, KindSkew, 2, 0},
 		{"schema", &SchemaError{"a", 2, 1}, KindSchema, 0, 2},
-		{"wrapped", fmt.Errorf("ctx: %w", &UnauthorizedError{"a"}), KindUnauthorized, 0, 0},
+		{"wrapped", fmt.Errorf("ctx: %w", &UnauthorizedError{Addr: "a"}), KindUnauthorized, 0, 0},
 		{"unknown type", errors.New("x"), KindUnreachable, 0, 0},
 		{"credentials in url", &CredentialsInURLError{}, KindUnreachable, 0, 0},
 	}
@@ -204,7 +204,7 @@ func TestSchemeMismatchHints(t *testing.T) {
 	if !strings.Contains(te.Error(), want) || strings.Contains(te.Error(), "rotate") {
 		t.Errorf("http to TLS, loopback: %q, want %q and no rotate", te.Error(), want)
 	}
-	if h := httpToTLSHint("192.0.2.7:8787"); !strings.HasSuffix(h, "this request already sent the token unencrypted to 192.0.2.7:8787; rotate the token on the host (wt-model setup)") {
+	if h := httpToTLSHint("192.0.2.7:8787"); !strings.HasSuffix(h, "this request already sent the token unencrypted to 192.0.2.7:8787; rotate the token on the host (wt-model token rotate)") {
 		t.Errorf("non-loopback hint = %q", h)
 	}
 }

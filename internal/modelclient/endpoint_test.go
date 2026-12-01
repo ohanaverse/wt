@@ -369,6 +369,37 @@ func TestRelativeConfigCAFileRefused(t *testing.T) {
 	}
 }
 
+// TestResolveEndpointReportsTheTokenSource pins which source ResolveEndpoint
+// records, in the precedence it already has. Why: the 401 text is only as
+// right as this label.
+func TestResolveEndpointReportsTheTokenSource(t *testing.T) {
+	cfg := tokenFileWith(t, "cfg", "filetok\n", 0o600)
+	env := tokenFileWith(t, "env", "envtok\n", 0o600)
+	cases := []struct {
+		name string
+		file string
+		e    map[string]string
+		src  modelping.TokenSource
+		path string
+	}{
+		{"config", cfg, nil, modelping.TokenSourceConfig, cfg},
+		{"env file wins over config", cfg, map[string]string{"WT_MODEL_TOKEN_FILE": env}, modelping.TokenSourceEnvFile, env},
+		{"env file with no config file", "", map[string]string{"WT_MODEL_TOKEN_FILE": env}, modelping.TokenSourceEnvFile, env},
+		{"literal", "", map[string]string{"WT_MODEL_TOKEN": "lit"}, modelping.TokenSourceEnvLiteral, ""},
+		{"literal beats config file", cfg, map[string]string{"WT_MODEL_TOKEN": "lit"}, modelping.TokenSourceEnvLiteral, ""},
+	}
+	for _, c := range cases {
+		e := map[string]string{"WT_MODEL_URL": "http://h:1"}
+		for k, v := range c.e {
+			e[k] = v
+		}
+		ep, err := ResolveEndpoint("", c.file, "", envOf(e))
+		if err != nil || ep.TokenSource != c.src || ep.TokenFile != c.path {
+			t.Errorf("%s: %+v, %v; want source %q file %q", c.name, ep, err, c.src, c.path)
+		}
+	}
+}
+
 // TestCAFileFIFOAndHugeRefused proves checkCAFile's reads are bounded: a
 // FIFO is refused as not a regular file without blocking, and a file over
 // 1 MiB is refused by its size.

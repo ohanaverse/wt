@@ -206,21 +206,38 @@ func TestUnreachableNamesTheAddressTried(t *testing.T) {
 }
 
 // TestUnauthorizedIsTyped pins that a 401 becomes *UnauthorizedError whose
-// text points at the token file rather than echoing the server's body.
+// text points at the token file rather than echoing the server's body, and
+// the source: the file it read and where that came from.
 func TestUnauthorizedIsTyped(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		apiErr(w, 401, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
 	}))
 	defer s.Close()
-	_, err := New(Endpoint{URL: s.URL, Token: tok}).Ping(ctx())
+	_, err := New(Endpoint{URL: s.URL, Token: tok, TokenFile: "/f", TokenSource: modelping.TokenSourceConfig}).Ping(ctx())
 	var ue *UnauthorizedError
 	if !errors.As(err, &ue) {
 		t.Fatalf("err = %v, want *UnauthorizedError", err)
 	}
 	want := "model server at " + strings.TrimPrefix(s.URL, "http://") + " refused the token (" + modelapi.MsgUnauthorized +
-		") — check token_file under [model-server] in config.toml and that the server was started with the same token"
+		") from /f (config token_file) — if the server's token was rotated, get the new one: on the server host run `wt-model token copy-to THIS-HOST`, or here `wt token import`; if not, check token_file under [model-server] in config.toml and that the server was started with the same token"
 	if err.Error() != want {
 		t.Errorf("text = %q\nwant %q", err.Error(), want)
+	}
+}
+
+// TestStatusErrFillsTheTokenSource pins that a 401 on an ordinary call (the
+// catalog, through do and statusErr) carries the endpoint's token file,
+// source and local mode, like the one from Ping. Why: the two paths are
+// separate code and both feed user-visible rotation recovery.
+func TestStatusErrFillsTheTokenSource(t *testing.T) {
+	f := newFixture(t)
+	f.mux.HandleFunc("GET /control/v1/catalog", func(w http.ResponseWriter, _ *http.Request) {
+		apiErr(w, 401, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
+	})
+	_, err := New(Endpoint{URL: f.URL, Token: tok, TokenFile: "/f", TokenSource: modelping.TokenSourceEnvFile, Local: true}).Catalog(ctx())
+	var ue *modelping.UnauthorizedError
+	if !errors.As(err, &ue) || ue.TokenFile != "/f" || ue.Source != modelping.TokenSourceEnvFile || !ue.Local {
+		t.Fatalf("err = %v, want a *UnauthorizedError carrying /f, the env-file source and local mode", err)
 	}
 }
 

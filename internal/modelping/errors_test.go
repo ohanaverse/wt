@@ -68,6 +68,42 @@ func TestErrorTextsAreByteForByte(t *testing.T) {
 	}
 }
 
+// TestUnauthorizedErrorWordsTheSource pins the remote and local 401 texts:
+// no source keeps the old host text; file and literal sources name their
+// origin, and local mode gets host recovery instead of a refused import.
+// Why: the way out must work on both a remote client and a one-machine setup.
+func TestUnauthorizedErrorWordsTheSource(t *testing.T) {
+	head := "model server at 127.0.0.1:8787 refused the token (" + modelapi.MsgUnauthorized + ")"
+	rot := " — if the server's token was rotated, get the new one: on the server host run `wt-model token copy-to THIS-HOST`, or here `wt token import`; if not, "
+	cases := []struct {
+		name string
+		e    UnauthorizedError
+		want string
+	}{
+		{"config", UnauthorizedError{Addr: "127.0.0.1:8787", TokenFile: "/h/remote-model-server.token", Source: TokenSourceConfig},
+			head + " from /h/remote-model-server.token (config token_file)" + rot + "check token_file under [model-server] in config.toml and that the server was started with the same token"},
+		{"env file", UnauthorizedError{Addr: "127.0.0.1:8787", TokenFile: "/h/t", Source: TokenSourceEnvFile},
+			head + " from /h/t (WT_MODEL_TOKEN_FILE)" + rot + "check the file WT_MODEL_TOKEN_FILE names and that the server was started with the same token"},
+		{"local config", UnauthorizedError{Addr: "127.0.0.1:8787", TokenFile: "/h/server.token", Source: TokenSourceConfig, Local: true},
+			head + " from /h/server.token (config token_file) — if the server's token was rotated, run `wt-model token status` on this machine, then `wt-model restart` if its token file is newer; make this token source match and relaunch this session; if not, check token_file under [model-server] in config.toml and that the server was started with the same token"},
+		{"literal", UnauthorizedError{Addr: "127.0.0.1:8787", Source: TokenSourceEnvLiteral},
+			head + " from WT_MODEL_TOKEN — unset it to use the token file under [model-server], or set it to the server's current token"},
+		{"no source keeps the old text", UnauthorizedError{Addr: "127.0.0.1:8787"},
+			head + " — check token_file under [model-server] in config.toml and that the server was started with the same token"},
+		{"a file source without a file keeps the old text", UnauthorizedError{Addr: "127.0.0.1:8787", Source: TokenSourceConfig},
+			head + " — check token_file under [model-server] in config.toml and that the server was started with the same token"},
+	}
+	for _, c := range cases {
+		if got := c.e.Error(); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	dirty := UnauthorizedError{Addr: "h:1", TokenFile: "/p\x1b[31m\nx", Source: TokenSourceConfig}
+	if strings.ContainsAny(dirty.Error(), "\x1b\n") {
+		t.Errorf("control characters survived: %q", dirty.Error())
+	}
+}
+
 // TestAddrNeverEchoesTheURL pins Addr's fail-closed display: an '@' url shows
 // the placeholder whole, a url with no host shows the fixed no-host stand-in,
 // and an ordinary one shows only its host:port — never a piece of the raw url.
