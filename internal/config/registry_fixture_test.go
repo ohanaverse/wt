@@ -370,7 +370,7 @@ func TestTypedReaderLoadsTheWrittenFixture(t *testing.T) {
 	}
 	wantAliases := []Alias{
 		{ID: "alias/written-single", Targets: []AliasTarget{{Model: "openrouter/written-fixture:cloud", Order: 1}}},
-		{ID: "alias/written-group", Targets: []AliasTarget{
+		{ID: "alias/written-group", ContextWindow: 65536, Targets: []AliasTarget{
 			{Model: "openrouter/written-fixture:cloud", Order: 1},
 			{Model: "ollama/written-fixture:int", Order: 2},
 		}},

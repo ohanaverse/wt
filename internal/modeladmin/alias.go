@@ -31,6 +31,12 @@ type AliasRequest struct {
 	// existing override), 0 clears it, a positive n sets it. It is judged
 	// by CheckAlias (a whole number from 1 up to math.MaxInt32, or 0).
 	ContextWindow *int
+	// KeepTargets marks a window-only set (`alias set <alias> --context-window
+	// N` with no --target): the request leaves the targets of an alias that
+	// exists as they are. Targets is then filled by KeepStoredTargets, which
+	// the writer calls again over the document it holds under the lock, so a
+	// target change made since the caller's read is kept and never restored.
+	KeepTargets bool
 	// Guard, when set, is called inside SetAlias's apply with the document's
 	// rows (RegistryDoc.RefConfig, which carries each model's provider,
 	// model_name and context_window) after the shape checks pass; an error
@@ -103,6 +109,38 @@ func ConfigWithAlias(cfg *config.Config, r AliasRequest) (*config.Config, config
 	return &out, a
 }
 
+// KeepStoredTargets is r with its Targets taken from the alias r.ID in cfg,
+// for a request that names a window and no target (KeepTargets): the stored
+// targets and their orders, so only the window changes. It refuses what a
+// window cannot stand on: an alias cfg does not have (the message says to
+// pass --target to create it), a redirect (its targets are another alias's)
+// and an alias malformed in a way the window does not explain (its targets
+// cannot be trusted as read: restate them with --target, or, for a fault
+// outside the targets, which restating them cannot repair, edit the alias by
+// hand or remove it). An alias whose only fault is its context_window is
+// accepted, since the request repairs it.
+func KeepStoredTargets(cfg *config.Config, r AliasRequest) (AliasRequest, error) {
+	cur, ok := cfg.AliasByID(r.ID)
+	switch {
+	case !ok:
+		return r, fmt.Errorf("alias %q does not exist: pass --target ID[:ORDER] to create it", r.ID)
+	case cur.RedirectTo != "":
+		return r, fmt.Errorf("alias %q is a redirect to %q (#687); set %s's targets instead", r.ID, cur.RedirectTo, cur.RedirectTo)
+	case cur.Malformed != "" && !strings.Contains(cur.Malformed, "context_window must be"):
+		// Malformed holds the first fault. A fault in the targets (readAlias
+		// words each "targets..." or "target ...") is repaired by restating
+		// them; any other (an unknown key, a bad notes or id) survives that,
+		// and restating would only meet stillMalformed's refusal, so say that
+		// remedy now.
+		if strings.HasPrefix(cur.Malformed, "targets") || strings.HasPrefix(cur.Malformed, "target ") {
+			return r, fmt.Errorf("alias %q is malformed (%s), so its stored targets cannot be kept: restate them with --target ID[:ORDER]", r.ID, cur.Malformed)
+		}
+		return r, fmt.Errorf("alias %q is malformed (%s), which restating its targets with --target cannot repair: edit the alias in %s by hand, or run `wt-model alias rm %s`", r.ID, cur.Malformed, config.RegistryPath(), r.ID)
+	}
+	r.Targets = slices.Clone(cur.Targets)
+	return r, nil
+}
+
 // CheckAlias refuses an alias request that the registry writer would refuse,
 // before anything is asked or written: its shape (an id alias/<name>, at
 // least one target, none twice, orders from 1) and the cross-table rules
@@ -134,6 +172,13 @@ func CheckAlias(cfg *config.Config, r AliasRequest) error {
 // another program removed since the caller's check is refused here too.
 func SetAlias(r AliasRequest) (changed bool, err error) {
 	return config.UpdateRegistry(func(d *config.RegistryDoc) error {
+		r := r
+		if r.KeepTargets {
+			var err error
+			if r, err = KeepStoredTargets(d.RefConfig(), r); err != nil {
+				return err
+			}
+		}
 		if err := CheckAlias(d.RefConfig(), r); err != nil {
 			return err
 		}
@@ -154,8 +199,14 @@ func SetAlias(r AliasRequest) (changed bool, err error) {
 				return err
 			}
 		}
-		if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
-			return err
+		// A window-only request holds the stored targets as the reader gives
+		// them (an omitted order read as the position), so writing them back
+		// would only add `order` keys the file never had: they stay as the
+		// file spells them.
+		if !r.KeepTargets {
+			if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
+				return err
+			}
 		}
 		if r.ContextWindow != nil {
 			if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
@@ -191,7 +242,7 @@ func stillMalformed(after config.Alias, r AliasRequest, verb string) error {
 		again = "set it again"
 	}
 	if r.ContextWindow == nil && strings.Contains(after.Malformed, "context_window must be") {
-		fix := "give the file's alias a context_window N, or run `wt-model alias set " + r.ID + " --target ID... --context-window N`, restating every target"
+		fix := "give the file's alias a context_window N, or run `wt-model alias set " + r.ID + " --context-window N`"
 		if verb == "set" {
 			fix = AliasSetWindowFix
 		}
@@ -259,7 +310,7 @@ func SetAliases(reqs []AliasRequest) (changed []string, err error) {
 	var ids []string
 	wrote, err := config.UpdateRegistry(func(d *config.RegistryDoc) error {
 		var err error
-		ids, err = applyAliasRequests(d, reqs)
+		ids, err = applyAliasRequests(d, reqs, "apply")
 		return err
 	})
 	if err != nil {
@@ -277,6 +328,14 @@ func SetAliases(reqs []AliasRequest) (changed []string, err error) {
 // change and refuses what it would refuse, in the same words. Guards are not
 // run: they re-check approvals a dry run never asks for.
 func PlanAliases(reqs []AliasRequest) (changed []string, err error) {
+	return PlanAliasesAs(reqs, "apply")
+}
+
+// PlanAliasesAs is PlanAliases for the command that would do the write: verb
+// is "apply" (SetAliases) or "set" (SetAlias, whose refusals word their
+// remedy with the verb `alias set` uses), so a dry run of either gives the
+// real run's instructions.
+func PlanAliasesAs(reqs []AliasRequest, verb string) (changed []string, err error) {
 	if err := refuseDuplicateIDs(reqs); err != nil {
 		return nil, err
 	}
@@ -289,7 +348,7 @@ func PlanAliases(reqs []AliasRequest) (changed []string, err error) {
 		r.Guard = nil
 		plain[i] = r
 	}
-	return applyAliasRequests(d, plain)
+	return applyAliasRequests(d, plain, verb)
 }
 
 // refuseDuplicateIDs refuses a call that names one alias id twice.
@@ -310,10 +369,16 @@ func refuseDuplicateIDs(reqs []AliasRequest) error {
 // targets rewritten. An alias still malformed after its rewrite (its fault is
 // outside the targets, which SetAliasTargets keeps) is refused, naming the
 // fault and the remedy, so nothing is reported as set that was not repaired.
-// It is pure over d.
-func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest) ([]string, error) {
+// verb words that refusal (see stillMalformed). It is pure over d.
+func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest, verb string) ([]string, error) {
 	var ids []string
 	for _, r := range reqs {
+		if r.KeepTargets {
+			var err error
+			if r, err = KeepStoredTargets(d.RefConfig(), r); err != nil {
+				return nil, err
+			}
+		}
 		if err := CheckAlias(d.RefConfig(), r); err != nil {
 			return nil, err
 		}
@@ -334,8 +399,12 @@ func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest) ([]string, e
 				return nil, err
 			}
 		}
-		if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
-			return nil, err
+		// A window-only request keeps the stored targets as the file spells
+		// them, as SetAlias does.
+		if !r.KeepTargets {
+			if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
+				return nil, err
+			}
 		}
 		if r.ContextWindow != nil {
 			if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
@@ -343,7 +412,7 @@ func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest) ([]string, e
 			}
 		}
 		after, _ := d.RefConfig().AliasByID(r.ID)
-		if err := stillMalformed(after, r, "apply"); err != nil {
+		if err := stillMalformed(after, r, verb); err != nil {
 			return nil, err
 		}
 		if !had || before.Malformed != "" || !slices.Equal(before.Targets, after.Targets) || before.ContextWindow != after.ContextWindow {

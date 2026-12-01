@@ -618,3 +618,34 @@ func TestContextWindowAboveInt32Refused(t *testing.T) {
 		t.Fatalf("MaxInt32 window: %v", err)
 	}
 }
+
+// TestAliasContextWindowIsWrittenInTheFixtureLayout pins the writer's layout
+// of an alias's own window against the cross-language fixture (#779): the
+// fixture's alias/written-group holds `context_window` after its `targets`
+// array, so removing the key from a copy of the fixture and setting it again
+// through RegistryDoc.SetAliasContextWindow must give back the fixture's bytes,
+// and setting the value it already has is a no-op write. A writer that put the
+// key before targets (as the hand-written sample does) or reflowed the targets
+// would rewrite every alias the next time wt wrote the registry.
+func TestAliasContextWindowIsWrittenInTheFixtureLayout(t *testing.T) {
+	fixture := readFile(t, "../../../docs/contracts/registry.written.sample.toml")
+	if strings.Count(fixture, "context_window = 65536\n") != 1 {
+		t.Fatal("the written fixture must hold one alias context_window = 65536")
+	}
+	path := scratchRegistry(t, strings.Replace(fixture, "context_window = 65536\n", "", 1))
+	changed, err := UpdateRegistry(func(d *RegistryDoc) error {
+		return d.SetAliasContextWindow("alias/written-group", 65536)
+	})
+	if err != nil || !changed {
+		t.Fatalf("UpdateRegistry = (%v, %v), want (true, nil)", changed, err)
+	}
+	if got := readFile(t, path); got != fixture {
+		t.Errorf("the writer's layout differs from the fixture:\n%s", got)
+	}
+	changed, err = UpdateRegistry(func(d *RegistryDoc) error {
+		return d.SetAliasContextWindow("alias/written-group", 65536)
+	})
+	if err != nil || changed {
+		t.Fatalf("the same window again = (%v, %v), want (false, nil)", changed, err)
+	}
+}

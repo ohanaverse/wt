@@ -95,8 +95,7 @@ func (a *Alias) UnmarshalTOML(v any) error {
 // twice, or a redirect_to "alias/<name>" (never both), an optional `notes`
 // string (ignored, not stored; #691), an optional context_window (a whole
 // number of tokens from 1, never on a redirect), and no key but these.
-func readAlias(v any) Alias {
-	var a Alias
+func readAlias(v any) (a Alias) {
 	m, ok := v.(map[string]any)
 	if !ok {
 		a.Malformed = "an alias is not a table"
@@ -131,13 +130,22 @@ func readAlias(v any) Alias {
 		}
 	}
 	_, isRedirect := m["redirect_to"]
+	// A malformed window is named last: Malformed holds the first fault, and
+	// a request that only sets the window (modeladmin.KeepStoredTargets) keeps
+	// the stored targets, so it must see a target fault before a window one.
+	windowFault := false
+	defer func() {
+		if windowFault {
+			fault("context_window must be a positive whole number of tokens")
+		}
+	}()
 	if w, hasWindow := m["context_window"]; hasWindow {
 		n, ok := w.(int64)
 		switch {
 		case isRedirect:
 			fault("a redirect holds no context_window")
 		case !ok || n < 1 || n > math.MaxInt32:
-			fault("context_window must be a positive whole number of tokens")
+			windowFault = true
 		default:
 			a.ContextWindow = int(n)
 		}

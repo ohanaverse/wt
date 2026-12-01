@@ -28,7 +28,9 @@ func registryAlias(t *testing.T, id string) config.Alias {
 	return a
 }
 
-// TestAliasSetContextWindow pins `alias set --context-window`: a dry run
+// TestAliasSetContextWindow pins `alias set --target ID... --context-window N`
+// (the window with its targets restated; the window-only form is
+// alias_window_only_test.go's): a dry run
 // prints `context: <old> -> <new>` with the new effective window and changes
 // nothing, the real run writes the key, setting targets without the flag keeps
 // it, 0 clears it (which shrinks the window back to the derived one, so it
@@ -168,7 +170,7 @@ func TestAliasSetMarksADefaultWindow(t *testing.T) {
 // the registry (PR 1 refused it): a new alias gets it, the dry run shows the
 // `context:` change, the same file again is `no change`, a different value is
 // a change, and an entry without the key over a stored override keeps it (apply
-// is additive and never removes: clearing is `alias set <alias> --target ID... --context-window 0`),
+// is additive and never removes: clearing is `alias set <alias> --context-window 0`),
 // with the dry run showing the window kept. The override-above-target note goes
 // to stderr once per alias that earns one.
 func TestAliasApplyReadsContextWindow(t *testing.T) {
@@ -177,7 +179,11 @@ func TestAliasApplyReadsContextWindow(t *testing.T) {
 		"[[aliases]]\nid = \"alias/b\"\ntargets = [{ model = \"openrouter/big\" }]\n")
 	before := mustRead(t, path)
 	out, errOut, err := execAlias(t, h, "alias", "apply", file, "--dry-run")
-	if err != nil || !strings.Contains(out, "context: - -> 1000000\n") || !strings.Contains(out, "context: - -> 262144\n") || errOut != "" {
+	// The dry run prints the same override note as the real run (#779): the
+	// advice that the 1,000,000 is above the target has to arrive before the
+	// write, since the docs say to start with --dry-run. It is stderr, once,
+	// for alias/a only (alias/b has no override).
+	if err != nil || !strings.Contains(out, "context: - -> 1000000\n") || !strings.Contains(out, "context: - -> 262144\n") || errOut != aliasWindowNote {
 		t.Fatalf("dry run: err %v stdout %q stderr %q", err, out, errOut)
 	}
 	if mustRead(t, path) != before {
@@ -261,6 +267,66 @@ targets = [{ model = "openrouter/small" }]
 	applyOut, applyErr, err := execAlias(t, h, "alias", "apply", writeAliasFile(t, out))
 	if err != nil || applyOut != "no change: alias/a\nno change: alias/b\n" || applyErr != "" || *syncs != 0 || mustRead(t, path) != before {
 		t.Fatalf("apply: err %v stdout %q stderr %q syncs %d", err, applyOut, applyErr, *syncs)
+	}
+}
+
+// TestAliasListTOMLRoundTripsIntoAFreshRegistry pins the capture-and-apply
+// round trip of #782: `list --toml` over a registry whose alias has an
+// override, applied by `alias apply` into a different registry that holds the
+// models and no alias, gives the same override (and the same targets and
+// orders) back, and an alias without one stays without. If the export dropped
+// the key or apply refused it, the second machine would silently get the
+// derived window.
+func TestAliasListTOMLRoundTripsIntoAFreshRegistry(t *testing.T) {
+	h, _, _ := aliasEnv(t, aliasRegistry+`
+[[aliases]]
+id = "alias/a"
+targets = [{ model = "openrouter/big", order = 1 }, { model = "openrouter/small", order = 2 }]
+context_window = 500000
+
+[[aliases]]
+id = "alias/b"
+targets = [{ model = "openrouter/small" }]
+`)
+	exported, errOut, err := execAlias(t, h, "alias", "list", "--toml")
+	if err != nil || errOut != "" || !strings.Contains(exported, "context_window = 500000") {
+		t.Fatalf("list --toml: %v\n%s%s", err, exported, errOut)
+	}
+	// A fresh registry: the same models, no alias.
+	h2, _, _ := aliasEnv(t, aliasRegistry)
+	if fresh, lerr := config.Load(); lerr != nil || len(fresh.Aliases) != 0 {
+		t.Fatalf("the fresh registry holds aliases: %v %+v", lerr, fresh.Aliases)
+	}
+	out, errOut, err := execAlias(t, h2, "alias", "apply", writeAliasFile(t, exported))
+	if err != nil || !strings.HasPrefix(out, "set alias: alias/a\nset alias: alias/b\n") {
+		t.Fatalf("apply: err %v stdout %q stderr %q", err, out, errOut)
+	}
+	a, b := registryAlias(t, "alias/a"), registryAlias(t, "alias/b")
+	if a.Malformed != "" || a.ContextWindow != 500000 || len(a.Targets) != 2 || a.Targets[0].Model != "openrouter/big" || a.Targets[1].Model != "openrouter/small" || a.Targets[1].Order != 2 {
+		t.Errorf("alias/a came back as %+v", a)
+	}
+	if b.ContextWindow != 0 || b.Malformed != "" {
+		t.Errorf("alias/b came back as %+v", b)
+	}
+	again, _, err := execAlias(t, h2, "alias", "list", "--toml")
+	if err != nil || again != exported {
+		t.Errorf("a second export differs (err %v):\n%s\nwant\n%s", err, again, exported)
+	}
+}
+
+// TestAliasApplyRefusesAContextWindowOnARedirect pins that the key is never
+// accepted on a redirect_to entry: the file is refused with exit 1 and
+// nothing is written.
+func TestAliasApplyRefusesAContextWindowOnARedirect(t *testing.T) {
+	h, _, path := aliasEnv(t, aliasRegistry)
+	before := mustRead(t, path)
+	file := writeAliasFile(t, "[[aliases]]\nid = \"alias/r\"\nredirect_to = \"alias/a\"\ncontext_window = 300000\n")
+	_, _, err := execAlias(t, h, "alias", "apply", file)
+	if err == nil || exitcode.Of(err) != 1 || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("err %v (exit %d)", err, exitcode.Of(err))
+	}
+	if mustRead(t, path) != before {
+		t.Fatal("a refused file changed the registry")
 	}
 }
 

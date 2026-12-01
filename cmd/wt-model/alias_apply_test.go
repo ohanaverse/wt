@@ -244,7 +244,7 @@ func TestAliasApplyRefusesAZeroWindowWithItsRemedy(t *testing.T) {
 	before := mustRead(t, path)
 	syncs := stubRouteSync(h, "")
 	for val, want := range map[string]string{
-		"0":  "apply never removes one: `alias set <alias> --target ID... --context-window 0`",
+		"0":  "apply never removes one: `alias set <alias> --context-window 0`",
 		"-5": "context_window must be a positive whole number of tokens",
 	} {
 		body := "[[aliases]]\nid = \"alias/bad\"\ncontext_window = " + val + "\ntargets = [{ model = \"openrouter/big\" }]\n"
@@ -259,6 +259,53 @@ func TestAliasApplyRefusesAZeroWindowWithItsRemedy(t *testing.T) {
 	}
 	if mustRead(t, path) != before || *syncs != 0 {
 		t.Fatalf("a refused file changed the registry (%v) or synced (%d)", mustRead(t, path) != before, *syncs)
+	}
+}
+
+// TestAliasApplyZeroWindowRemedyWithAnEarlierFault pins that the zero-window
+// remedy (#779) is not lost when the entry has another fault the reader
+// reports first (an unknown key, a bad id): the message names that fault and
+// still says apply never removes an override and what does, so fixing the
+// first fault does not lead to a second refusal that has to be learned.
+func TestAliasApplyZeroWindowRemedyWithAnEarlierFault(t *testing.T) {
+	h, _, path := aliasEnv(t, aliasRegistry)
+	before := mustRead(t, path)
+	for name, body := range map[string]string{
+		"unknown key": "[[aliases]]\nid = \"alias/bad\"\npriority = 3\ncontext_window = 0\ntargets = [{ model = \"openrouter/big\" }]\n",
+		"bad id":      "[[aliases]]\nid = \"nope\"\ncontext_window = 0\ntargets = [{ model = \"openrouter/big\" }]\n",
+	} {
+		_, _, err := execAlias(t, h, "alias", "apply", writeAliasFile(t, body))
+		if err == nil || exitcode.Of(err) != 1 || !strings.Contains(err.Error(), "apply never removes") || !strings.Contains(err.Error(), "`alias set <alias> --context-window 0`") {
+			t.Errorf("%s: err %v (exit %d), want the first fault and the zero-window remedy", name, err, exitcode.Of(err))
+		}
+		if err != nil && !strings.Contains(err.Error(), "aliases[0]") {
+			t.Errorf("%s: err %v does not name the entry", name, err)
+		}
+	}
+	// The earlier fault is still named, not replaced by the remedy.
+	_, _, err := execAlias(t, h, "alias", "apply", writeAliasFile(t, "[[aliases]]\nid = \"alias/bad\"\npriority = 3\ncontext_window = 0\ntargets = [{ model = \"openrouter/big\" }]\n"))
+	if err == nil || !strings.Contains(err.Error(), "priority") {
+		t.Errorf("the unknown key is not named: %v", err)
+	}
+	if mustRead(t, path) != before {
+		t.Fatal("a refused file changed the registry")
+	}
+}
+
+// TestAliasApplyRedirectWithAZeroWindowGetsNoUnusableRemedy pins that a file
+// entry that is a redirect and holds context_window = 0 is refused for the
+// redirect (a redirect holds no window), without the zero-window remedy:
+// `alias set <alias> --context-window 0` is refused for a redirect too, so
+// the advice could not be followed.
+func TestAliasApplyRedirectWithAZeroWindowGetsNoUnusableRemedy(t *testing.T) {
+	h, _, path := aliasEnv(t, aliasRegistry)
+	before := mustRead(t, path)
+	_, _, err := execAlias(t, h, "alias", "apply", writeAliasFile(t, "[[aliases]]\nid = \"alias/r\"\nredirect_to = \"alias/a\"\ncontext_window = 0\n"))
+	if err == nil || exitcode.Of(err) != 1 || !strings.Contains(err.Error(), "a redirect holds no context_window") || strings.Contains(err.Error(), "apply never removes") {
+		t.Fatalf("err %v (exit %d), want the redirect fault alone", err, exitcode.Of(err))
+	}
+	if mustRead(t, path) != before {
+		t.Fatal("a refused file changed the registry")
 	}
 }
 

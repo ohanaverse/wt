@@ -532,3 +532,41 @@ func TestAliasShrinkGuardRefusesWhenNothingWasApproved(t *testing.T) {
 		t.Fatalf("err = %v, want a refusal that nothing was approved", err)
 	}
 }
+
+// TestAliasShrinkGuardJudgesTheTargetsReadUnderTheLock pins the guard of a
+// window-only set: its request carries the stored targets from the first
+// read, and SetAlias reads them again under the lock, so the guard must judge
+// the targets the write will use. Clearing the override of alias/x on [big]
+// does not shrink; after another program re-points it to [small] it does, and
+// the write is refused.
+func TestAliasShrinkGuardJudgesTheTargetsReadUnderTheLock(t *testing.T) {
+	h, _, path := aliasEnv(t, aliasRegistry)
+	if _, _, err := execAlias(t, h, "alias", "set", "alias/x", "--target", "openrouter/big", "--context-window", "200000"); err != nil {
+		t.Fatal(err)
+	}
+	h.hostSet = false
+	cfg, err := h.hostConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := 0
+	req, err := modeladmin.KeepStoredTargets(cfg, modeladmin.AliasRequest{ID: "alias/x", ContextWindow: &zero, KeepTargets: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wc := modeladmin.AliasWindowChange(cfg, req); wc.Shrinks {
+		t.Fatalf("the first read shrinks: %+v", wc)
+	}
+	req.Guard = aliasShrinkGuard(req, false, false, 0, 0)
+	// Between the check and the write another program re-points the alias.
+	if _, err := modeladmin.SetAlias(modeladmin.AliasRequest{ID: "alias/x", Targets: []config.AliasTarget{{Model: "openrouter/small", Order: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	before := mustRead(t, path)
+	if _, err := modeladmin.SetAlias(req); err == nil || !strings.Contains(err.Error(), "the window changed since the check") {
+		t.Fatalf("err = %v, want the re-check refusal", err)
+	}
+	if got := mustRead(t, path); got != before {
+		t.Errorf("a refused write changed the registry:\n%s", got)
+	}
+}

@@ -398,7 +398,7 @@ when it is positive, else 262144. An alias row's is the smallest of its
 targets', never withheld (a target on the default counts at 262144 and the
 alias reads `default`); an `[[aliases]]` entry may carry its own
 `context_window` (a positive whole number), which replaces the derived value
-(source `set`) and is written by `wt-model alias set <alias> --target ID... --context-window N`
+(source `set`) and is written by `wt-model alias set <alias> [--target ID...] --context-window N`
 ([the alias commands](#wt-model-alias)). A native row that states no
 window has none: no `context`, no `context_source`, `-` in the picker. Claude Code reads it to declare
 `CLAUDE_CODE_MAX_CONTEXT_TOKENS` ([claude-wt.md](wt-agents/claude-wt.md#context-window-of-a-gateway-model)).
@@ -498,6 +498,7 @@ hold several; `config.AliasFault`). An alias id never equals a model id, and pro
 wt-model alias list [--json]
 wt-model alias list --toml
 wt-model alias set <alias/name> --target ID[:ORDER]... [--context-window N] [--accept-smaller-window] [--dry-run]
+wt-model alias set <alias/name> --context-window N [--accept-smaller-window] [--dry-run]   # an existing alias, targets kept
 wt-model alias apply <file> [--dry-run] [--accept-smaller-window]
 wt-model alias rename <alias/old> <alias/new> [--dry-run]
 wt-model alias rm <alias/name>... | --finished [--yes] [--force-in-use]
@@ -556,17 +557,32 @@ write, so the preview says what the write does.
 
 `--context-window N` gives the alias its own window in tokens (a whole number
 from 1; a negative or too large value is a plain error, exit 1), which replaces
-the smallest-of-targets window. `set` replaces the whole target list and needs
-at least one `--target`, so to change only the window read the current targets
-(`alias list`, or `alias list --toml`) and restate them. **Install gate:** an
-older `wt-model` freezes an alias holding a key it does not know, so install
-this build on every machine that reads the registry (and restart `wt-model
-serve`) before the first override is written. `0` removes the override. Left out, a set keeps
+the smallest-of-targets window. `0` removes the override. Left out, a set keeps
 the override the alias already holds, so re-pointing the targets never drops
-it. The shrink rule above compares effective windows, so lowering an override,
+it. With `--target`, `set` replaces the whole target list; **without
+`--target`** the form `alias set <alias> --context-window N` changes only the
+window of an alias that exists and keeps its stored targets and their orders
+(restating every target to change one number invites a typo that re-points
+live routing); its targets array is not rewritten at all, so an `order` the file
+leaves out stays out. It refuses, exit 1 and nothing changed, an alias that does
+not exist (`alias "alias/x" does not exist: pass --target ID[:ORDER] to create
+it`), a redirect, an alias malformed in a way the window does not explain (a
+fault in its targets: restate them with `--target`; a fault elsewhere in the
+alias table, such as an unknown key: edit it by hand or `alias rm`, since
+restating the targets cannot repair that) and a call with neither `--target`
+nor `--context-window`. It has the dry run, the shrink
+question and the exit 3 of any set, and it repairs an alias whose only fault is
+a malformed `context_window`. **Install gate:** an older `wt-model` freezes an
+alias holding a key it does not know, so install this build on every machine
+that reads the registry (and restart `wt-model serve`) before the first
+override is written. The shrink rule above compares effective windows, so lowering an override,
 or removing a 500000 one that leaves a 262144 window, asks. The dry run's
 `context: <old> -> <new>` line shows both windows, a `*` marking one that rests
-on the default. An override **above** the smallest target window is written
+on the default, and a dry run refuses what the real run refuses (an alias
+malformed outside its targets included, in the real run's words) and prints the
+override note below too, so the advice arrives before the write; on an alias the
+real run would leave alone it prints `no change: <id>` and the footer, and no
+note. An override **above** the smallest target window is written
 (you may know better than the registry) and one stderr line says which target
 limits it: `wt-model: note: alias/x: 1,000,000 is above target openrouter/big
 at 262,144; a session may compact too late on it`, exit 0. When that target
@@ -610,6 +626,14 @@ targets = [
     { model = "openrouter/example-large", order = 1 },
     { model = "openrouter/example-small", order = 2 },
 ]
+
+[[aliases]]
+id = "alias/example-fast"
+context_window = 200000
+targets = [
+    { model = "openrouter/example-small" },
+    { model = "openrouter/example-large" },
+]
 ```
 
 Every alias is checked first, as `set` checks it (a target must already be a
@@ -639,8 +663,8 @@ written as `set --context-window N` is, and the entry is `no change` only when
 its targets and that number equal the registry's. An entry **without** the key
 keeps the override the registry holds (the dry run's `context:` line shows it
 unchanged); apply is additive and never removes one, so clearing is `alias set <alias>
---target ID... --context-window 0`. The same override note is printed on stderr for each
-changed alias that earns one, and `list --toml` prints `context_window` after
+--context-window 0`. The same override note is printed on stderr for each
+changed alias that earns one (by `--dry-run` too), and `list --toml` prints `context_window` after
 `targets` for an alias that has one, so `apply` of its output is a no-op.
 When any window gets smaller, **one** question
 names every such alias and asks y/N (default No); `--accept-smaller-window`
@@ -1127,7 +1151,7 @@ text).
 out), a Targets field, written as `wt-model alias set --target` reads
 it: `model[:order], model[:order]`, a model id that itself ends in `:<digits>`
 read whole, and a Window field, the alias's own `context_window` in tokens
-(`wt-model alias set --context-window`). `Ctrl+S` saves; `Enter` on Targets or
+(the same override as `wt-model alias set <alias> --context-window`). `Ctrl+S` saves; `Enter` on Targets or
 Window does too; `Tab` and `Shift+Tab`
 move; `Esc` cancels. The Window field is pre-filled with the override the alias
 holds (empty when it has none). A whole number from 1 sets it; `0` clears it;

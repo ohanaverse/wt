@@ -155,6 +155,7 @@ targets = [
     { model = "openrouter/written-fixture:cloud", order = 1 },
     { model = "ollama/written-fixture:int", order = 2 },
 ]
+context_window = 65536
 
 [[aliases]]
 id = "alias/written-old"

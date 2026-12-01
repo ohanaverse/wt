@@ -1,6 +1,7 @@
 package modeladmin
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -420,8 +421,8 @@ targets = [{ model = "openrouter/missing" }]
 // TestApplyAliasesMalformedWindowNamesTheRepair pins the message when a
 // hand-written malformed context_window freezes an alias and the request
 // names no window: the rewrite of the targets keeps the bad key, so the
-// refusal must name the way out (a window in the file or `alias set
-// --context-window`, 0 removing it), not only a hand edit or `alias rm`. A
+// refusal must name the way out (a window in the file or `alias set <alias>
+// --context-window N`, 0 removing it), not only a hand edit or `alias rm`. A
 // request that names a window repairs it.
 func TestApplyAliasesMalformedWindowNamesTheRepair(t *testing.T) {
 	scratchRegistry(t, aliasRegistry+`
@@ -466,5 +467,149 @@ priority = 1
 	}
 	if read(t, path) != before {
 		t.Fatal("a refused set changed the registry")
+	}
+}
+
+// TestSetAliasKeepTargetsReadsTheTargetsUnderTheLock pins the window-only set
+// at the writer (#779): a KeepTargets request carries stale targets from the
+// caller's read, and SetAlias resolves the stored ones again inside the write,
+// so a target change made in between is kept and only the window is written;
+// PlanAliases says the same over a copy; an alias that is missing, a redirect
+// and one malformed outside its window are refused with nothing written.
+func TestSetAliasKeepTargetsReadsTheTargetsUnderTheLock(t *testing.T) {
+	path := scratchRegistry(t, aliasRegistry)
+	if _, err := SetAlias(AliasRequest{ID: "alias/a", Targets: targets("openrouter/big", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	stale := AliasRequest{ID: "alias/a", Targets: targets("openrouter/big", 1), ContextWindow: intp(400000), KeepTargets: true}
+	// Another program re-points the alias after the caller read it.
+	if _, err := SetAlias(AliasRequest{ID: "alias/a", Targets: targets("openrouter/small", 1)}); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := PlanAliases([]AliasRequest{stale})
+	if err != nil || len(changed) != 1 || changed[0] != "alias/a" {
+		t.Fatalf("plan: %v %v", changed, err)
+	}
+	before, _ := os.ReadFile(path)
+	if ok, err := SetAlias(stale); err != nil || !ok {
+		t.Fatalf("set: %v %v", ok, err)
+	}
+	a, _ := loadCfg(t).AliasByID("alias/a")
+	if a.ContextWindow != 400000 || len(a.Targets) != 1 || a.Targets[0].Model != "openrouter/small" {
+		t.Fatalf("alias = %+v, want the window written over the targets the file held", a)
+	}
+	after, _ := os.ReadFile(path)
+	if string(before) == string(after) {
+		t.Fatal("nothing written")
+	}
+	for name, req := range map[string]AliasRequest{
+		"missing": {ID: "alias/none", ContextWindow: intp(5000), KeepTargets: true},
+	} {
+		if _, err := SetAlias(req); err == nil || !strings.Contains(err.Error(), "does not exist") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := PlanAliases([]AliasRequest{req}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+			t.Errorf("%s plan: %v", name, err)
+		}
+	}
+	if now, _ := os.ReadFile(path); string(now) != string(after) {
+		t.Fatal("a refused request wrote the registry")
+	}
+}
+
+// TestKeepStoredTargetsRefusesASecondFault pins that an alias whose
+// context_window is malformed is accepted only when that is its one fault: a
+// target field readAlias would normalise (an unreadable order here) is named
+// in Malformed first, so the stored targets are not kept and rewritten, and
+// the file is unchanged.
+func TestKeepStoredTargetsRefusesASecondFault(t *testing.T) {
+	path := scratchRegistry(t, aliasRegistry+`
+[[aliases]]
+id = "alias/w"
+context_window = "big"
+targets = [{ model = "openrouter/big" }, { model = "openrouter/small" }]
+
+[[aliases]]
+id = "alias/v"
+context_window = "big"
+targets = [{ model = "openrouter/big", order = "first" }, { model = "openrouter/small", order = 1 }]
+`)
+	before := read(t, path)
+	// The window is the only fault: the window-only set repairs it.
+	if _, err := KeepStoredTargets(loadCfg(t), AliasRequest{ID: "alias/w", ContextWindow: intp(200000), KeepTargets: true}); err != nil {
+		t.Fatalf("window-only fault refused: %v", err)
+	}
+	req := AliasRequest{ID: "alias/v", ContextWindow: intp(200000), KeepTargets: true}
+	if _, err := KeepStoredTargets(loadCfg(t), req); err == nil || !strings.Contains(err.Error(), "targets[0].order") {
+		t.Fatalf("err = %v, want the target fault named", err)
+	}
+	if _, err := SetAlias(req); err == nil || !strings.Contains(err.Error(), "targets[0].order") {
+		t.Fatalf("set err = %v, want the target fault named", err)
+	}
+	if read(t, path) != before {
+		t.Fatal("a refused set changed the registry")
+	}
+}
+
+// TestKeepStoredTargetsNamesTheRemedyThatCanWork pins the window-only set's
+// refusal over an alias malformed beyond its window: a fault in the targets
+// says to restate them with --target (that repairs it), a fault elsewhere in
+// the alias table (an unknown key, a non-string notes) says to edit it by hand
+// or run alias rm, since restating the targets would pass this check and then
+// be refused for the same fault.
+func TestKeepStoredTargetsNamesTheRemedyThatCanWork(t *testing.T) {
+	scratchRegistry(t, aliasRegistry+`
+[[aliases]]
+id = "alias/t"
+targets = [{ model = "openrouter/big", order = "first" }]
+
+[[aliases]]
+id = "alias/k"
+targets = [{ model = "openrouter/big" }]
+priority = 3
+
+[[aliases]]
+id = "alias/n"
+targets = [{ model = "openrouter/big" }]
+notes = 5
+`)
+	cfg := loadCfg(t)
+	_, err := KeepStoredTargets(cfg, AliasRequest{ID: "alias/t", ContextWindow: intp(200000), KeepTargets: true})
+	if err == nil || !strings.Contains(err.Error(), "restate them with --target") {
+		t.Errorf("target fault: err = %v, want the --target remedy", err)
+	}
+	for _, id := range []string{"alias/k", "alias/n"} {
+		_, err := KeepStoredTargets(cfg, AliasRequest{ID: id, ContextWindow: intp(200000), KeepTargets: true})
+		if err == nil || strings.Contains(err.Error(), "restate them") || !strings.Contains(err.Error(), "by hand") || !strings.Contains(err.Error(), "alias rm "+id) {
+			t.Errorf("%s: err = %v, want the by-hand and alias rm remedy, not --target", id, err)
+		}
+	}
+}
+
+// TestSetAliasWindowOnlyDoesNotRewriteTheTargets pins at the writer that a
+// KeepTargets request writes the window and leaves the targets array as the
+// file spells it (omitted orders stay omitted), and that PlanAliasesAs says
+// so: an alias already holding the window is no change.
+func TestSetAliasWindowOnlyDoesNotRewriteTheTargets(t *testing.T) {
+	path := scratchRegistry(t, aliasRegistry+`
+[[aliases]]
+id = "alias/o"
+targets = [{ model = "openrouter/big" }, { model = "openrouter/small" }]
+`)
+	req := AliasRequest{ID: "alias/o", ContextWindow: intp(500000), KeepTargets: true}
+	if changed, err := PlanAliasesAs([]AliasRequest{req}, "set"); err != nil || !slices.Equal(changed, []string{"alias/o"}) {
+		t.Fatalf("plan before = %v, %v", changed, err)
+	}
+	if changed, err := SetAlias(req); err != nil || !changed {
+		t.Fatalf("set = %v, %v", changed, err)
+	}
+	if strings.Contains(read(t, path), "order") {
+		t.Fatalf("the targets were rewritten with orders:\n%s", read(t, path))
+	}
+	if changed, err := PlanAliasesAs([]AliasRequest{req}, "set"); err != nil || len(changed) != 0 {
+		t.Fatalf("plan after = %v, %v, want no change", changed, err)
+	}
+	if changed, err := SetAlias(req); err != nil || changed {
+		t.Fatalf("repeat set = %v, %v, want no change", changed, err)
 	}
 }

@@ -5,8 +5,9 @@
 # target's position in the list. notes is accepted and ignored. context_window
 # (a positive whole number of tokens) is the alias's own window; an alias
 # without the key keeps the one the registry already holds, and apply never
-# removes it (`wt-model alias set <alias> --target ID... --context-window 0` does;
-# set restates the target list, so give every target).
+# removes it (`wt-model alias set <alias> --context-window 0` does;
+# `set` without --target keeps an existing alias's targets; with --target it
+# replaces the whole list).
 # apply creates no models and removes no alias absent from the file.
 #
 # The model ids are placeholders: register your own models first, then point
