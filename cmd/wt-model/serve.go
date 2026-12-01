@@ -105,6 +105,16 @@ database that was wiped is repopulated the next time wt-model serve starts
 (a proxy restart keeps its database rows and runs no sync). What that sync
 changes or warns about is printed on stderr; a failure there is a warning
 and serving goes on.
+A price refresh is off unless the same config.toml says
+
+  [cloud_sync]
+  price_refresh = "6h"
+
+(1h to 168h, read once at start): serve then runs the OpenRouter flow of
+'wt-model cloud-sync' every interval, the first run two minutes after the
+start, and logs one "wt-model: price refresh:" line per fact on stderr.
+It reads only OpenRouter's list and approves no removal: a plan that
+removes a model is refused whole and the log names the dry run to review.
 The subscription passthrough (the gateway's header mode: a request carrying
 x-wt-model-token forwards the client's own claude.ai login, the owner's own
 login only) is off unless the wt-model home's config.toml says
@@ -200,6 +210,14 @@ Exit codes:
 				}
 				return config.ConfigError(&config.ProxyHomeError{Err: err})
 			}
+			// The scheduled price refresh is opt-in: [cloud_sync]
+			// price_refresh, read once here like the gateway table (the
+			// file parsed a moment ago, so an error is the same refusal).
+			// A bad value is off with a warning after the announce line.
+			cs, csWarns, err := config.CloudSyncSettings()
+			if err != nil {
+				return config.ConfigError(&config.ProxyHomeError{Err: err})
+			}
 			// With the mode on, the proxy is checked for what would make a
 			// keyless anthropic/ row unsafe (decision 5), synchronously and
 			// bounded: a hazard keeps the mode off (the ping says so), a
@@ -279,6 +297,9 @@ Exit codes:
 				for _, w := range gwWarns {
 					fmt.Fprintln(cmd.ErrOrStderr(), "wt-model: warning: "+w)
 				}
+				for _, w := range csWarns {
+					fmt.Fprintln(cmd.ErrOrStderr(), "wt-model: warning: "+w)
+				}
 				if gateLine != "" {
 					fmt.Fprintln(cmd.ErrOrStderr(), gateLine)
 				}
@@ -295,6 +316,20 @@ Exit codes:
 								return hazards, err
 							},
 							srv.DisableSubscriptionPassthrough, cmd.ErrOrStderr())
+					}()
+				}
+				if cs.PriceRefresh > 0 {
+					first := rt.PriceRefreshFirst
+					if first <= 0 {
+						first = priceRefreshFirstDelay
+					}
+					fmt.Fprintf(cmd.ErrOrStderr(), "wt-model: refreshing OpenRouter prices every %s (the first in %s)\n", cs.PriceRefresh, first)
+					watch.Add(1)
+					go func() {
+						defer watch.Done()
+						watchPriceRefresh(watchCtx, first, cs.PriceRefresh, func(ctx context.Context) {
+							h.refreshPrices(ctx, cfg, cmd.ErrOrStderr())
+						})
 					}()
 				}
 				// After the announce line, so it stays the first line a

@@ -12,3 +12,7 @@ subscription_passthrough = false
 
 [scoring]
 file = "/Users/user_name/.config/local-ai/scores.toml"
+
+# Off when absent. "1h" to "168h": serve refreshes OpenRouter prices on this schedule (read at start).
+[cloud_sync]
+price_refresh = "6h"

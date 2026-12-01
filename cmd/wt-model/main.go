@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
@@ -32,6 +33,9 @@ var version = "0.1.0"
 type serveRuntime struct {
 	Record    servestate.Store
 	StartSync func(ctx context.Context, cfg *config.Config, errOut io.Writer)
+	// PriceRefreshFirst is how long serve waits before its first scheduled
+	// price refresh (priceRefreshFirstDelay when zero); a test shortens it.
+	PriceRefreshFirst time.Duration
 }
 
 // rootCmd builds the wt-model command tree; mk supplies the server's

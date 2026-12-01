@@ -874,6 +874,48 @@ with `wt: config error: parse <registry>: toml: line N (last key
 string; destination has type slice (fix that file by hand)` until that line
 is fixed, as for a wrong type anywhere else in the registry.
 
+## Scheduled price refresh
+
+OpenRouter changes prices, and a price in the registry is read when a
+request is logged, so a price that is a week old bills a week of requests
+at the wrong rate. `wt-model serve` can run the refresh itself. It is off
+until the wt-model home's `config.toml` says
+
+```toml
+[cloud_sync]
+price_refresh = "6h"
+```
+
+(a duration from `1h` to `168h`; serve reads it at start; the keys and
+warnings are in [wt-model-server.md](wt-model-server.md)). Serve then runs
+the openrouter flow two minutes after it starts and every interval after
+that, the way `wt-model cloud-sync --only openrouter --yes` would, with
+three limits that make an unattended run safe:
+
+- **Only OpenRouter's list is read.** The ollama flow can pull and delete
+  models and has no prices-only mode, so it is never run on a schedule.
+  Ollama's prices change with `wt-model cloud-sync` run by hand.
+- **No removal is approved.** A plan that removes a model (one OpenRouter no
+  longer lists) is refused whole, as a `--yes` run without the digest is
+  (exit 5 there), so the run writes nothing: no price update either. The
+  log says so and names the command that shows the removal; approve it
+  with the digest from `wt-model cloud-sync --only openrouter --dry-run`
+  and the schedule carries on from the next run. A refusal repeats each
+  interval until then, which is the point: it is meant to be noticed.
+- **Routes are synced only when a price changed**, as for a run by hand. A
+  database route is replaced with no proxy restart; a route in
+  `config.yaml` restarts the proxy once (see [the routes](internals/litellm-routes.md)).
+
+Each run leaves lines in serve's log (the LaunchAgent's stderr), all
+starting `wt-model: price refresh: `: the summary
+(`refreshed 2 model(s); 1 price(s) changed`, or `no OpenRouter-priced model
+in the registry; nothing to refresh`), the plan's warnings, the route
+sync's lines, and for a run that did not apply, the plan's error and a
+`not applied: …` line naming the dry run. A run that fails (OpenRouter
+unreachable, a registry row that will not load) is the same lines; the next
+interval is its retry, and serve never stops for it. A refresh stamps the
+models it matches, so it clears the stale-pricing notice below.
+
 ## The stale-pricing notice
 
 After a launch wt prints `wt: token pricing last refreshed <date> — run 'wt-model

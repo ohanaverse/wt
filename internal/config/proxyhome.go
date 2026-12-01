@@ -79,6 +79,9 @@ type proxyHomeDoc struct {
 	// decode to a nil map with no error, and the misconfiguration could not
 	// be told from an absent table. scoringFromDoc reads it.
 	Scoring any `toml:"scoring,omitempty"`
+	// CloudSync is any for the same reason: cloudSyncFromDoc reads it, and
+	// the writers keep it only because the type names it.
+	CloudSync any `toml:"cloud_sync,omitempty"`
 }
 
 // proxyHomeLitellm is the home's [litellm] table: the proxy base URL and the
@@ -595,9 +598,9 @@ const (
 
 // proxyHomeKeys is every key the home's config.toml knows, the one list a
 // value-free parse error may name (valueFreeParseError): [litellm]'s url and
-// key_file, [gateway]'s keys and [scoring]'s file. A key added to any table
+// key_file, [gateway]'s keys, [scoring]'s file and [cloud_sync]'s price_refresh. A key added to any table
 // goes here.
-var proxyHomeKeys = []string{"url", "key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey, scoringFileKey}
+var proxyHomeKeys = []string{"url", "key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey, scoringFileKey, cloudSyncPriceRefreshKey}
 
 // ScoringHome is the home's [scoring] table as wt-model reads it: the
 // interpreted value, not the decode target (the doc holds a plain map, so a

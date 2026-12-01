@@ -275,6 +275,19 @@ reader resolves it — the key is never printed, only masked.
   mode off at the next `serve` restart (the safe direction) and brings serve
   back on plain HTTP (sessions configured with `https://` then fail at the
   handshake, never in clear).
+- The same `config.toml` may hold a `[cloud_sync]` table with one hand-edited
+  key, `price_refresh = "6h"`, that turns on the scheduled price refresh
+  (off when the key is absent: nothing is fetched unless you ask). The value
+  is a duration string from `1h` to `168h` (`"90m"` is too short; `"1d"` is
+  not a duration, write `"24h"`). Serve reads it once, at start (restart it
+  after an edit), says `wt-model: refreshing OpenRouter prices every 6h0m0s
+  (the first in 2m0s)` after its announce line, and then runs the OpenRouter
+  flow of `wt-model cloud-sync` on that schedule: the first run two minutes
+  after the start, then every interval. A value that is not a string, not a
+  duration, or outside the range is off with one `wt-model: warning:` line
+  naming the key and what is wrong (never the value). What a run does and
+  never does is in [wt-cloud-sync.md](wt-cloud-sync.md#scheduled-price-refresh).
+  `litellm set` and `wt-model gateway` keep the table as written.
 - The same `config.toml` may hold a `[scoring]` table with one hand-edited
   key, `file = "/Users/user_name/.config/local-ai/scores.toml"`: the scores
   file wt-model reads (a leading `~` is expanded; a relative path is kept as

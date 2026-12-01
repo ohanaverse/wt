@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
@@ -84,7 +85,7 @@ func TestProxyHomeFixtureMatchesTheTypes(t *testing.T) {
 	// they are skipped here, and the [scoring] file key is asserted below.
 	var undecoded []toml.Key
 	for _, k := range md.Undecoded() {
-		if len(k) > 1 && k[0] == "scoring" {
+		if len(k) > 1 && (k[0] == "scoring" || k[0] == "cloud_sync") {
 			continue
 		}
 		undecoded = append(undecoded, k)
@@ -115,6 +116,11 @@ func TestProxyHomeFixtureMatchesTheTypes(t *testing.T) {
 	}
 	if sh, warns := scoringFromDoc(doc); sh != (ScoringHome{File: wantScores}) || len(warns) != 0 {
 		t.Errorf("fixture [scoring] reads as %+v, %q; want %q with no warning", sh, warns, wantScores)
+	}
+	// The hand-edited [cloud_sync] table turns the scheduled price refresh
+	// on; the fixture's value reads back as its interval with no warning.
+	if cs, warns := cloudSyncFromDoc(doc); cs.PriceRefresh != 6*time.Hour || len(warns) != 0 {
+		t.Errorf("fixture [cloud_sync] reads as %+v, %q; want a 6h refresh with no warning", cs, warns)
 	}
 	if !bytes.HasPrefix(raw, []byte(proxyHomeHeader)) {
 		t.Errorf("fixture does not open with the header SetProxy writes:\n%s", proxyHomeHeader)
