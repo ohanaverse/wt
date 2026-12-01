@@ -169,6 +169,24 @@
 
 ### Fixed
 
+- `wt usage` showed `$0.00` for every ollama cloud and OpenRouter model, and a
+  registry price change reached no route. A database route's token prices
+  (`input_cost_per_token`, `output_cost_per_token` and the two cache keys)
+  were written to `model_info`, which LiteLLM's `/model/new` drops, so any
+  model its built-in cost map does not know was priced at zero. They now go
+  in `litellm_params`, which LiteLLM keeps and prices from, and the route
+  hash covers them, so the next sync (`wt-model litellm sync`, a
+  `wt-model cloud-sync`, or `wt-model serve`'s start) replaces each priced
+  route once, with no proxy restart (each route is briefly missing between its
+  delete and its add, so a request in that moment gets model-not-found; a
+  failed add leaves it missing until the next sync), and a later price refresh
+  reaches the proxy the same way. Requests already logged keep their `$0.00`: LiteLLM
+  prices a request when it is served. Every amount stays an estimate at list
+  price, and an ollama total reads high: LiteLLM records no cached tokens for
+  an `ollama_chat` request (0 of 3,440 deepseek rows in a 24 hour sample, where
+  the Claude rows were 96% cached), so every prompt token is priced at the
+  input rate, not the cache price. `config.yaml` rows are unchanged. Install
+  the new `wt-model` and restart `wt-model serve` for the sync to run.
 - `wt-model litellm sync` and `sync --dry-run` no longer warn that wt did not
   write the session affinity settings when `router_settings` is a YAML alias
   or comes from a root `<<` merge key and the shared block already sets all

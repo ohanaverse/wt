@@ -61,7 +61,8 @@ func TestDBEligible(t *testing.T) {
 
 // TestCloudRowDesiredShape (Task 1): the desired database row of a cloud
 // model is wt:<id>, marked managed, carries the resolved key (decision 1) and
-// the model_info the file row had; its stamp is stable across runs, changes
+// the file row's pricing in litellm_params (LiteLLM drops it from model_info);
+// its stamp is stable across runs, changes
 // with the key and never contains it.
 func TestCloudRowDesiredShape(t *testing.T) {
 	cfg := sentinelConfig()
@@ -72,8 +73,11 @@ func TestCloudRowDesiredShape(t *testing.T) {
 	if a.Params["api_key"] != cloudSentinel || a.Params["model"] != cloudID {
 		t.Fatalf("params %v, want the resolved key (decision 1)", a.Params)
 	}
-	if a.Info["input_cost_per_token"] != 0.25 {
-		t.Fatalf("model_info %v, want the registry's own pricing", a.Info)
+	if a.Params["input_cost_per_token"] != 0.25 {
+		t.Fatalf("litellm_params %v, want the registry's own pricing (LiteLLM drops it from model_info)", a.Params)
+	}
+	if _, has := a.Info["input_cost_per_token"]; has {
+		t.Fatalf("model_info %v still carries the price", a.Info)
 	}
 	h := routeHash(a, testMasterKey)
 	if h == "" || h != routeHash(cloudRow(t, cfg, cloudID), testMasterKey) {

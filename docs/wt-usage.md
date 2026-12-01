@@ -78,6 +78,14 @@ openrouter/other/extra-1    alias/open-flash       2    1    5.4k    310  $0.00 
   `mtplx/mini`, which both route as `openai/mini`; the report never guesses
   which of them served it, so each stays at 0 and one `?` row carries the
   count). `(none)` stands in for a row whose served string is empty.
+- **An ollama amount reads high.** LiteLLM records no cached tokens for an
+  `ollama_chat` request, so it prices every prompt token at the input rate
+  and never at the cache price; the registry's cache price is not used for
+  those rows. A cache-heavy session (Claude Code's is mostly cache reads) is
+  therefore overstated, by a large factor for a model whose cache price is far
+  below its input price. A Claude row is not affected: LiteLLM records its
+  cache reads. The amount compares to the list price of the tokens, not to
+  what the subscription cost.
 - **Every dollar amount is an estimate.** It is LiteLLM's list price for the
   tokens logged, not a bill. A subscription model's spend is what its tokens
   would have cost at the list price (`claude-subscription`). The text marks no
