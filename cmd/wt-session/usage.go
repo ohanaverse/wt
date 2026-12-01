@@ -34,6 +34,10 @@ func usageCmd(a *app) *cobra.Command {
 			"`wt-model usage` prints the same report with serve stopped.\n\n" +
 			"--since is a duration (90m, 6h) or whole days (2d), from 1m to 90d; the window\n" +
 			"is the time before now, and the default is 1h.\n\n" +
+			"Every dollar amount is an estimate: LiteLLM's list price for the tokens logged,\n" +
+			"not a bill, and a subscription model's spend (claude-subscription) is the list\n" +
+			"price of the tokens it served. The report prints the amounts plain, so they\n" +
+			"stay aligned.\n\n" +
 			"Exit 0 means the report was printed. Exit 1 means it was not, or not whole:\n" +
 			"a bad --since (nothing is asked), no model server, a server that predates\n" +
 			"usage, or usage the server could not read (no LiteLLM database is named, or\n" +

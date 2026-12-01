@@ -37,28 +37,27 @@ the location column first):
 
 ```text
 alias/claude-sonnet                  since 1h
-  #1 claude-sonnet-5-5                       cloud  21 req  100.0%  2 err  180.4k in  21.4k out  $3.70*   8m ago
-  #2 openrouter/glm-5.3-flash                cloud   0 req    0.0%                                         never
+  #1 claude-sonnet-5-5                       cloud  21 req  100.0%  2 err  180.4k in  21.4k out  $3.70   8m ago
+  #2 openrouter/glm-5.3-flash                cloud   0 req    0.0%                                        never
 alias/open-flash                     since 1h
-  #1 openrouter/glm-5.3-flash                cloud   9 req   81.8%  1 err   40.2k in   9.9k out   $0.04   1m ago
-  #2 openrouter/mimo-v2.6-flash              cloud   0 req    0.0%                                         never
-  ? openrouter/other/extra-1 (not in chain)          2 req   18.2%  1 err    5.4k in    310 out   $0.00  29m ago
+  #1 openrouter/glm-5.3-flash                cloud   9 req   81.8%  1 err   40.2k in   9.9k out  $0.04   1m ago
+  #2 openrouter/mimo-v2.6-flash              cloud   0 req    0.0%                                        never
+  ? openrouter/other/extra-1 (not in chain)          2 req   18.2%  1 err    5.4k in    310 out  $0.00  29m ago
 alias/fast                           since 1h
-  #1 omlx/mini (ambiguous)                   local   0 req    0.0%                                         never
-  #2 mtplx/mini (ambiguous)                  local   0 req    0.0%                                         never
-  ? openai/mini (ambiguous)                          5 req  100.0%  0 err    2.2k in    640 out   $0.00  18m ago
+  #1 omlx/mini (ambiguous)                   local   0 req    0.0%                                        never
+  #2 mtplx/mini (ambiguous)                  local   0 req    0.0%                                        never
+  ? openai/mini (ambiguous)                          5 req  100.0%  0 err    2.2k in    640 out  $0.00  18m ago
 alias/old-flash -> alias/open-flash  since 1h
-  #1 openrouter/glm-5.3-flash                cloud   0 req    0.0%                                         never
-  #2 openrouter/mimo-v2.6-flash              cloud   4 req  100.0%  0 err   31.2k in   4.1k out   $0.01  39m ago
+  #1 openrouter/glm-5.3-flash                cloud   0 req    0.0%                                        never
+  #2 openrouter/mimo-v2.6-flash              cloud   4 req  100.0%  0 err   31.2k in   4.1k out  $0.01  39m ago
 
-MODEL                       VIA                  REQ  ERR      IN    OUT   SPEND     LAST
-claude-sonnet-5-5           alias/claude-sonnet   21    2  180.4k  21.4k  $3.70*   8m ago
-openrouter/glm-5.3-flash    alias/open-flash       9    1   40.2k   9.9k   $0.04   1m ago
-openai/mini                 alias/fast             5    0    2.2k    640   $0.00  18m ago
-openrouter/mimo-v2.6-flash  alias/old-flash        4    0   31.2k   4.1k   $0.01  39m ago
-openrouter/other/extra-1    alias/open-flash       2    1    5.4k    310   $0.00  29m ago
-(no model group)                                   1    1       0      0   $0.00  45m ago
-* list-price estimate for a subscription model, not a bill
+MODEL                       VIA                  REQ  ERR      IN    OUT  SPEND     LAST
+claude-sonnet-5-5           alias/claude-sonnet   21    2  180.4k  21.4k  $3.70   8m ago
+openrouter/glm-5.3-flash    alias/open-flash       9    1   40.2k   9.9k  $0.04   1m ago
+openai/mini                 alias/fast             5    0    2.2k    640  $0.00  18m ago
+openrouter/mimo-v2.6-flash  alias/old-flash        4    0   31.2k   4.1k  $0.01  39m ago
+openrouter/other/extra-1    alias/open-flash       2    1    5.4k    310  $0.00  29m ago
+(no model group)                                   1    1       0      0  $0.00  45m ago
 (no model group) is mostly /v1/models listing and auth failures
 ```
 
@@ -79,9 +78,13 @@ openrouter/other/extra-1    alias/open-flash       2    1    5.4k    310   $0.00
   `mtplx/mini`, which both route as `openai/mini`; the report never guesses
   which of them served it, so each stays at 0 and one `?` row carries the
   count). `(none)` stands in for a row whose served string is empty.
-- **`*` after a spend** marks a subscription model (`claude-subscription`):
-  the number is LiteLLM's list-price estimate of what the tokens would have
-  cost, not a bill. The footnote prints only when a `*` does.
+- **Every dollar amount is an estimate.** It is LiteLLM's list price for the
+  tokens logged, not a bill. A subscription model's spend is what its tokens
+  would have cost at the list price (`claude-subscription`). The text marks no
+  amount, so the column stays clean and aligned; `--json` still carries the
+  `subscription` flag for a script that wants to tell such a row apart. There
+  is no footnote about this (the only footnote left explains
+  `(no model group)`).
 - **The model table** regroups the same rows by served model across every
   model group, busiest first. `MODEL` is the registry id when exactly one
   registry model has the logged route string (the name the alias blocks use),
@@ -160,8 +163,7 @@ equal), the wire type `modelapi.UsageReport` of `GET /control/v1/usage`
 | `aliases[].targets` | Always present. A chain target has `id`, `served` (the route string LiteLLM logs), `order`, `provider_id`, `location`, `in_chain: true`, optional `ambiguous` and `subscription`, and `requests`, `errors`, `prompt_tokens`, `completion_tokens`, `spend`, `last_seen` (absent with no traffic). An extra row has `in_chain: false`, `order: 0` and no `id`. |
 | `models` | Always present (`[]` when empty or when usage was not read). Each has `model` (the route string LiteLLM logged; `(none)` when a request under a named group logged none; `(no model group)` for the one last row every request with an empty model group collapses into), `id` (the registry model, only when exactly one has that route string), `via` (the model groups that reached it: aliases, directly requested model ids, raw logged groups; always a list, `[]` on the `(no model group)` row), optional `subscription`, and the same counts. |
 
-`errors` counts the requests whose logged status was not `success`. `spend` is a plain number of dollars; for a `subscription` row it is the list
-price, not a charge.
+`errors` counts the requests whose logged status was not `success`. `spend` is a plain number of dollars — an estimate of what the tokens cost at list price, not a bill, on every row; for a `subscription` row it is the list price of the tokens that model served.
 
 ## Old servers and install order
 

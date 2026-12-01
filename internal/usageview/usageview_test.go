@@ -88,19 +88,17 @@ func TestAge(t *testing.T) {
 }
 
 // TestMoney pins the spend wording: two decimals, $0.00 for zero and for a
-// spend under a cent, and a trailing * on a subscription model's list-price
-// estimate.
+// spend under a cent. Nothing is appended: every spend is an estimate (said
+// in the help and the docs), so the dollar amounts stay clean and aligned.
 func TestMoney(t *testing.T) {
 	for _, c := range []struct {
 		v    float64
-		sub  bool
 		want string
 	}{
-		{58.5, false, "$58.50"}, {58.5, true, "$58.50*"}, {0, false, "$0.00"},
-		{0.0041, false, "$0.00"}, {0, true, "$0.00*"},
+		{58.5, "$58.50"}, {0, "$0.00"}, {0.0041, "$0.00"},
 	} {
-		if got := Money(c.v, c.sub); got != c.want {
-			t.Errorf("Money(%v, %v) = %q, want %q", c.v, c.sub, got, c.want)
+		if got := Money(c.v); got != c.want {
+			t.Errorf("Money(%v) = %q, want %q", c.v, got, c.want)
 		}
 	}
 }
@@ -206,7 +204,7 @@ func TestRenderUnavailableShowsChainsOnly(t *testing.T) {
 			t.Errorf("alias %q missing", a.ID)
 		}
 	}
-	for _, bad := range []string{"MODEL", " req", " err", "$", "ago", "never", "list-price", "(no model group)"} {
+	for _, bad := range []string{"MODEL", " req", " err", "$", "ago", "never", "(no model group)"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("unavailable report prints %q:\n%s", bad, got)
 		}
@@ -271,42 +269,39 @@ func TestRenderAmbiguousAndNotInChainRows(t *testing.T) {
 	}
 }
 
-// TestRenderFootnotes checks each footnote prints exactly when the row it
-// explains is shown: the * note only when a marked spend is printed (a
-// subscription target with no traffic prints no spend), the (no model group)
-// note only with that row.
-func TestRenderFootnotes(t *testing.T) {
-	const star = "* list-price estimate for a subscription model, not a bill"
+// TestRenderFootnote checks the one footnote prints exactly when the row it
+// explains is shown — the (no model group) note only with that row — and
+// that a subscription row prints no marker on its spend: every dollar amount
+// is an estimate (the help and the docs say so), never decorated here.
+func TestRenderFootnote(t *testing.T) {
 	const group = "(no model group) is mostly /v1/models listing and auth failures"
 	base := func() modelapi.UsageReport {
 		return modelapi.UsageReport{
 			AsOf: "2026-11-28T12:00:00Z", SinceSeconds: 3600, UsageStatus: modelapi.UsageStatusOK,
-			Aliases: []modelapi.UsageAlias{{ID: "alias/a", Targets: []modelapi.UsageTarget{
-				{ID: "claude-subscription/x", Order: 1, InChain: true, Subscription: true},
+			Aliases: []modelapi.UsageAlias{{ID: "alias/a", Requests: 1, Targets: []modelapi.UsageTarget{
+				{ID: "claude-subscription/x", Order: 1, InChain: true, Subscription: true, Requests: 1,
+					Spend: 3.7, LastSeen: "2026-11-28T11:59:00Z"},
 			}}},
 			Models: []modelapi.UsageModel{{Model: "openai/a", Via: []string{"alias/b"}, Requests: 1}},
 		}
 	}
 	for _, c := range []struct {
-		name      string
-		edit      func(*modelapi.UsageReport)
-		star, grp bool
+		name string
+		edit func(*modelapi.UsageReport)
+		grp  bool
 	}{
-		{"neither", func(*modelapi.UsageReport) {}, false, false},
-		{"subscription model row", func(r *modelapi.UsageReport) { r.Models[0].Subscription = true }, true, false},
-		{"subscription target with traffic", func(r *modelapi.UsageReport) {
-			r.Aliases[0].Requests, r.Aliases[0].Targets[0].Requests = 1, 1
-		}, true, false},
+		{"neither", func(*modelapi.UsageReport) {}, false},
+		{"subscription rows print no marker", func(r *modelapi.UsageReport) { r.Models[0].Subscription = true }, false},
 		{"no model group row", func(r *modelapi.UsageReport) {
 			r.Models = append(r.Models, modelapi.UsageModel{Model: "(no model group)", Via: []string{}, Requests: 1, Errors: 1})
-		}, false, true},
+		}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rep := base()
 			c.edit(&rep)
 			got := Render(rep, 0)
-			if strings.Contains(got, star) != c.star {
-				t.Errorf("* footnote shown = %v, want %v:\n%s", !c.star, c.star, got)
+			if strings.Contains(got, "*") {
+				t.Errorf("text marks a spend or a footnote with *:\n%s", got)
 			}
 			if strings.Contains(got, group) != c.grp {
 				t.Errorf("(no model group) footnote shown = %v, want %v:\n%s", !c.grp, c.grp, got)
@@ -400,7 +395,7 @@ func TestRenderViaKeepsWholeEntries(t *testing.T) {
 		{120, []string{"alias/claude-haiku,alias/open-flash,+1", "alias/claude-haiku,alias/open-flash  ", "openrouter/qwen--qwen3.8-flash  "},
 			[]string{"…"}},
 		// The one entry cut mid-name: a lone group wider than the budget.
-		{80, []string{"alias/claude-haiku,+2", "alias/claude-haiku,+1", "alias/claude-sonnet  ", "openrouter/qwen--qwen3.8-fl…"},
+		{80, []string{"alias/claude-haiku,+2", "alias/claude-haiku,+1", "alias/claude-sonnet  ", "openrouter/qwen--qwen3.8-fla…"},
 			[]string{"alias/claude-h…", "alias/claude-so…"}},
 	} {
 		got := Render(rep, c.width)

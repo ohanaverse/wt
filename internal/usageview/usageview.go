@@ -1,6 +1,6 @@
 // Package usageview renders the usage report (modelapi.UsageReport) as the
 // text `wt usage` and `wt-model usage` print: one block per alias with its
-// chain, then a table of the served models, then the footnotes that apply.
+// chain, then a table of the served models, then the footnote that applies.
 // Both commands print through Render, so their text cannot drift apart. It
 // imports only modelapi and cli, so session code may link it, and it reads
 // no clock: ages are measured from the report's own as_of.
@@ -25,7 +25,6 @@ const (
 	// noServed names an extra row whose served string is empty.
 	noServed = "(none)"
 
-	starNote  = "* list-price estimate for a subscription model, not a bill"
 	groupNote = noGroup + " is mostly /v1/models listing and auth failures"
 
 	// indent leads every target line under its alias header.
@@ -84,14 +83,12 @@ func Age(lastSeen string, asOf time.Time) string {
 	}
 }
 
-// Money is a spend in dollars with two decimals ($0.00 for zero), with a
-// trailing * when it is a subscription model's list-price estimate.
-func Money(v float64, subscription bool) string {
-	s := fmt.Sprintf("$%.2f", v)
-	if subscription {
-		s += "*"
-	}
-	return s
+// Money is a spend in dollars with two decimals ($0.00 for zero and for a
+// spend under a cent). Every spend is an estimate (the list price of the
+// logged tokens) — that is documented in the command's help and the guide,
+// never marked here, so the dollar column stays clean and aligned.
+func Money(v float64) string {
+	return fmt.Sprintf("$%.2f", v)
 }
 
 // Problem is the one error line a report whose usage was not read ends with,
@@ -140,9 +137,6 @@ func Render(rep modelapi.UsageReport, width int) string {
 			lines = append(lines, r.modelTable(rep.Models)...)
 		}
 	}
-	if r.starred {
-		lines = append(lines, starNote)
-	}
 	if r.sawNoGroup {
 		lines = append(lines, groupNote)
 	}
@@ -152,13 +146,12 @@ func Render(rep modelapi.UsageReport, width int) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-// renderer carries what every line needs and what the footnotes ask: whether
-// a marked spend or the (no model group) row was printed.
+// renderer carries what every line needs and what the footnote asks: whether
+// the (no model group) row was printed.
 type renderer struct {
 	asOf       time.Time
 	width      int
 	ok         bool
-	starred    bool
 	sawNoGroup bool
 }
 
@@ -263,12 +256,11 @@ func (r *renderer) targetRow(a modelapi.UsageAlias, t modelapi.UsageTarget) []st
 	if t.Requests == 0 {
 		return append(row, "0 req", share, "", "", "", "", Age(t.LastSeen, r.asOf))
 	}
-	r.starred = r.starred || t.Subscription
 	return append(row,
 		strconv.FormatInt(t.Requests, 10)+" req", share,
 		strconv.FormatInt(t.Errors, 10)+" err",
 		Tokens(t.PromptTokens)+" in", Tokens(t.CompletionTokens)+" out",
-		Money(t.Spend, t.Subscription), Age(t.LastSeen, r.asOf))
+		Money(t.Spend), Age(t.LastSeen, r.asOf))
 }
 
 // dropColumns fits the alias table to inner cells by dropping whole
@@ -327,9 +319,8 @@ func (r *renderer) modelTable(models []modelapi.UsageModel) []string {
 			cli.VisibleID(name), "",
 			strconv.FormatInt(m.Requests, 10), strconv.FormatInt(m.Errors, 10),
 			Tokens(m.PromptTokens), Tokens(m.CompletionTokens),
-			Money(m.Spend, m.Subscription), Age(m.LastSeen, r.asOf),
+			Money(m.Spend), Age(m.LastSeen, r.asOf),
 		}
-		r.starred = r.starred || m.Subscription
 		r.sawNoGroup = r.sawNoGroup || m.Model == noGroup
 	}
 	budget := 0
