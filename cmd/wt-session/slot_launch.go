@@ -326,7 +326,7 @@ func launchSlotProfileRemote(ctx context.Context, a *app, agent, worktreePath st
 			fmt.Fprintln(osStderr, n)
 		}
 	}
-	if note := agents.SlotWindowNote(p.Launch()); note != "" && !agents.EnvDeclaresWindow(os.Environ()) {
+	if note := agents.SlotLaunchWindowNote(p.Launch(), os.Environ()); note != "" {
 		fmt.Fprintf(osStderr, "wt: note: %s\n", note)
 	}
 	cleanup, err := applySlotProfile(cmd, agent, row, info.HeaderMode)

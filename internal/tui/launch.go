@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -248,6 +249,43 @@ func queueLaunchNotes(agent string, cmd *exec.Cmd, extraArgs []string) {
 		if line := note + "\n"; !strings.Contains(pendingRouteNotes, line) {
 			pendingRouteNotes += line
 		}
+	}
+}
+
+// launchWindowNote is the default-window note of a single-model launch of
+// cmd (agents.LaunchWindowNote), with the same inputs cmd/wt-session's
+// runLaunch gives it: the built command's environment, then the entries the
+// matching launch profile sets (profileResolver; a profile the user then
+// declines still counts, the note is advice read before that answer), and the
+// environment wt was started from. "" when there is nothing to say.
+func launchWindowNote(agent string, m config.Model, cmd *exec.Cmd) string {
+	env := slices.Clip(cmd.Env)
+	if profileResolver != nil && m.ID != "" {
+		if rp, matched, err := profileResolver(agent, m); err == nil && matched {
+			env = append(env, agents.ProfileWindowEnv(rp)...)
+		}
+	}
+	return agents.LaunchWindowNote(agent, m, env, os.Environ())
+}
+
+// noteAfterGate wraps a launch gate so note is written to stderr as a
+// "wt: note:" line only once the gate lets the launch go on (#780): the
+// picker's alternate screen is gone by then (runRecordAndWaitWith released
+// the terminal first), so the line is visible above the agent's own output,
+// where cmd/wt-session's runLaunch prints the same note; a declined gate
+// launches nothing, so it says nothing, and an empty note prints nothing. It
+// goes to stderr only, never to a launch warning (`wt smoke` treats those as
+// failures). os.Stderr is read when the gate runs, not when it is wrapped.
+func noteAfterGate(gate func() (bool, error), note string) func() (bool, error) {
+	if note == "" {
+		return gate
+	}
+	return func() (bool, error) {
+		ok, err := gate()
+		if ok {
+			fmt.Fprintf(os.Stderr, "wt: note: %s\n", note)
+		}
+		return ok, err
 	}
 }
 

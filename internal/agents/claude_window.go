@@ -268,6 +268,17 @@ func LaunchWindowNote(agent string, m config.Model, cmdEnv, userEnv []string) st
 	return note
 }
 
+// SlotLaunchWindowNote is the note a slot-profile launch prints: SlotWindowNote,
+// held back when the environment wt was started from (userEnv) already
+// declares a window, as the user's own value settles it. Both launch paths
+// (cmd/wt-session's slot launch and the picker's) print what this returns.
+func SlotLaunchWindowNote(sl profiles.SlotLaunch, userEnv []string) string {
+	if EnvDeclaresWindow(userEnv) {
+		return ""
+	}
+	return SlotWindowNote(sl)
+}
+
 // SlotWindowNote is WindowNote for a slot-profile launch: "" unless the
 // profile declares no window at all (no `context` key, no window for the
 // default slot, nothing in the profile's env), in which case it names the

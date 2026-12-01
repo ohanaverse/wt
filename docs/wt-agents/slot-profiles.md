@@ -420,7 +420,9 @@ another one, whose window is the value declared) has no stated window prints one
 `wt: note:` naming that model and `wt-model model edit <id> --context-window N`;
 a slot with no stated window above the declared value, and a profile that
 declares nothing (a native default slot), print none. The note is advice, not a
-warning, and `wt smoke` does not count it. See
+warning, and `wt smoke` does not count it. A profile launched from the picker
+prints it the same way, after the launch question and above the agent's own
+output (#780), and not when your shell already sets the variable. See
 [claude-wt.md](claude-wt.md#context-window-of-a-gateway-model).
 
 Arguments: the yolo flag when `--yolo` is given, `--model <default slot>`

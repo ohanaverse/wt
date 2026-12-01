@@ -73,7 +73,9 @@ var shellDir = os.Getwd
 // starts in, would otherwise fail (or open the wrong file) with nothing to
 // connect it to where wt started the agent. Every plain launch site goes
 // through here so none can run an agent without the notes; slot-profile and
-// TUI launches take other paths and carry their own notes (Ruling R412c).
+// TUI launches take other paths and carry their own notes (Ruling R412c); the
+// window note below is the one the picker's launches print too, from
+// internal/tui's launchWindowNote and noteAfterGate (#780): change them together.
 func runLaunch(cmd *exec.Cmd, agent string, m config.Model, cfg *config.Config, pp *precomputedProfiles, extraArgs []string, tail runTail) error {
 	if wd, err := shellDir(); err == nil {
 		for _, note := range agents.RelativeArgNotes(agent, wd, cmd.Dir, extraArgs) {

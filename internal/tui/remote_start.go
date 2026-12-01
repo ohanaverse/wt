@@ -711,10 +711,13 @@ func (m model) handlePrepared(msg remotePreparedMsg) (model, tea.Cmd) {
 	// A launch that never reached the agent (the profile failed) ends the
 	// client session where the registry path releases its wt session.
 	launchModel := m.launchModel
+	// A gateway model whose window nobody stated: the one note a plain launch
+	// prints too (#780), said once the gate is past.
+	windowNote := launchWindowNote(agent, launchModel, msg.cmd)
 	// A decline takes the prep's model out of the client session: nothing
 	// will use it.
 	return m.commitAsk(launchModel, func(mm model) (model, tea.Cmd) {
-		return mm.commitLaunch(runRecordAndWaitWith(msg.cmd, agent, launchModel, record, mm.gateFor(), func() { h.end(os.Stderr) }, mm.profileCarry, msg.headerMode))
+		return mm.commitLaunch(runRecordAndWaitWith(msg.cmd, agent, launchModel, record, noteAfterGate(mm.gateFor(), windowNote), func() { h.end(os.Stderr) }, mm.profileCarry, msg.headerMode))
 	}, dropAllCmd(h, []string{id}))
 }
 

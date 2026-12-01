@@ -313,10 +313,13 @@ func (m model) launchRemoteSlot() (model, tea.Cmd) {
 	m.startNote = ""
 	queueLaunchNotes(m.agent, cmd, m.extraArgs)
 	agent := m.agent
+	// The same default-window note cmd/wt-session's slot launch prints
+	// (#780), said once the gate is past.
+	windowNote := agents.SlotLaunchWindowNote(row.Profile.Launch(), os.Environ())
 	h, ids := m.hold, slotModelIDs(row)
 	// A decline takes every slot model the prep held out of the client
 	// session; rslot was already cleared above.
 	return m.commitAsk(config.Model{}, func(mm model) (model, tea.Cmd) {
-		return mm.commitLaunch(runSlotAndWaitCmd(cmd, agent, row, mm.gateFor(), info.HeaderMode))
+		return mm.commitLaunch(runSlotAndWaitCmd(cmd, agent, row, noteAfterGate(mm.gateFor(), windowNote), info.HeaderMode))
 	}, dropAllCmd(h, ids))
 }

@@ -465,3 +465,25 @@ func TestSlotWindowNoteDefaultSource(t *testing.T) {
 		t.Errorf("unknown default note = %q, want the old note", got)
 	}
 }
+
+// TestSlotLaunchWindowNote pins the one rule both launch paths (cmd/wt-session's
+// slot launch and the picker's) print a slot profile's default-window note by
+// (#780): SlotWindowNote, silent when the environment wt was started from
+// declares a window, whatever else that environment holds.
+func TestSlotLaunchWindowNote(t *testing.T) {
+	guess := config.Model{ID: "omlx/g", HostContext: 262144, HostContextSource: "default"}
+	models := map[string]config.Model{}
+	for _, s := range claudeSlots {
+		models[s] = guess
+	}
+	sl := profiles.SlotLaunch{Agent: "claude", Models: models, Default: "opus"}
+	if got := SlotLaunchWindowNote(sl, []string{"HOME=/x"}); got != SlotWindowNote(sl) || got == "" {
+		t.Errorf("no declaration: note = %q, want SlotWindowNote's %q", got, SlotWindowNote(sl))
+	}
+	if got := SlotLaunchWindowNote(sl, []string{"HOME=/x", claudeContextVar + "=131072"}); got != "" {
+		t.Errorf("user declares a window: note = %q, want none", got)
+	}
+	if got := SlotLaunchWindowNote(sl, []string{claudeContextVar + "="}); got == "" {
+		t.Error("an empty value is no declaration: want the note")
+	}
+}

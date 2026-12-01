@@ -162,7 +162,10 @@ than it should, so state the window you serve with
 `<id> has no stated context window: using the default 262144; set it with
 `wt-model model edit <id> --context-window N``, naming the alias's limiting
 target for an alias (#689); the note is not a launch warning, and it is left
-out when `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is already in your environment. An
+out when `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is already in your environment. A
+launch through the picker (with or without `-A` and `-M`) prints the same line,
+once the launch question is past and the picker has given the terminal back,
+above the agent's own output (#780); a launch you decline prints none. An
 older server that sends `context: 0` for an unknown window keeps the old
 `has no known context window` note and declares nothing.
 
