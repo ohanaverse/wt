@@ -70,7 +70,9 @@ func TestErrorTextsAreByteForByte(t *testing.T) {
 
 // TestUnauthorizedErrorWordsTheSource pins the remote and local 401 texts:
 // no source keeps the old host text; file and literal sources name their
-// origin, and local mode gets host recovery instead of a refused import.
+// origin (the Setup tab's local fallback and the Mode tab's entered file
+// included, #800), and local mode gets host recovery instead of a refused
+// import.
 // Why: the way out must work on both a remote client and a one-machine setup.
 func TestUnauthorizedErrorWordsTheSource(t *testing.T) {
 	head := "model server at 127.0.0.1:8787 refused the token (" + modelapi.MsgUnauthorized + ")"
@@ -88,6 +90,10 @@ func TestUnauthorizedErrorWordsTheSource(t *testing.T) {
 			head + " from /h/server.token (config token_file) — if the server's token was rotated, run `wt-model token status` on this machine, then `wt-model restart` if its token file is newer; make this token source match and relaunch this session; if not, check token_file under [model-server] in config.toml and that the server was started with the same token"},
 		{"literal", UnauthorizedError{Addr: "127.0.0.1:8787", Source: TokenSourceEnvLiteral},
 			head + " from WT_MODEL_TOKEN — unset it to use the token file under [model-server], or set it to the server's current token"},
+		{"local fallback", UnauthorizedError{Addr: "127.0.0.1:8787", TokenFile: "/h/server.token", Source: TokenSourceLocal, Local: true},
+			head + " from /h/server.token (wt-model's own token file) — if the server's token was rotated, run `wt-model token status` on this machine, then `wt-model restart` if its token file is newer; if not, check that the server was started with this token file"},
+		{"entered file", UnauthorizedError{Addr: "127.0.0.1:8787", TokenFile: "/h/typed.token", Source: TokenSourceEntered},
+			head + " from /h/typed.token (the token file entered)" + rot + "check the token file entered and that the server was started with the same token"},
 		{"no source keeps the old text", UnauthorizedError{Addr: "127.0.0.1:8787"},
 			head + " — check token_file under [model-server] in config.toml and that the server was started with the same token"},
 		{"a file source without a file keeps the old text", UnauthorizedError{Addr: "127.0.0.1:8787", Source: TokenSourceConfig},
@@ -130,5 +136,42 @@ func TestEndpointOriginAndGateway(t *testing.T) {
 	origin, token := ep.Gateway()
 	if origin != "http://h:1" || token != "t" {
 		t.Errorf("Gateway() = (%q, %q), want (%q, %q)", origin, token, "http://h:1", "t")
+	}
+}
+
+// TestUnauthorizedCheckHintNamesTheSource pins the "check ..." clause the
+// session heartbeat's 401 note uses, per token source: each names where the
+// token came from (and its file), and no source keeps the old config wording.
+// Why: #800 - the note named token_file under [model-server] even when the
+// token came from WT_MODEL_TOKEN_FILE or WT_MODEL_TOKEN.
+func TestUnauthorizedCheckHintNamesTheSource(t *testing.T) {
+	cases := []struct {
+		name string
+		e    UnauthorizedError
+		want string
+	}{
+		{"config", UnauthorizedError{TokenFile: "/h/remote.token", Source: TokenSourceConfig},
+			"check token_file under [model-server] in config.toml, which names /h/remote.token"},
+		{"env file", UnauthorizedError{TokenFile: "/h/t", Source: TokenSourceEnvFile},
+			"check /h/t, the file WT_MODEL_TOKEN_FILE names"},
+		{"literal", UnauthorizedError{Source: TokenSourceEnvLiteral},
+			"check WT_MODEL_TOKEN: unset it to use the token file under [model-server], or set it to the server's current token"},
+		{"local fallback", UnauthorizedError{TokenFile: "/h/server.token", Source: TokenSourceLocal},
+			"check /h/server.token, wt-model's own token file"},
+		{"entered file", UnauthorizedError{TokenFile: "/h/typed", Source: TokenSourceEntered},
+			"check /h/typed, the token file entered"},
+		{"no source", UnauthorizedError{},
+			"check token_file under [model-server] in config.toml"},
+		{"a file source without a file", UnauthorizedError{Source: TokenSourceEnvFile},
+			"check token_file under [model-server] in config.toml"},
+	}
+	for _, c := range cases {
+		if got := c.e.CheckHint(); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
+	}
+	dirty := UnauthorizedError{TokenFile: "/p\x1b[31m\nx", Source: TokenSourceEnvFile}
+	if strings.ContainsAny(dirty.CheckHint(), "\x1b\n") {
+		t.Errorf("control characters survived: %q", dirty.CheckHint())
 	}
 }

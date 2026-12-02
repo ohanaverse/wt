@@ -486,3 +486,45 @@ func TestTokenImportNeverPrintsTheToken(t *testing.T) {
 		}
 	}
 }
+
+// TestTokenImportPinsThe4KiBEdgeAndTheReadRule runs the CLI at the 4 KiB
+// edges and on a --from-file path that opens but cannot be read (a
+// directory): 4095 printable bytes plus a newline is imported; 4096 plus a
+// newline and the directory are refused with exit 1, the CLI's exact words
+// (the read rule, not the reader's text, which would name the path) and an
+// untouched token file. Why: #799 - an off-by-one at the limit, or a reader's
+// error passed through, would cut a token short or print what a path holds.
+func TestTokenImportPinsThe4KiBEdgeAndTheReadRule(t *testing.T) {
+	long := strings.Repeat("A", 4095)
+	_, tokPath, _ := importRig(t, long)
+	if out, err := runImport(t, long+"\n"); err != nil || mustRead(t, tokPath) != long+"\n" {
+		t.Fatalf("4096 bytes with the newline: err = %v\n%s", err, out)
+	}
+
+	dir := filepath.Join(t.TempDir(), "SENTINEL-dir")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, stdin, want string
+		args              []string
+	}{
+		{"4096 printable plus a newline", strings.Repeat("A", 4096) + "\n",
+			"the token input was refused: the input is longer than 4096 bytes; nothing was changed", nil},
+		{"a directory as --from-file", "",
+			"the token input was refused: the input could not be read; nothing was changed", []string{"--from-file", dir}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, tokPath, _ := importRig(t, impTok)
+			before := mustRead(t, tokPath)
+			out, err := runImport(t, c.stdin, c.args...)
+			if err == nil || exitcode.Of(err) != 1 || err.Error() != c.want {
+				t.Fatalf("err = %v, want exit 1 and %q\n%s", err, c.want, out)
+			}
+			if strings.Contains(out+err.Error(), "SENTINEL") || mustRead(t, tokPath) != before {
+				t.Errorf("the path reached the output or the token file changed")
+			}
+		})
+	}
+}

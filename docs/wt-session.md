@@ -176,7 +176,14 @@ the same last clause:
   From `WT_MODEL_TOKEN_FILE` it names that variable as the source; from the
   literal `WT_MODEL_TOKEN` it says `from WT_MODEL_TOKEN — unset it to use the
   token file under [model-server], or set it to the server's current token`.
-  A host command, which knows no source, keeps the old bare text.
+  The heartbeat's note names the same source in its check clause (`check
+  token_file under [model-server] in config.toml, which names PATH`, `check
+  PATH, the file WT_MODEL_TOKEN_FILE names`, or `check WT_MODEL_TOKEN: unset
+  it ...`). The Mode tab's check of a typed token file says `from PATH (the
+  token file entered)`, and the Setup tab's local check, which reads
+  wt-model's own token file, says `from PATH (wt-model's own token file)` with
+  the `wt-model token status`/`wt-model restart` recovery. A host command, and
+  a check of a pasted token, know no source and keep the old bare text.
 - A `ca_file` that cannot be used, before any request: one that is not a
   readable regular file (or is larger than 1 MiB), `ca_file <path> holds no
   PEM certificate`, `ca_file <path> holds a private key: copy only the
@@ -445,8 +452,11 @@ would still never be used (its value is neither shown nor deleted).
 
 1. **The input is framed before anything is read into a plan**: exactly one
    newline-terminated line (an EOF without the newline is a truncation), at
-   most 4 KiB read, printable ASCII with no spaces. Every refusal names the
-   rule and never an input byte. A terminal is refused before its contents are
+   most 4 KiB read counting the newline (4095 printable bytes plus the newline
+   is the longest accepted), printable ASCII with no spaces. Every refusal names
+   the rule and never an input byte; a read that fails (a `--from-file` path
+   that is a directory, say) is refused as `the input could not be read`, never
+   with the reader's own error text. A terminal is refused before its contents are
    read on every input form: bare stdin, `--from-file -`, or a `--from-file PATH`
    whose opened handle is a terminal (including `/dev/stdin`, `/dev/fd/0` and
    `/dev/tty`). The opened-handle check is an ioctl, so `/dev/null` and pipes

@@ -264,15 +264,15 @@ func runTokenImport(cmd *cobra.Command, o importOpts) error {
 	return nil
 }
 
-// importRule is ReadImportToken's refusal rule; a non-framing read error is
-// shown by pathErrorReason, so a failed read of a --from-file path (say, a
-// directory) never echoes that path, which may hold a token.
+// importRule is ReadImportToken's refusal rule. Any other error reads as the
+// read rule, never as its own text: a reader's error may quote the path (which
+// may hold a token) or the data it read (#799).
 func importRule(err error) string {
 	var ie *modelmode.ImportInputError
 	if errors.As(err, &ie) {
 		return ie.Rule
 	}
-	return pathErrorReason(err)
+	return modelmode.ImportRuleRead
 }
 
 // pathErrorReason is a file-open failure's OS reason only, never its path: a

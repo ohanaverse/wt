@@ -18,8 +18,8 @@ import (
 )
 
 // TokenSource says where an Endpoint's token came from. The empty value means
-// the caller did not say (a host command, or a token typed into the Mode tab),
-// and the 401 then keeps its old text.
+// the caller did not say (a host command, or a token pasted into the Mode
+// tab), and the 401 then keeps its old text.
 type TokenSource string
 
 const (
@@ -29,6 +29,11 @@ const (
 	TokenSourceEnvFile TokenSource = "env-file"
 	// TokenSourceEnvLiteral is the literal WT_MODEL_TOKEN.
 	TokenSourceEnvLiteral TokenSource = "env"
+	// TokenSourceLocal is wt-model's own token file, the one its LaunchAgent
+	// serves with: a local-mode check's fallback when no session token is set.
+	TokenSourceLocal TokenSource = "local"
+	// TokenSourceEntered is a token file typed into the Mode tab for a check.
+	TokenSourceEntered TokenSource = "entered"
 )
 
 // Endpoint is where the model server is and the token that opens it.

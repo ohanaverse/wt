@@ -229,8 +229,10 @@ func TestObservePingsTheEnteredEndpoint(t *testing.T) {
 }
 
 // TestObserveNamesTheTokenSource pins the endpoint Observe pings: the file,
-// source and local-mode recovery a session would report, none for an entered
-// check token or the local fallback. Why: the Mode tab shares the 401 text.
+// source and local-mode recovery a session would report; the entered token
+// file (remote check) and the local fallback's file name their own sources
+// (#800); a pasted check token names none. Why: the Mode tab and the Setup
+// tab share the 401 text, which says where the refused token came from.
 func TestObserveNamesTheTokenSource(t *testing.T) {
 	f := obsConfigured(t)
 	Observe(context.Background(), f.Env(), ObserveOptions{})
@@ -253,6 +255,25 @@ func TestObserveNamesTheTokenSource(t *testing.T) {
 	Observe(context.Background(), f.Env(), ObserveOptions{CheckURL: "http://h:1", CheckToken: Secret("tok-ENTERED")})
 	if ep := f.pingEndpoints[0]; ep.TokenSource != "" || ep.TokenFile != "" || ep.Local {
 		t.Error("entered-token endpoint kept a source or local recovery")
+	}
+	f = obsConfigured(t)
+	Observe(context.Background(), f.Env(), ObserveOptions{CheckURL: "http://h:1", CheckTokenFile: obsTokenPath})
+	if ep := f.pingEndpoints[0]; ep.TokenFile != obsTokenPath || ep.TokenSource != modelping.TokenSourceEntered || ep.Local {
+		t.Errorf("entered token file endpoint: file %q, source %q, local %v", ep.TokenFile, ep.TokenSource, ep.Local)
+	}
+	f = newFakeEnv(t)
+	f.configFile = config.ModelServerFile{
+		Path: "/Users/user_name/.config/agent-wt/config.toml", Exists: true,
+		Table: &config.ModelServerState{Mode: "local"},
+	}
+	f.files["/a/tok"] = []byte("tok-AGENT\n")
+	f.modes["/a/tok"] = 0o600
+	Observe(context.Background(), f.Env(), ObserveOptions{Local: LocalFallback{TokenFile: "/a/tok", Listen: "127.0.0.1:9911"}})
+	if len(f.pingEndpoints) != 1 {
+		t.Fatalf("local fallback: %d pings, want 1", len(f.pingEndpoints))
+	}
+	if ep := f.pingEndpoints[0]; ep.TokenFile != "/a/tok" || ep.TokenSource != modelping.TokenSourceLocal || !ep.Local {
+		t.Errorf("local fallback endpoint: file %q, source %q, local %v", ep.TokenFile, ep.TokenSource, ep.Local)
 	}
 }
 

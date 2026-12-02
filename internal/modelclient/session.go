@@ -8,6 +8,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 )
 
 // defaultInterval is the heartbeat interval: the server forgets a client
@@ -199,10 +201,16 @@ func (s *Session) loop(ctx context.Context, done chan struct{}) {
 			wayOut := "get the new token with `wt token import`, then restart wt to pick up the new token"
 			if s.c.ep.Local {
 				wayOut = "run `wt-model token status` on this machine, then `wt-model restart` if its token file is newer; make this token source match, then restart wt to pick up the current token"
+			} else if s.c.ep.TokenSource == modelping.TokenSourceEnvLiteral {
+				// `wt token import` writes a token file that a literal
+				// WT_MODEL_TOKEN overrides, so the check clause above is the
+				// fix; only the restart is left to say.
+				wayOut = "restart wt once WT_MODEL_TOKEN is fixed to pick up the new token"
 			}
 			// A lapsed client session reaches auto-stop's idle clock, which only
 			// beats and a start job ever touch, so name that cost too.
-			s.o.Note("model server heartbeat refused the token — the token may have been rotated; check token_file under [model-server] in config.toml (the client session is no longer renewed; " + wayOut + " — a model only this client session registered can be auto-stopped by the server once it sits idle past the grace)")
+			// The check clause names where this session's token came from (#800).
+			s.o.Note("model server heartbeat refused the token — the token may have been rotated; " + s.c.ep.Unauthorized().CheckHint() + " (the client session is no longer renewed; " + wayOut + " — a model only this client session registered can be auto-stopped by the server once it sits idle past the grace)")
 			return
 		default:
 			if !failing {

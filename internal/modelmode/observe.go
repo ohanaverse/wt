@@ -119,6 +119,7 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		tokSrc = modelping.TokenSourceEnvLiteral
 	case st.Resolution.Mode == ModeLocal && opts.Local.TokenFile != "":
 		st.Token.Path = opts.Local.TokenFile
+		tokFile, tokSrc = st.Token.Path, modelping.TokenSourceLocal
 		token = readToken(env, &st.Token)
 	}
 
@@ -175,13 +176,14 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 	}
 	if check := strings.TrimSpace(opts.CheckURL); check != "" {
 		url, token = check, strings.TrimSpace(opts.CheckToken.Reveal())
-		tokFile, tokSrc = "", "" // an entered or checked token names no stored file
+		tokFile, tokSrc = "", "" // a pasted token names no file
 		localCA, localName = st.CAFile, ""
 		if path := strings.TrimSpace(opts.CheckTokenFile); token == "" && path != "" {
 			ts := TokenState{Path: path}
 			if x, err := expandHome(path, home, herr); err == nil {
 				ts.Path = x
 			}
+			tokFile, tokSrc = ts.Path, modelping.TokenSourceEntered
 			token = readToken(env, &ts)
 		}
 		if token == "" {

@@ -26,7 +26,7 @@ func (e *UnreachableError) Error() string {
 // UnauthorizedError says the server refused the token. TokenFile and Source,
 // when a caller knew them (modelclient.ResolveEndpoint), name the file the
 // token came from and where that path came from; Local selects this machine's
-// status/restart recovery. Empty source keeps the old host/entered-token text.
+// status/restart recovery. Empty source keeps the old host/pasted-token text.
 type UnauthorizedError struct {
 	Addr      string
 	TokenFile string
@@ -50,8 +50,39 @@ func (e *UnauthorizedError) Error() string {
 			"check the file WT_MODEL_TOKEN_FILE names and that the server was started with the same token"
 	case e.Source == TokenSourceEnvLiteral:
 		return head + " from WT_MODEL_TOKEN — unset it to use the token file under [model-server], or set it to the server's current token"
+	case e.Source == TokenSourceLocal && e.TokenFile != "":
+		return head + " from " + Clean(e.TokenFile) + " (wt-model's own token file) — if the server's token was rotated, run `wt-model token status` on this machine, then `wt-model restart` if its token file is newer; if not, check that the server was started with this token file"
+	case e.Source == TokenSourceEntered && e.TokenFile != "":
+		return head + " from " + Clean(e.TokenFile) + " (the token file entered)" + rot +
+			"check the token file entered and that the server was started with the same token"
 	}
 	return head + old
+}
+
+// CheckHint is the "check ..." clause the session heartbeat's 401 note uses:
+// where the token came from, with its file when it was read from one. No
+// source (or a file source with no file) keeps the old config wording, and
+// the config wording keeps the substring `token_file under [model-server]`.
+// It names a path at most, never the token.
+func (e *UnauthorizedError) CheckHint() string {
+	const old = "check token_file under [model-server] in config.toml"
+	switch {
+	case e.Source == TokenSourceConfig && e.TokenFile != "":
+		return old + ", which names " + Clean(e.TokenFile)
+	case e.Source == TokenSourceEnvFile && e.TokenFile != "":
+		return "check " + Clean(e.TokenFile) + ", the file WT_MODEL_TOKEN_FILE names"
+	case e.Source == TokenSourceEnvLiteral:
+		return "check WT_MODEL_TOKEN: unset it to use the token file under [model-server], or set it to the server's current token"
+	// The next two arms are not reached by the session heartbeat, whose
+	// endpoint (modelclient.ResolveEndpoint) sets only the Config, EnvFile or
+	// EnvLiteral sources. They serve other callers (the Setup tab's check and
+	// a typed token) and are tested directly, so they are not dead by accident.
+	case e.Source == TokenSourceLocal && e.TokenFile != "":
+		return "check " + Clean(e.TokenFile) + ", wt-model's own token file"
+	case e.Source == TokenSourceEntered && e.TokenFile != "":
+		return "check " + Clean(e.TokenFile) + ", the token file entered"
+	}
+	return old
 }
 
 // SkewError says the server and this wt speak different API majors.

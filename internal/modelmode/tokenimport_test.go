@@ -80,3 +80,71 @@ func TestReadImportTokenReadsAtMostTheLimit(t *testing.T) {
 		t.Errorf("read %d bytes, limit %d", e.n, ImportMaxBytes+1)
 	}
 }
+
+// TestReadImportTokenPinsThe4KiBEdges pins both sides of ImportMaxBytes, which
+// counts the newline, and each refusal's exact text: 4095 printable bytes plus
+// a newline (4096 in all) is accepted; 4096 plus a newline (4097) is Long;
+// 4096 with no newline is NoNewline (the length check does not fire at the
+// limit); 4097 with no newline is Long. Why: an off-by-one at the limit would
+// cut a long token short or refuse one the docs say fits, and only an
+// over-long row (4105 bytes) pinned the bound before.
+func TestReadImportTokenPinsThe4KiBEdges(t *testing.T) {
+	if ImportMaxBytes != 4096 {
+		t.Fatalf("ImportMaxBytes = %d, the docs and ImportRuleLong say 4096", ImportMaxBytes)
+	}
+	accepted := strings.Repeat("A", 4095) + "\n"
+	got, err := ReadImportToken(strings.NewReader(accepted))
+	if err != nil || len(got.Reveal()) != 4095 {
+		t.Fatalf("4096 bytes with the newline: err = %v, token length %d", err, len(got.Reveal()))
+	}
+	cases := []struct {
+		name, in, want string
+	}{
+		{"4096 printable plus a newline", strings.Repeat("A", 4096) + "\n", "the token input was refused: the input is longer than 4096 bytes"},
+		{"4096 bytes with no newline", strings.Repeat("A", 4096), "the token input was refused: the input does not end in a newline (it may be cut short)"},
+		{"4097 bytes with no newline", strings.Repeat("A", 4097), "the token input was refused: the input is longer than 4096 bytes"},
+	}
+	for _, c := range cases {
+		got, err := ReadImportToken(strings.NewReader(c.in))
+		if err == nil || err.Error() != c.want || got != "" {
+			t.Errorf("%s: err = %v, token length %d, want %q", c.name, err, len(got.Reveal()), c.want)
+		}
+	}
+}
+
+// failingReader hands out its bytes, then fails with an error whose text
+// holds a sentinel (as a reader that wraps the data it read might).
+type failingReader struct {
+	data string
+	done bool
+}
+
+func (f *failingReader) Read(p []byte) (int, error) {
+	if !f.done && f.data != "" {
+		f.done = true
+		return copy(p, f.data), nil
+	}
+	return 0, errors.New("read failed near SENTINELdata")
+}
+
+// TestReadImportTokenRefusesAReadFailureByRule pins that a read failure is a
+// refusal by ImportRuleRead with the fixed text, before or after some bytes,
+// and that the reader's own error text never reaches it. Why: a reader's
+// error may embed what it read (a token); every refusal names its rule and
+// quotes no input byte (#799).
+func TestReadImportTokenRefusesAReadFailureByRule(t *testing.T) {
+	for _, data := range []string{"", "SENTINELpartial", "SENTINELwhole\n"} {
+		got, err := ReadImportToken(&failingReader{data: data})
+		var ie *ImportInputError
+		if !errors.As(err, &ie) || ie.Rule != ImportRuleRead {
+			t.Errorf("data %d bytes: err = %v, want rule %q", len(data), err, ImportRuleRead)
+			continue
+		}
+		if err.Error() != "the token input was refused: the input could not be read" {
+			t.Errorf("data %d bytes: text %q", len(data), err.Error())
+		}
+		if strings.Contains(err.Error(), "SENTINEL") || got != "" {
+			t.Errorf("data %d bytes: the reader's text or a token came back", len(data))
+		}
+	}
+}

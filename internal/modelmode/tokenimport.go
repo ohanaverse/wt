@@ -24,6 +24,7 @@ const (
 	ImportRuleOneLine   = "the input must be exactly one line"
 	ImportRuleChars     = "the token may hold only printable ASCII with no spaces"
 	ImportRuleLong      = "the input is longer than 4096 bytes"
+	ImportRuleRead      = "the input could not be read"
 )
 
 // ImportInputError is a refused import input. Rule is one of the ImportRule
@@ -40,17 +41,19 @@ func (e *ImportInputError) Error() string { return "the token input was refused:
 // (Long); no newline (empty input is Empty, else NoNewline, a cut-short read);
 // bytes after the first newline (OneLine); an empty line (Empty); any byte
 // outside 0x21-0x7e (Chars, which excludes spaces, tabs, carriage returns and
-// non-ASCII). The error is &ImportInputError{Rule: ...} carrying one of the
-// ImportRule constants. A refusal returns the empty Secret.
+// non-ASCII). A failed read is Read, whatever the reader said. The error is
+// &ImportInputError{Rule: ...} carrying one of the ImportRule constants. A
+// refusal returns the empty Secret.
 //
 // The limit is "at most ImportMaxBytes bytes including the newline": 4095
-// printable bytes plus a newline is accepted, 4105 bytes is Long.
+// printable bytes plus a newline is accepted, 4096 plus a newline is Long, and
+// 4096 with no newline is NoNewline.
 func ReadImportToken(r io.Reader) (Secret, error) {
 	b, err := io.ReadAll(io.LimitReader(r, ImportMaxBytes+1))
 	if err != nil {
-		// A read failure is not a framing rule; it carries no input byte (an
-		// io error quotes the reader, not the data), so pass it through.
-		return "", err
+		// A read failure is refused by its own rule and the reader's error is
+		// dropped: a reader's error text may embed what it read (#799).
+		return "", &ImportInputError{Rule: ImportRuleRead}
 	}
 	if len(b) > ImportMaxBytes {
 		return "", &ImportInputError{Rule: ImportRuleLong}

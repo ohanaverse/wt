@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 )
 
 // sessFake is a model server's client-session registry: register replaces,
@@ -330,6 +331,62 @@ func TestHeartbeatUnauthorizedLocalNamesHostRecovery(t *testing.T) {
 	}
 	if err := s.End(ctx()); err != nil {
 		t.Errorf("End: %v", err)
+	}
+}
+
+// TestHeartbeatUnauthorizedNamesTheTokenSource pins the heartbeat 401 note's
+// check clause to where the session's token came from: config token_file
+// (keeping the substring scripts match), the file WT_MODEL_TOKEN_FILE names,
+// or the literal WT_MODEL_TOKEN; and that the token itself never appears.
+// Why: #800 - the note named token_file under [model-server] for every
+// source, which sent a WT_MODEL_TOKEN user to a file that was never read.
+func TestHeartbeatUnauthorizedNamesTheTokenSource(t *testing.T) {
+	cases := []struct {
+		name      string
+		file      string
+		src       modelping.TokenSource
+		want, not string
+	}{
+		{"config", "/h/remote.token", modelping.TokenSourceConfig,
+			"check token_file under [model-server] in config.toml, which names /h/remote.token", ""},
+		{"env file", "/h/env.token", modelping.TokenSourceEnvFile,
+			"check /h/env.token, the file WT_MODEL_TOKEN_FILE names", "token_file under [model-server] in config.toml"},
+		{"literal", "", modelping.TokenSourceEnvLiteral,
+			"check WT_MODEL_TOKEN: unset it", "token_file under [model-server] in config.toml"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sf := newSessFake(t)
+			sf.beat = func(w http.ResponseWriter, _ *http.Request, _ int) bool {
+				apiErr(w, 401, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
+				return true
+			}
+			var n notes
+			o, ticks := tickOpts(&n)
+			cl := sf.client()
+			cl.ep.TokenFile, cl.ep.TokenSource = c.file, c.src
+			s := cl.NewSession([]string{"a"}, o)
+			if err := s.Start(ctx()); err != nil {
+				t.Fatal(err)
+			}
+			tick(t, ticks)
+			wait(t, s.done, "the loop to stop")
+			ns := n.all()
+			if len(ns) != 1 || !strings.Contains(ns[0], c.want) || (c.not != "" && strings.Contains(ns[0], c.not)) {
+				t.Errorf("notes = %q, want %q", ns, c.want)
+			}
+			// A literal WT_MODEL_TOKEN overrides a token file, so the note must
+			// not also send that user to `wt token import` (one instruction).
+			if c.src == modelping.TokenSourceEnvLiteral && (len(ns) != 1 || strings.Contains(ns[0], "wt token import") || !strings.Contains(ns[0], "restart wt once WT_MODEL_TOKEN is fixed")) {
+				t.Errorf("literal note = %q, want no wt token import and one restart instruction", ns)
+			}
+			if tok := cl.ep.Token; tok == "" || (len(ns) == 1 && strings.Contains(ns[0], tok)) {
+				t.Errorf("the token is empty or appears in the note")
+			}
+			if err := s.End(ctx()); err != nil {
+				t.Errorf("End: %v", err)
+			}
+		})
 	}
 }
 
