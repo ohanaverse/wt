@@ -6,7 +6,8 @@
 # git-ignored wt/bin/wt and wt/bin/wt-session with stubs), in a scratch HOME, with a scratch PATH
 # that holds only symlinks to the tools the recipes use, a stub go, a stub codesign, a stub uname
 # and fake agent commands. It never touches the real ~/.claude, ~/.agents, ~/.codex or ~/.local.
-# Cases: fresh install, codesign on Darwin only, a rerun over a read-only installed binary, AGENTS.
+# Cases: fresh install, codesign on Darwin only, a rerun over a read-only installed binary, AGENTS,
+# and an exported PREFIX/AGENTS that must be ignored unless given on the make command line.
 #
 # Usage:
 #   test-install-client        # exit 0 all cases pass, 1 a case failed, 2 a tool is missing
@@ -184,5 +185,40 @@ rc=$(cat "$d/rc"); out=$(cat "$d/out")
 cmp -s "$src" "$(skill_path claude "$d/home")" || fail "agents: claude skill missing"
 [ ! -e "$(skill_path codex "$d/home")" ] || fail "agents: codex got the skill though AGENTS=claude"
 [ ! -e "$(skill_path pi "$d/home")" ] || fail "agents: pi got the skill though AGENTS=claude"
+
+# --- envignore: a PREFIX and AGENTS exported in the environment (common names) are NOT read: the install
+# goes to $HOME/.local/bin and the skill to every default agent on PATH. Only the command line sets them.
+# The env is injected for this one invocation (the global unset at the top stays); no PREFIX/AGENTS
+# argument is given to make.
+setup_case envignore "claude codex"
+d="$scratch/envignore"
+out=$(cd "$d/tree" && env HOME="$d/home" PATH="$d/bin:$tools" FAKE_UNAME_S=Linux \
+    GO_LOG="$d/go.log" CODESIGN_LOG="$d/codesign.log" \
+    PREFIX="$d/env-prefix" AGENTS="pi" \
+    "$make_bin" install-client 2>&1 < /dev/null)
+rc=$?
+[ "$rc" = 0 ] || fail "envignore: make install-client exited $rc: $out"
+for f in wt wt-session $shims; do
+    [ -x "$d/home/.local/bin/$f" ] || fail "envignore: $f is not in the default prefix \$HOME/.local/bin"
+done
+[ ! -e "$d/env-prefix" ] || fail "envignore: the exported PREFIX was used: $(ls "$d/env-prefix")"
+for a in claude codex; do
+    cmp -s "$src" "$(skill_path "$a" "$d/home")" || fail "envignore: $a skill missing (the exported AGENTS=pi was used?)"
+done
+[ ! -e "$(skill_path pi "$d/home")" ] || fail "envignore: pi got the skill though it is not on PATH (the exported AGENTS=pi was used?)"
+
+# --- envcmd: with the same exported PREFIX/AGENTS, the make command line still wins.
+setup_case envcmd "claude codex"
+d="$scratch/envcmd"
+out=$(cd "$d/tree" && env HOME="$d/home" PATH="$d/bin:$tools" FAKE_UNAME_S=Linux \
+    GO_LOG="$d/go.log" CODESIGN_LOG="$d/codesign.log" \
+    PREFIX="$d/env-prefix" AGENTS="pi" \
+    "$make_bin" install-client PREFIX="$d/prefix" AGENTS="claude" 2>&1 < /dev/null)
+rc=$?
+[ "$rc" = 0 ] || fail "envcmd: make install-client exited $rc: $out"
+[ -x "$d/prefix/wt" ] || fail "envcmd: wt is not in the command-line PREFIX"
+[ ! -e "$d/env-prefix" ] && [ ! -e "$d/home/.local/bin" ] || fail "envcmd: the exported PREFIX or the default prefix was used"
+cmp -s "$src" "$(skill_path claude "$d/home")" || fail "envcmd: claude skill missing"
+[ ! -e "$(skill_path codex "$d/home")" ] && [ ! -e "$(skill_path pi "$d/home")" ] || fail "envcmd: a skill went to an agent other than the command line's claude"
 
 if [ "$failed" = 0 ]; then echo "test-install-client: ok"; else exit 1; fi

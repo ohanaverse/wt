@@ -10,8 +10,9 @@
 #
 # Cases: happy (Linux aarch64), amd64, darwin, xcode (Command Line Tools), platform, prereq, badref,
 # notree, upgrade, flags, agents, path, truncated (every prefix of the last line), srcguard, tmpenv,
-# gocache (Go's caches beside the source tree), wtmodel, the Go toolchain download (oldgo, nogo, badsum, reuse, stale, ...), and
-# go_version_ge on its own. The Go download is a fixture tarball + .sha256 under file:// (LOCAL_AI_GO_BASE).
+# gocache (Go's caches beside the source tree), wtmodel, optval (an option where a value belongs),
+# the Go toolchain download (oldgo, nogo, badsum, reuse, stale, gotwo/gothree for the go.mod version
+# in the file name, ...), and go_version_ge on its own. The Go download is a fixture tarball + .sha256 under file:// (LOCAL_AI_GO_BASE).
 #
 # Usage:
 #   test-install-sh        # exit 0 all cases pass, 1 a case failed, 2 a tool is missing
@@ -108,15 +109,19 @@ make_tools "$tools_nosha" sha256sum shasum
 
 shims="agy-wt claude-wt codex-wt copilot-wt opencode-wt pi-wt shell-wt"
 
-# make_tarball OUT MARKER -> a fixture tarball with top directory local-ai-setup-HEAD, as codeload makes.
+# make_tarball OUT MARKER [GOVER] -> a fixture tarball with top directory local-ai-setup-HEAD, as codeload
+# makes. GOVER, when given, replaces the go line of the fixture's wt/go.mod (default: the real one).
 make_tarball() {
-    local out=$1 marker=$2 stage
+    local out=$1 marker=$2 gover=${3:-} stage
     stage=$(mktemp -d "$scratch/stage.XXXXXX") || exit 1
     local t="$stage/local-ai-setup-HEAD"
     mkdir -p "$t/wt/bin" "$t/.claude/skills/wt-repo-cleanup"
     cp "$root/Makefile" "$t/Makefile"
     cp "$root/wt/Makefile" "$t/wt/Makefile"
     cp "$root/wt/go.mod" "$t/wt/go.mod"
+    if [ -n "$gover" ]; then
+        sed "s/^go[ \t].*/go $gover/" "$root/wt/go.mod" > "$t/wt/go.mod"
+    fi
     cp "$root"/wt/bin/*-wt "$t/wt/bin/"
     cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
     echo "$marker" > "$t/$marker"
@@ -143,9 +148,11 @@ sha_of() {
 # make_gobase DIR KIND -> DIR holds go<req>.linux-arm64.tar.gz and its .sha256, the way dl.google.com
 # serves them. KIND: good (a go that reports the required version and builds a "toolchain-wt"), badsum
 # (the .sha256 holds a wrong digest), nogobin (no go/bin/go in the tarball), oldgo (its go reports
-# 1.20.1), textsum (the .sha256 is not a digest).
+# 1.20.1), textsum (the .sha256 is not a digest). REQ, when given, is the version in the file name (and
+# the one the go reports) in place of wt/go.mod's: go<REQ>.linux-arm64.tar.gz.
 make_gobase() {
-    local dir=$1 kind=$2 stage ver=$go_req f
+    local dir=$1 kind=$2 req=${3:-$go_req} stage ver f
+    ver=$req
     stage=$(mktemp -d "$scratch/gostage.XXXXXX") || exit 1
     mkdir -p "$dir" "$stage/go/bin"
     [ "$kind" = oldgo ] && ver=1.20.1
@@ -173,7 +180,7 @@ esac
 STUB
         chmod +x "$stage/go/bin/go"
     fi
-    f="$dir/go$go_req.linux-arm64.tar.gz"
+    f="$dir/go$req.linux-arm64.tar.gz"
     "$real_tar" -czf "$f" -C "$stage" go
     case $kind in
         (badsum) echo "0000000000000000000000000000000000000000000000000000000000000000" > "$f.sha256" ;;
@@ -187,6 +194,14 @@ make_gobase "$scratch/gobase-badsum" badsum
 make_gobase "$scratch/gobase-nogobin" nogobin
 make_gobase "$scratch/gobase-oldgo" oldgo
 make_gobase "$scratch/gobase-textsum" textsum
+# A go.mod that says `go 1.26` (two parts) names the download go1.26.0; a three-part one is used as is.
+# Each base holds only the file the installer must ask for, so any other name is a failed download.
+tarball_two="$scratch/two.tar.gz"
+tarball_three="$scratch/three.tar.gz"
+make_tarball "$tarball_two" marker-two 1.26
+make_tarball "$tarball_three" marker-three 1.26.7
+make_gobase "$scratch/gobase-two" good 1.26.0
+make_gobase "$scratch/gobase-three" good 1.26.7
 
 skill_src="$root/.claude/skills/wt-repo-cleanup/SKILL.md"
 skill_path() {
@@ -263,6 +278,9 @@ grep -q "^buildenv GOMODCACHE=$d/home/.local/share/local-ai-setup-cache/mod GOCA
 case $out in (*"wt-model was not updated"*) fail "happy: the wt-model note printed though there is no wt-model in the prefix: $out" ;; esac
 case $out in (*"wt-model token copy-to"*) ;; (*) fail "happy: next steps do not name wt-model token copy-to: $out" ;; esac
 case $out in (*"remote-model-server.token"*) ;; (*) fail "happy: next steps do not name the token file: $out" ;; esac
+# The next steps give the --remote-wt hint with this run's prefix, and why (ssh's non-login PATH).
+case $out in (*"--remote-wt $p/wt"*) ;; (*) fail "happy: next steps do not name --remote-wt $p/wt: $out" ;; esac
+case $out in (*"ssh's non-login PATH on this machine may not include $p)"*) ;; (*) fail "happy: next steps do not give the ssh non-login PATH reason with the prefix $p: $out" ;; esac
 
 # --- amd64: x86_64 maps to amd64.
 setup_case amd64 "claude"
@@ -354,6 +372,8 @@ run_sh flags "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm6
 [ -f "$f/src/Makefile" ] || fail "flags: tree not in --src"
 [ ! -e "$f/wrong-prefix" ] && [ ! -e "$f/wrong-src" ] || fail "flags: the env values were used over the flags"
 cmp -s "$skill_src" "$(skill_path claude "$f/home")" || fail "flags: claude skill missing"
+case $(out_of flags) in (*"--remote-wt $f/prefix/wt"*) ;; (*) fail "flags: next steps do not name --remote-wt with the --prefix: $(out_of flags)" ;; esac
+case $(out_of flags) in (*"may not include $f/prefix)"*) ;; (*) fail "flags: the ssh PATH hint does not name the --prefix: $(out_of flags)" ;; esac
 [ ! -e "$(skill_path codex "$f/home")" ] || fail "flags: codex got the skill though --agents claude"
 # Env alone (no flags) works the same.
 setup_case envonly "claude"
@@ -379,6 +399,39 @@ run_sh badagent "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=a
 [ "$(rc_of badagent)" = 1 ] || fail "badagent env: exit $(rc_of badagent), want 1: $(out_of badagent)"
 case $(out_of badagent) in (*"'pi,codex'"*) ;; (*) fail "badagent env: message does not name the entry: $(out_of badagent)" ;; esac
 [ -z "$(ls -A "$scratch/badagent/home")" ] || fail "badagent env: HOME is not empty"
+
+# --- optval: an option where a value belongs (--ref --src, --agents --help) is refused naming the option
+# it was given to, before anything is written; a value that merely starts with one dash, or is empty, is not.
+optval_case() { # NAME OPTION -- args...  (exit 1, message "OPTION needs a value", nothing written)
+    local n=$1 opt=$2; shift 3
+    setup_case "$n" "claude"
+    run_sh "$n" "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- "$@"
+    [ "$(rc_of "$n")" = 1 ] || fail "$n: exit $(rc_of "$n"), want 1: $(out_of "$n")"
+    case $(out_of "$n") in (*"$opt needs a value"*) ;; (*) fail "$n: message does not say '$opt needs a value': $(out_of "$n")" ;; esac
+    [ -z "$(ls -A "$scratch/$n/home")" ] || fail "$n: HOME is not empty: $(home_listing "$n")"
+    [ ! -e "$scratch/$n/src" ] && [ ! -e "$scratch/$n/prefix" ] || fail "$n: a source directory or prefix was created"
+}
+optval_case optval-ref --ref -- --ref --src "$scratch/optval-ref/src"
+optval_case optval-prefix --prefix -- --prefix --agents x
+optval_case optval-src --src -- --src --help
+optval_case optval-agents --agents -- --agents --help
+optval_case optval-later --prefix -- --ref v1 --prefix --src "$scratch/optval-later/src"
+optval_case optval-end --src -- --src
+case $(out_of optval-src) in (*"Usage:"*) fail "optval-src: --help was honoured as a value-position option";; esac
+# Not refused: a value that starts with a single dash, and an empty value.
+setup_case optval-dash "claude"
+run_sh optval-dash "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --ref -v1
+[ "$(rc_of optval-dash)" = 0 ] || fail "optval-dash: --ref -v1 exit $(rc_of optval-dash): $(out_of optval-dash)"
+[ "$(cat "$scratch/optval-dash/home/.local/share/local-ai-setup/.local-ai-install")" = "-v1" ] || fail "optval-dash: the ref was not -v1"
+setup_case optval-ref1 "claude"
+run_sh optval-ref1 "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --ref v1
+[ "$(rc_of optval-ref1)" = 0 ] || fail "optval-ref1: --ref v1 exit $(rc_of optval-ref1): $(out_of optval-ref1)"
+[ "$(cat "$scratch/optval-ref1/home/.local/share/local-ai-setup/.local-ai-install")" = "v1" ] || fail "optval-ref1: the ref was not v1"
+setup_case optval-empty "claude"
+run_sh optval-empty "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --agents ""
+[ "$(rc_of optval-empty)" = 0 ] || fail "optval-empty: --agents \"\" exit $(rc_of optval-empty): $(out_of optval-empty)"
+[ ! -e "$(skill_path claude "$scratch/optval-empty/home")" ] || fail "optval-empty: --agents \"\" still installed a skill"
+case $(out_of optval-empty) in (*"skills: installed: none"*) ;; (*) fail "optval-empty: the make output does not say no skills were installed: $(out_of optval-empty)" ;; esac
 
 # --- wtmodel: a wt-model already in the prefix is reported as not updated, and left alone.
 setup_case wtmodel "claude"
@@ -621,6 +674,24 @@ go_fail_case gotextsum "file://$scratch/gobase-textsum" "$tools" "digest"
 go_fail_case gonobin "file://$scratch/gobase-nogobin" "$tools" "go/bin/go"
 go_fail_case gooldver "file://$scratch/gobase-oldgo" "$tools" "1.20.1"
 go_fail_case gonosha "file://$gobase" "$tools_nosha" "sha256"
+
+# --- gotwo/gothree: the file asked of LOCAL_AI_GO_BASE follows go.mod's version. `go 1.26` (two parts) is
+# go1.26.0 (Go names its releases go1.N.P from 1.21 on); `go 1.26.7` is asked for unchanged. The base
+# serves only the right name, so a request for any other (go1.26, go1.26.7.0) is a failed download.
+setup_case gotwo "claude"
+run_sh gotwo "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_two" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-two"
+[ "$(rc_of gotwo)" = 0 ] || fail "gotwo: exit $(rc_of gotwo), want 0: $(out_of gotwo)"
+[ "$(awk '/^go[ \t]/ {print $2; exit}' "$scratch/gotwo/home/.local/share/local-ai-setup/wt/go.mod")" = 1.26 ] || fail "gotwo: the fixture go.mod does not say go 1.26"
+case $(out_of gotwo) in (*"Downloading Go 1.26.0 for linux/arm64"*) ;; (*) fail "gotwo: Go 1.26.0 was not what was downloaded: $(out_of gotwo)" ;; esac
+case $(out_of gotwo) in (*"go1.26.tar.gz"*|*"go1.26.linux"*) fail "gotwo: the two-part version was requested as is: $(out_of gotwo)" ;; esac
+[ "$(sed -n 2p "$scratch/gotwo/home/.local/bin/wt")" = "echo toolchain-wt" ] || fail "gotwo: the installed wt did not come from the downloaded toolchain's go"
+setup_case gothree "claude"
+run_sh gothree "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_three" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-three"
+[ "$(rc_of gothree)" = 0 ] || fail "gothree: exit $(rc_of gothree), want 0: $(out_of gothree)"
+case $(out_of gothree) in (*"Downloading Go 1.26.7 for linux/arm64"*) ;; (*) fail "gothree: Go 1.26.7 was not what was downloaded: $(out_of gothree)" ;; esac
+[ "$(sed -n 2p "$scratch/gothree/home/.local/bin/wt")" = "echo toolchain-wt" ] || fail "gothree: the installed wt did not come from the downloaded toolchain's go"
 
 # --- go_version_ge: numeric dotted compare, source the functions (everything but the last line).
 sed '$d' "$root/install.sh" > "$scratch/functions.sh"
