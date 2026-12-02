@@ -2,7 +2,7 @@
 
 Launch AI coding agent CLIs in git worktrees on the model you pick.
 
-The `wt` binary is a Go TUI tool that picks a worktree or branch, picks a model (filterable by tag), and launches the selected agent. The `bin/*-wt` shims are thin wrappers (`claude-wt` → `wt --agent claude`, `shell-wt` → `wt --agent shell`). See `docs/superpowers/specs/` for design docs.
+The `wt` binary is a Go TUI tool that picks a worktree or branch, picks a model (filterable by tag), and launches the selected agent. The `bin/*-wt` shims are thin wrappers (`claude-wt` → `wt --agent claude`, `shell-wt` → `wt --agent shell`). See `docs/internals/` for design notes.
 
 ## Supported agents
 
@@ -115,7 +115,7 @@ The Go tool uses `~/.config/agent-wt/config.toml` (TOML) for wt-owned state — 
 
 Providers (model source with auth config: ollama, openrouter, claude, copilot) and Models (a variant from a provider, grouped by family and tagged, e.g. `code`, `design`) are no longer stored in `config.toml`. They live in `~/.config/local-ai/registry.toml`. `wt-model model init` creates that file and adds the default provider rows; models are listed, added, edited and removed with `wt-model model list|add|edit|rm`, or on the Models tab of `wt-model model` — see `docs/wt-model.md`. A `wt` launch reads no registry (its models come from the model server); `wt worktrees` and `wt remove` read it when it exists, only to protect model artifacts from deletion; `wt-model` reads it on the host, and nothing writes providers or models into `config.toml`.
 
-See `docs/superpowers/specs/2026-08-14-model-registry-data-model-design.md` for the full data model.
+See [`docs/internals/config-and-registry.md`](docs/internals/config-and-registry.md) for how `wt` loads the registry and the config.
 
 ### Migration from legacy `models.conf`
 
@@ -226,8 +226,6 @@ go vet ./...       # Vet
 | `internal/worktree/` | Git worktree and branch enumeration (picker data source) and creation (EnsureForName/EnsureForBranch) |
 | `internal/initseed/` | `--init` seeding: AGENTS.md + agent pointer files, skip-if-exists |
 | `internal/tui/` | Bubble Tea app shell + worktree picker + agent/model screen + model browser + launch |
-| `docs/superpowers/specs/` | Design specs |
-| `docs/superpowers/plans/` | Implementation plans |
 
 #### Testing
 

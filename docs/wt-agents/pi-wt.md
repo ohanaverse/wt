@@ -76,7 +76,7 @@ Concrete observations from this machine:
 
 `pi-wt` is a shim for the Go `wt` binary, which resolves `pi` by PATH lookup. It never sees a zsh `pi()` function, so it finds the raw npm binary, not the wrapper. The result: pi launches without LiteLLM credentials and reports "No models available."
 
-wt does not auto-detect `~/.pi/agent/pi-wrapper.sh`; the sibling spec [`2026-06-01-pi-wt-litellm-wrapper-design.md`](../superpowers/specs/2026-06-01-pi-wt-litellm-wrapper-design.md) proposes that and is not implemented. To launch pi through a wrapper, declare it as a `wrapper` profile for pi in `profiles.toml` (see [profiles.md](profiles.md)). A profile applies only when `profiles.toml` has `enabled` on and the launched model is a non-native model the profile matches. A `pi/native` launch never gets a profile: it always runs the `pi` found on PATH.
+wt does not auto-detect `~/.pi/agent/pi-wrapper.sh` (an old proposal to do so was never implemented). To launch pi through a wrapper, declare it as a `wrapper` profile for pi in `profiles.toml` (see [profiles.md](profiles.md)). A profile applies only when `profiles.toml` has `enabled` on and the launched model is a non-native model the profile matches. A `pi/native` launch never gets a profile: it always runs the `pi` found on PATH.
 
 ### The window wt writes into models.json (#689)
 

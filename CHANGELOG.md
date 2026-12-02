@@ -1920,8 +1920,8 @@
 ### Notes
 
 - All PRs 1-4 of the wt flow cleanup plan are bundled in this release;
-  see `docs/superpowers/specs/2026-08-18-wt-flow-cleanup-design.md`
-  for the unified design.
+  the unified design (`wt/docs/superpowers/specs/2026-08-18-wt-flow-cleanup-design.md`)
+  was removed from the tree in the 2026-12 superpowers cleanup and is in git history.
 - `CLAUDE.md` and `docs/wt-agents/{README.md,shell-wt.md}` were re-synced
   to the new flag surface and three-input mental model (directory /
   agent-or-command / model). The legacy `-w` short flag references were

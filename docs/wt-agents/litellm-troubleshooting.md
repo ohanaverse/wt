@@ -28,8 +28,7 @@ Driver-level fixes shipped in wt: pi (`pi.go`, `pi_models.go`), codex
 (`env_key` + proxy env var), opencode (custom provider + models map), and
 copilot (`WIRE_API=completions`, below). Of the proxy-side fixes, only codex's
 `additional_drop_params` lives in the LiteLLM proxy config, not in wt — a
-setting that wt now enforces on every config write (it was originally enforced by modelman; see the historical settings-persistence spec,
-`2026-08-31-litellm-settings-persistence-design.md`); copilot's
+setting that wt now enforces on every config write (it was originally enforced by modelman, which is gone); copilot's
 `drop_params` is proxy-side but its wire fix is now in wt (see the copilot
 section).
 
