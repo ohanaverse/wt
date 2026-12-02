@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2109,6 +2110,45 @@ func TestSetupTabRotateKeyShowsPlanThenApplies(t *testing.T) {
 	}
 }
 
+// TestSetupTabRotateConfirmShowsEachAdviceOnce pins that T's confirm shows
+// every advice line of the plan exactly once, with its warning or note
+// prefix, and still shows the plan's own notes (#801). It matters because the
+// plan's Format also lists the advice under "left alone and notes:" (for the
+// CLI's stdout), and a confirm that printed both said each warning twice.
+func TestSetupTabRotateConfirmShowsEachAdviceOnce(t *testing.T) {
+	plan := rotatePlanFixture()
+	plan.Advice = []modelsetup.Advice{
+		{Warning: true, Text: "run this from a plain terminal; the server is unloaded for a moment"},
+		{Text: "the current token is shorter than a generated one"},
+	}
+	plan.Notes = []string{"the plist is not managed by wt, so it is not re-read; only the running job is restarted"}
+	sm := &setupMachine{states: []modelsetup.State{fullState()}, rotatePlan: plan}
+	m := keys(t, setupEditor(t, sm, 140, 40), "T")
+	if m.setup.phase != setupConfirm {
+		t.Fatalf("T did not reach its confirm: phase %v", m.setup.phase)
+	}
+	text := m.setup.rotateText
+	for _, a := range plan.Advice {
+		if n := strings.Count(text, a.Text); n != 1 {
+			t.Errorf("advice %q appears %d times in the confirm text, want once:\n%s", a.Text, n, text)
+		}
+	}
+	for _, want := range []string{
+		"warning: run this from a plain terminal",
+		"note: the current token is shorter",
+		"  - " + plan.Notes[0],
+		strings.SplitN(plan.Format(), "\n", 2)[0],
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the confirm text lacks %q:\n%s", want, text)
+		}
+	}
+	v := flat(plain(m))
+	if n := strings.Count(v, flat("run this from a plain terminal")); n != 1 {
+		t.Errorf("the rendered confirm shows the warning %d times, want once:\n%s", n, plain(m))
+	}
+}
+
 // TestSetupTabRotateDeclineAndEscApplyNothing pins P1 for T: n, esc and any
 // other key than y leave the file alone, say so, and never reach RotateApply.
 func TestSetupTabRotateDeclineAndEscApplyNothing(t *testing.T) {
@@ -2293,6 +2333,92 @@ func TestSetupTabRotateFailureNamesWhatChanged(t *testing.T) {
 				t.Errorf("result text %q repeats the unchanged claim %d times", m.setup.result.Text, got)
 			}
 		})
+	}
+}
+
+// TestSetupTabRotateResultShapesWithoutAnError pins the two result shapes the
+// engine does not make today but the result screen must still word well (#801):
+// Done steps with neither Err nor Failed reads as a finished rotation (the
+// fingerprint, the restarted server, the stale-copy report), and Failed set with
+// Err nil reads as an unfinished one, never "<nil>". It matters because the
+// screen is the user's only account of a token change, and a synthetic shape
+// must not claim the wrong outcome.
+func TestSetupTabRotateResultShapesWithoutAnError(t *testing.T) {
+	done := rotateResultFixture()
+	done.Err, done.Failed = nil, nil
+	text, notes := setupRotateResult(done, nil)
+	for _, want := range []string{"token rotated: fingerprint " + done.NewFingerprint, "wt-model restarted: pid 4242"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("Done steps, no error: text %q lacks %q", text, want)
+		}
+	}
+	if strings.Contains(text, "did not finish") || strings.Contains(text, "not rotated") {
+		t.Errorf("Done steps, no error: text %q reads as a failure", text)
+	}
+	if !slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "still holding the old token") }) {
+		t.Errorf("Done steps, no error: notes %q carry no stale-copy outcome", notes)
+	}
+
+	failed := modelsetup.ServiceResult{Failed: &modelsetup.Step{Kind: modelsetup.StepRotateToken}}
+	text, _ = setupRotateResult(failed, nil)
+	if want := "token not rotated: the rotation did not finish; nothing was changed"; !strings.Contains(text, want) {
+		t.Errorf("Failed set, Err nil: text %q, want %q", text, want)
+	}
+	if strings.Contains(text, "<nil>") || strings.Contains(text, "token rotated") {
+		t.Errorf("Failed set, Err nil: text %q", text)
+	}
+}
+
+// TestSetupTabRotateResultDoesNotRepeatTheRecovery pins that the recovery the
+// engine also reports as a progress line (a reload whose bootstrap failed
+// prints it before its Ctrl-C shield drops) is shown once, in the result
+// screen's top block, not again in the text under it (#801). The result has
+// the shape a rotate really returns: its Recovery wraps the reload's line as
+// "the new token is in ...; <line>", so the progress line never equals it
+// (modelsetup's TestRotateRecoveryProgressLineIsRecognised drives the engine
+// to that shape). It matters because the recovery is the part that must be
+// read, and a repeat of it reads as a second, different instruction.
+func TestSetupTabRotateResultDoesNotRepeatTheRecovery(t *testing.T) {
+	const reload = "to start it by hand: launchctl bootstrap gui/501 /Users/user_name/Library/LaunchAgents/local.wt-model.serve.plist"
+	const recovery = "the new token is in /Users/user_name/.config/wt-model/server.token (fingerprint 3fa91c07) but the server may still hold the old one: run wt-model restart, then wt-model token status; " + reload
+	res := modelsetup.ServiceResult{
+		Err: errors.New("load the LaunchAgent: launchctl bootstrap: Input/output error"), Failed: &modelsetup.Step{Kind: modelsetup.StepBootstrap},
+		Changed: true, NewFingerprint: "3fa91c07", Recovery: recovery,
+	}
+	sm := &setupMachine{
+		states: []modelsetup.State{fullState()}, rotatePlan: rotatePlanFixture(), rotateResult: res,
+		rotateProgress: []string{"replace the token file", "unload the LaunchAgent", "load the LaunchAgent", reload},
+	}
+	m := keys(t, setupEditor(t, sm, 140, 40), "T", "y")
+	if m.setup.result == nil || m.setup.result.Recovery != recovery {
+		t.Fatalf("result %+v, want the recovery on top", m.setup.result)
+	}
+	if strings.Contains(m.setup.result.Text, "to start it by hand") {
+		t.Errorf("result text %q repeats the recovery shown above it", m.setup.result.Text)
+	}
+	if !strings.Contains(m.setup.result.Text, "load the LaunchAgent") || !strings.Contains(m.setup.result.Text, "unload the LaunchAgent") {
+		t.Errorf("result text %q lost the other progress lines", m.setup.result.Text)
+	}
+}
+
+// TestSetupTabRotateBlockedAtApplyDropsThePlan pins that a confirmed T whose
+// apply is refused because the state moved on (here the mode is no longer
+// local) clears the cached plan and its text, as an apply, esc and n do
+// (#801). It matters because a plan nothing displays must not outlive its
+// question: no later key may apply it.
+func TestSetupTabRotateBlockedAtApplyDropsThePlan(t *testing.T) {
+	sm := &setupMachine{states: []modelsetup.State{fullState()}, rotatePlan: rotatePlanFixture()}
+	m := keys(t, setupEditor(t, sm, 140, 40), "T")
+	if m.setup.phase != setupConfirm || m.setup.rotateText == "" {
+		t.Fatalf("T did not reach its confirm: phase %v", m.setup.phase)
+	}
+	m.setup.want.Mode = modelmode.ModeNative
+	m = keys(t, m, "y")
+	if sm.rotateApplies != 0 || m.setup.phase != setupView || !strings.Contains(m.setup.status, "choose local first") {
+		t.Fatalf("y applied %d times, phase %v, status %q", sm.rotateApplies, m.setup.phase, m.setup.status)
+	}
+	if len(m.setup.rotate.Steps) != 0 || m.setup.rotate.Op != "" || m.setup.rotateText != "" {
+		t.Errorf("a refused apply kept the plan: rotate %+v, text %q", m.setup.rotate, m.setup.rotateText)
 	}
 }
 

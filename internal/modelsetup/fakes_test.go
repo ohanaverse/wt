@@ -438,17 +438,22 @@ func (f *fakeEnv) info(p, src string) fakeInfo {
 	return i
 }
 
-// follow resolves a symlink at p one level (the fake's links are never
-// chained): the target path, or p itself when p is no link. A relative link
-// is resolved against the link's own directory, as the OS does.
-func (f *fakeEnv) follow(p string) string {
-	if t, ok := f.links[p]; ok {
+// follow resolves the chain of symlinks at p, as the OS does for Stat and
+// open: the path at its end, or p itself when p is no link. Each relative
+// link is resolved against its own directory. A chain longer than
+// maxLinkHops (a cycle) is loop, which Stat and ReadFile report as ELOOP.
+func (f *fakeEnv) follow(p string) (end string, loop bool) {
+	for range maxLinkHops + 1 {
+		t, ok := f.links[p]
+		if !ok {
+			return p, false
+		}
 		if !filepath.IsAbs(t) {
 			t = filepath.Join(filepath.Dir(p), t)
 		}
-		return t
+		p = t
 	}
-	return p
+	return p, true
 }
 
 func (x fakeFS) ReadFile(p string) ([]byte, error) {
@@ -456,7 +461,11 @@ func (x fakeFS) ReadFile(p string) ([]byte, error) {
 	if err := x.f.readErr[p]; err != nil {
 		return nil, &fs.PathError{Op: "open", Path: p, Err: err}
 	}
-	d, ok := x.f.files[x.f.follow(p)]
+	src, loop := x.f.follow(p)
+	if loop {
+		return nil, &fs.PathError{Op: "open", Path: p, Err: syscall.ELOOP}
+	}
+	d, ok := x.f.files[src]
 	if !ok {
 		return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
 	}
@@ -465,7 +474,10 @@ func (x fakeFS) ReadFile(p string) ([]byte, error) {
 
 func (x fakeFS) Stat(p string) (fs.FileInfo, error) {
 	x.f.rec("FS.Stat %s", p)
-	src := x.f.follow(p)
+	src, loop := x.f.follow(p)
+	if loop {
+		return nil, &fs.PathError{Op: "stat", Path: p, Err: syscall.ELOOP}
+	}
 	if _, ok := x.f.files[src]; !ok && !x.f.dirs[p] {
 		return nil, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
 	}

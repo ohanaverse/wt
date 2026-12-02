@@ -105,6 +105,9 @@ func checkRotateTarget(t TokenFileState) (notes []string, fact, wayOut string) {
 	case t.Symlink && t.Dangling:
 		return nil, fmt.Sprintf("token file %s is a symlink to %s, which does not exist", t.Path, t.LinkTarget),
 			"set the token file to a real path or replace the link with a file"
+	case t.Symlink && t.LinkLoop:
+		return nil, fmt.Sprintf("token file %s is a chain of symlinks that never reaches a file (it loops at %s)", t.Path, t.LinkTarget),
+			"set the token file to a real path or replace the link with a file"
 	case t.Symlink:
 		to := "another path"
 		if t.LinkTarget != "" {

@@ -443,6 +443,55 @@ func TestReadTokenFileReportsSymlinkDirDanglingAndOwner(t *testing.T) {
 			t.Errorf("state = %+v, want a dangling symlink that exists and has a problem", ts)
 		}
 	})
+	// #798: a link to a link names the end of the chain, the file a token
+	// written through it would land in, so the way out "set the token file to
+	// <target>" names a file that is no link and is not refused again.
+	t.Run("two-hop chain", func(t *testing.T) {
+		const mid = "/Users/user_name/.dotfiles-current/server.token"
+		f := newFakeEnv(t)
+		f.putFile(target, "tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx\n", 0o600)
+		f.links[svcToken] = mid
+		f.links[mid] = target
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Symlink || ts.LinkTarget != target || ts.Dangling || ts.LinkLoop || ts.Problem != "" {
+			t.Errorf("state = %+v, want a good chain ending at %s", ts, target)
+		}
+	})
+	t.Run("relative chain", func(t *testing.T) {
+		// Each hop is relative to its own link's directory, not the first's.
+		const mid = "/Users/user_name/stow/wt/server.token"
+		f := newFakeEnv(t)
+		f.putFile(target, "tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx\n", 0o600)
+		f.links[svcToken] = "../../stow/wt/server.token"
+		f.links[mid] = "../../dotfiles/server.token"
+		ts := readTokenFile(f.Env(), svcToken)
+		if !ts.Symlink || ts.LinkTarget != target || ts.Problem != "" {
+			t.Errorf("state = %+v, want the chain resolved to %s", ts, target)
+		}
+	})
+	t.Run("chain that dangles", func(t *testing.T) {
+		const mid, gone = "/Users/user_name/.dotfiles-current/server.token", "/Users/user_name/gone/server.token"
+		f := newFakeEnv(t)
+		f.links[svcToken] = mid
+		f.links[mid] = gone
+		ts := readTokenFile(f.Env(), svcToken)
+		want := "token file " + svcToken + " is a symlink to " + gone + ", which does not exist; run wt-model setup"
+		if !ts.Dangling || ts.LinkTarget != gone || ts.Problem != want {
+			t.Errorf("state = %+v, want dangling at %s with problem %q", ts, gone, want)
+		}
+	})
+	t.Run("cycle", func(t *testing.T) {
+		const a, b = "/Users/user_name/a.token", "/Users/user_name/b.token"
+		f := newFakeEnv(t)
+		f.links[svcToken] = a
+		f.links[a] = b
+		f.links[b] = a
+		ts := readTokenFile(f.Env(), svcToken)
+		want := "token file " + svcToken + " is a chain of symlinks that never reaches a file (it loops at " + a + "); run wt-model setup"
+		if !ts.Symlink || !ts.LinkLoop || ts.Dangling || ts.Problem != want {
+			t.Errorf("state = %+v, want a loop with problem %q", ts, want)
+		}
+	})
 	t.Run("directory", func(t *testing.T) {
 		f := newFakeEnv(t)
 		f.dirs[svcToken] = true
@@ -585,6 +634,44 @@ func TestRealFSReadlinkReadsASymlinkUnderTempDir(t *testing.T) {
 	}
 	if _, err := (realFS{}).Readlink(plain); err == nil {
 		t.Error("Readlink of a regular file returned no error")
+	}
+}
+
+// TestReadTokenFileFollowsARealChainOfLinks runs readTokenFile over the real
+// file system seam in a temp directory: a two-hop chain names its last file, a
+// chain that dangles names the missing end, and a cycle (which the OS reports
+// as "too many levels of symbolic links", not as missing) reads as a loop
+// (#798). It matters because the fake cannot show what the OS's Stat returns
+// for a cycle, and rotate's way out must name a path it would not refuse.
+func TestReadTokenFileFollowsARealChainOfLinks(t *testing.T) {
+	dir := t.TempDir()
+	file, mid, link := filepath.Join(dir, "file"), filepath.Join(dir, "mid"), filepath.Join(dir, "link")
+	if err := os.WriteFile(file, []byte("tok-for-the-test-xxxxxxxxxxxxxxxxxxxxxxxxx\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range [][2]string{{file, mid}, {"mid", link}} {
+		if err := os.Symlink(l[0], l[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := newFakeEnv(t)
+	env := f.Env()
+	env.FS = realFS{}
+	if ts := readTokenFile(env, link); !ts.Symlink || ts.LinkTarget != file || ts.Dangling || ts.LinkLoop || ts.Problem != "" {
+		t.Errorf("chain: state = %+v, want a good chain ending at %s", ts, file)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if ts := readTokenFile(env, link); !ts.Dangling || ts.LinkTarget != file {
+		t.Errorf("dangling chain: state = %+v, want dangling at %s", ts, file)
+	}
+	if err := os.Symlink(link, file); err != nil { // file -> link -> mid -> file
+		t.Fatal(err)
+	}
+	ts := readTokenFile(env, link)
+	if !ts.LinkLoop || ts.Dangling || !strings.Contains(ts.Problem, "never reaches a file") {
+		t.Errorf("cycle: state = %+v, want a loop", ts)
 	}
 }
 

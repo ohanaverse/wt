@@ -100,9 +100,10 @@ type TokenFileState struct {
 	HasKind bool
 	Perm    os.FileMode
 	ModTime time.Time
-	// Symlink is whether Path is a symlink; LinkTarget is its target,
-	// resolved against the link's directory when the link is relative (so it
-	// is always absolute) and cleaned with modelping.Clean.
+	// Symlink is whether Path is a symlink; LinkTarget is where its chain of
+	// links ends (followLinks: a link to a link is followed to the first path
+	// that is no link), each relative hop resolved against its own link's
+	// directory (so it is always absolute), cleaned with modelping.Clean.
 	Symlink    bool
 	LinkTarget string
 	// IsDir is whether Path (followed) is a directory.
@@ -110,6 +111,10 @@ type TokenFileState struct {
 	// Dangling is whether Path is a symlink whose target does not exist
 	// (Exists is still true: the link itself is there).
 	Dangling bool
+	// LinkLoop is whether Path is a chain of symlinks that never reaches a
+	// file: it loops, or is longer than maxLinkHops. LinkTarget is then the
+	// first link the chain met twice (or the last one read).
+	LinkLoop bool
 	// NotOwned is whether the file's owner is not this host's user; an
 	// unknown owner counts as owned. It is judged on the followed (Stat)
 	// info, so for a symlink it is the target's owner, not the link's:
@@ -199,6 +204,16 @@ func ObserveService(ctx context.Context, env Env, o ServiceObserve) ServiceState
 // record's path, then the local default. Observe and ObserveService share it so
 // the Setup tab's rotate key and the rotate plan cannot choose different files.
 func serviceTokenPath(agent AgentState, recordToken, configHome string) string {
+	if path := namedServiceTokenPath(agent, recordToken); path != "" {
+		return path
+	}
+	return DefaultLocalTokenPath(configHome)
+}
+
+// namedServiceTokenPath is serviceTokenPath without the local default: the
+// served file as the plist, the loaded job or the runtime record names it, ""
+// when none does.
+func namedServiceTokenPath(agent AgentState, recordToken string) string {
 	path := agent.TokenFile
 	// A hand-written plist is only kickstarted, which re-runs the loaded
 	// job's arguments: the token file the new server reads is the job's.
@@ -209,9 +224,6 @@ func serviceTokenPath(agent AgentState, recordToken, configHome string) string {
 	}
 	if path == "" {
 		path = recordToken
-	}
-	if path == "" {
-		path = DefaultLocalTokenPath(configHome)
 	}
 	return path
 }
@@ -243,6 +255,49 @@ func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState 
 	return SessionsState{Outcome: SessionsUnread, Reason: modelping.Clean(err.Error())}
 }
 
+// maxLinkHops is how many links followLinks reads before it calls a chain a
+// loop: macOS's own limit (MAXSYMLINKS) for one path.
+const maxLinkHops = 32
+
+// followLinks reads the chain of symlinks that starts at the link path, one
+// Readlink per hop, and returns where it ends: the first path that is no link
+// (a file, a directory or nothing at all), the absolute path a token written
+// through the link would land in. A dotfiles link (stow and friends) is
+// relative to its own directory, so each hop is resolved against the
+// directory of the link that named it, never left relative: the refusal's way
+// out is "set the token file to <target>", and a relative one would be
+// resolved by launchd against its own working directory. loop is true when
+// the chain meets a link twice or runs past maxLinkHops; target is then the
+// link met twice (or the last one read). It reads links only, never a file,
+// and avoids EvalSymlinks so the FS seam stays the one way in. A link whose
+// text cannot be read ends the chain at the last target known ("" for the
+// first).
+func followLinks(fsys FS, path string) (target string, loop bool) {
+	cur := path
+	seen := map[string]bool{filepath.Clean(path): true}
+	for range maxLinkHops {
+		next, err := fsys.Readlink(cur)
+		if err != nil {
+			return target, false
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(filepath.Dir(cur), next)
+		}
+		target = next
+		key := filepath.Clean(next)
+		if seen[key] {
+			return target, true
+		}
+		seen[key] = true
+		li, err := fsys.Lstat(next)
+		if err != nil || li.Mode()&fs.ModeSymlink == 0 {
+			return target, false
+		}
+		cur = next
+	}
+	return target, true
+}
+
 // readTokenFile reads the token file through env.FS in tokenfile.Load's
 // order, with the path's own facts first: Lstat (a symlink reads its target
 // through Readlink), Stat of what the path resolves to, CheckMode (a loose
@@ -268,16 +323,9 @@ func readTokenFile(env Env, path string) TokenFileState {
 	ts.Exists = true
 	if li.Mode()&fs.ModeSymlink != 0 {
 		ts.Symlink = true
-		if target, err := env.FS.Readlink(path); err == nil {
-			if !filepath.IsAbs(target) {
-				target = filepath.Join(filepath.Dir(path), target)
-			}
-			// A dotfiles link (stow and friends) is relative to the link's
-			// own directory. Name the resolved absolute path: the refusal's
-			// way out is "set the token file to <target>", and a relative one
-			// would be resolved by launchd against its own working directory.
-			ts.LinkTarget = modelping.Clean(target)
-		}
+		var target string
+		target, ts.LinkLoop = followLinks(env.FS, path)
+		ts.LinkTarget = modelping.Clean(target)
 	}
 	info, err := env.FS.Stat(path)
 	if err != nil {
@@ -285,6 +333,11 @@ func readTokenFile(env Env, path string) TokenFileState {
 			ts.Dangling = true
 			ts.Kind, ts.HasKind = tokenfile.KindStat, true
 			ts.Problem = fmt.Sprintf("token file %s is a symlink to %s, which does not exist; run wt-model setup", path, ts.LinkTarget)
+			return ts
+		}
+		if ts.LinkLoop {
+			ts.Kind, ts.HasKind = tokenfile.KindStat, true
+			ts.Problem = fmt.Sprintf("token file %s is a chain of symlinks that never reaches a file (it loops at %s); run wt-model setup", path, ts.LinkTarget)
 			return ts
 		}
 		ts.Exists = false

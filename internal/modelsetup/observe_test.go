@@ -294,6 +294,45 @@ func TestObserveLeavesTokenCheckUncheckedWhenTheCheckedFileIsNotTheServedOne(t *
 	}
 }
 
+// TestObserveJudgesTheTokenCheckAgainstTheRecordsFileWithNoPlist pins that on
+// a host whose server is known only through its runtime record (no plist
+// naming --token-file), the token check compares the session's file with the
+// record's token_file, the file serviceTokenPath resolves for rotate too: a
+// copy's 401 is unchecked, while the record's own file refused is "restart
+// needed". It matters because without the comparison a stale copy's 401 read
+// as "restart needed (press R)", and a restart cannot change what a copy holds
+// (#797).
+func TestObserveJudgesTheTokenCheckAgainstTheRecordsFileWithNoPlist(t *testing.T) {
+	const served = "/Users/user_name/srv/serve.token"
+	setup := func(t *testing.T, session string) *fakeEnv {
+		f := obsConfigured(t)
+		f.files[plConfigHome+"/wt-model/serve.json"] = []byte(`{"version":1,"pid":4123,"listen":"127.0.0.1:8787","token_file":"` + served + `","started":"2026-11-17T10:00:00Z"}`)
+		f.files[served] = []byte(obsFakeToken + "\n")
+		f.modes[served] = 0o600
+		f.configFile.Table.TokenFile = session
+		f.pingErr = &modelping.UnauthorizedError{Addr: "http://127.0.0.1:8787"}
+		return f
+	}
+
+	// The session pings with the default file, a copy of what the record's
+	// server once held.
+	f := setup(t, obsTokenPath)
+	st := Observe(context.Background(), f.Env(), ObserveOptions{})
+	if st.Token.Path != obsTokenPath || !st.Server.Checked || st.Serve.TokenFile != served {
+		t.Fatalf("the case did not ping with the copy beside a record: Token = %+v, Server = %+v, Serve = %+v", st.Token, st.Server, st.Serve)
+	}
+	if st.TokenCheck != (TokenCheck{}) {
+		t.Errorf("a copy's 401 beside a record naming another file: TokenCheck = %+v, want unchecked", st.TokenCheck)
+	}
+
+	// The record's own file refused is a real check.
+	f = setup(t, served)
+	st = Observe(context.Background(), f.Env(), ObserveOptions{})
+	if want := (TokenCheck{Checked: true, Fingerprint: tokenfile.Fingerprint(obsFakeToken), Holds: HoldsNo}); st.TokenCheck != want {
+		t.Errorf("the record's file refused: TokenCheck = %+v, want %+v", st.TokenCheck, want)
+	}
+}
+
 // TestObserveLeavesTokenCheckUncheckedWhenThePingWentToAnotherServer pins that
 // a local mode whose stored url is not the local server's (a different host),
 // or whose caller asked for a check url (CheckURL), leaves the token check

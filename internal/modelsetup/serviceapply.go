@@ -475,6 +475,19 @@ func applyRotate(ctx context.Context, env Env, p ServicePlan, progress func(stri
 	return r
 }
 
+// RepeatsRecovery says whether a progress line the apply printed is the
+// recovery r carries, so a caller that shows r.Recovery on its own can leave
+// that line out. The reload prints its recovery as a progress line before its
+// Ctrl-C shield drops; a restart's Recovery is that line itself, a rotate's
+// wraps it as "the new token is in ...; <line>". Nothing else matches: a
+// step label is never a recovery.
+func (r ServiceResult) RepeatsRecovery(line string) bool {
+	if line == "" || r.Recovery == "" {
+		return false
+	}
+	return r.Recovery == line || strings.HasSuffix(r.Recovery, "; "+line)
+}
+
 // serviceRecovery is the one by-hand line for a restart that did not finish;
 // it holds no token.
 func serviceRecovery(env Env, p ServicePlan, loaded bool) string {

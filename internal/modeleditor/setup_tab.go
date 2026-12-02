@@ -763,7 +763,9 @@ func (m *model) applySetupRotatePlanned(msg setupRotatePlannedMsg) {
 }
 
 // setupRotateText is the text T's confirm shows: each advice line, a blank
-// line, then the plan's own Format. The question is the view's.
+// line, then the plan's own Format without the advice (Format also lists it,
+// unprefixed, for the CLI's stdout; shown here once, as a warning or a note).
+// The question is the view's.
 func setupRotateText(p modelsetup.ServicePlan) string {
 	var lines []string
 	for _, a := range p.Advice {
@@ -773,7 +775,9 @@ func setupRotateText(p modelsetup.ServicePlan) string {
 		}
 		lines = append(lines, prefix+a.Text)
 	}
-	lines = append(lines, "", p.Format())
+	steps := p
+	steps.Advice = nil
+	lines = append(lines, "", steps.Format())
 	return editorkit.Scrub(strings.Join(lines, "\n"))
 }
 
@@ -786,6 +790,7 @@ func (m *model) setupRotateApplyCmd() tea.Cmd {
 	st := &m.setup
 	if why := m.setupRotateBlocked(); why != "" {
 		st.phase, st.status = setupView, why
+		st.rotate, st.rotateText = modelsetup.ServicePlan{}, ""
 		return nil
 	}
 	st.phase, st.busy, st.writing, st.status, st.pending = setupApplying, true, true, "rotating the token…", false
@@ -804,10 +809,16 @@ func (m *model) setupRotateApplyCmd() tea.Cmd {
 // pre-write refusal, then the names of the copies that still hold the old
 // token (names only) and what the tab
 // did not check. It never formats a token: only the engine's names and
-// fingerprint reach it.
+// fingerprint reach it. A progress line the recovery repeats (the reload
+// prints its recovery early, before its Ctrl-C shield drops, and the rotate's
+// Recovery ends with it) is left out: the result screen shows the recovery in
+// its own block above this text.
 func setupRotateResult(res modelsetup.ServiceResult, progress []string) (text string, notes []string) {
 	var lines []string
 	for _, l := range progress {
+		if res.RepeatsRecovery(l) {
+			continue
+		}
 		lines = append(lines, editorkit.Scrub(l))
 	}
 	ok := res.Err == nil && res.Failed == nil

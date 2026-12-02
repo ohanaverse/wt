@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -599,4 +600,139 @@ func TestScanStaleSkippedLineWording(t *testing.T) {
 		r := ScanStale(context.Background(), env, scanState(), scanOld, ScanOptions{})
 		has(t, r, scanModels+": scan not available")
 	})
+}
+
+// TestScanStaleHoldersComeNewestFirst pins that the files reported as holding
+// the old token keep the order the real walk visits them in, newest
+// modification time first with the path breaking a tie, not path order. It
+// matters because `token status --scan-transcripts` prints that list, and the
+// docs say it is newest first, so a change that sorted it by path (or
+// reordered it after the scan) would change what users see without a failing
+// test.
+func TestScanStaleHoldersComeNewestFirst(t *testing.T) {
+	dir := t.TempDir()
+	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	files := []struct {
+		rel string
+		age time.Duration
+	}{
+		{"a-old.jsonl", 30 * 24 * time.Hour},
+		{"b-tie.jsonl", 2 * time.Hour},
+		{"c-tie.jsonl", 2 * time.Hour},
+		{"y-clean-newest.jsonl", 0},
+		{"z-new.jsonl", time.Hour},
+	}
+	f := newFakeEnv(t)
+	for _, fl := range files {
+		p := filepath.Join(dir, fl.rel)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := base.Add(-fl.age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+		body := "has " + scanOld
+		if strings.Contains(fl.rel, "clean") {
+			body = "clean"
+		}
+		f.putScan(scanClaude+"/"+fl.rel, body, ScanRead)
+	}
+	env := f.Env()
+	env.Scan = errWalkScan{fakeScan{f}, func(root string, visit func(string) error) error {
+		if root != scanClaude {
+			return nil
+		}
+		// The real walk over real files, with each path mapped to the fake's.
+		return (osScan{}).Walk(context.Background(), dir, func(p string) error {
+			rel, _ := filepath.Rel(dir, p)
+			return visit(scanClaude + "/" + rel)
+		})
+	}}
+	r := ScanStale(context.Background(), env, scanState(), scanOld, ScanOptions{Transcripts: true})
+	var got []string
+	for _, p := range r.Holding {
+		if strings.HasPrefix(p, scanClaude+"/") {
+			got = append(got, strings.TrimPrefix(p, scanClaude+"/"))
+		}
+	}
+	want := []string{"z-new.jsonl", "b-tie.jsonl", "c-tie.jsonl", "a-old.jsonl"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Holding transcripts = %v, want newest first %v", got, want)
+	}
+}
+
+// TestOsScanWalkVisitsTheNewestFilesFirst pins the walk's order (#798): every
+// regular file under the root, newest modification time first across the
+// whole tree (so a recent session in an old project directory comes before an
+// old session in a newer one), the path breaking a tie. It matters because the
+// transcript scan is bounded in time: a lexical walk could spend the whole
+// budget on old sessions and never reach the recent one that holds the token.
+func TestOsScanWalkVisitsTheNewestFilesFirst(t *testing.T) {
+	root := t.TempDir()
+	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	files := []struct {
+		rel string
+		age time.Duration
+	}{
+		{"a-old-project/1.jsonl", 30 * 24 * time.Hour},
+		{"a-old-project/2-recent.jsonl", time.Hour},
+		{"b-new-project/3.jsonl", 2 * time.Hour},
+		{"b-new-project/sub/4-newest.jsonl", 0},
+		{"c-top.jsonl", 10 * 24 * time.Hour},
+		{"d-tie.jsonl", 2 * time.Hour},
+	}
+	for _, f := range files {
+		p := filepath.Join(root, f.rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		mt := base.Add(-f.age)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The old project's directory is the newest entry at the top, the new
+	// project's the oldest: a per-directory order would read 1.jsonl early.
+	for rel, mt := range map[string]time.Time{"a-old-project": base.Add(time.Hour), "b-new-project": base.Add(-40 * 24 * time.Hour)} {
+		if err := os.Chtimes(filepath.Join(root, rel), mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var seen []string
+	if err := (osScan{}).Walk(context.Background(), root, func(p string) error {
+		rel, _ := filepath.Rel(root, p)
+		seen = append(seen, rel)
+		return nil
+	}); err != nil {
+		t.Fatalf("Walk: %v", err)
+	}
+	want := []string{
+		"b-new-project/sub/4-newest.jsonl",
+		"a-old-project/2-recent.jsonl",
+		"b-new-project/3.jsonl",
+		"d-tie.jsonl",
+		"c-top.jsonl",
+		"a-old-project/1.jsonl",
+	}
+	if !slices.Equal(seen, want) {
+		t.Errorf("Walk order = %v, want %v", seen, want)
+	}
+
+	// A budget that runs out after the first file has still read the newest
+	// one: the visit stands in for the deadline, so no sleep is needed.
+	stopped, stop := context.WithCancel(context.Background())
+	defer stop()
+	seen = nil
+	err := (osScan{}).Walk(stopped, root, func(p string) error {
+		seen = append(seen, filepath.Base(p))
+		stop()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || !slices.Equal(seen, []string{"4-newest.jsonl"}) {
+		t.Errorf("Walk stopped after one file = %v, visited %v; want context.Canceled after 4-newest.jsonl only", err, seen)
+	}
 }

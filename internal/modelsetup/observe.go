@@ -349,8 +349,6 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		st.TLSPair = env.TLSPair(env.Host.Now())
 	}
 
-	st.TokenCheck = observeTokenCheck(env, opts, st)
-
 	// LiteLLM checks: only where the local model server is in use.
 	if st.Resolution.Mode == modelmode.ModeLocal && ctx.Err() == nil {
 		st.LiteLLM = CheckLiteLLM(ctx, env, pair)
@@ -371,6 +369,7 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		}
 	}
 	st.ServedToken = readTokenFile(env, serviceTokenPath(st.Agent, st.Serve.TokenFile, st.Host.ConfigHome))
+	st.TokenCheck = observeTokenCheck(env, opts, st, namedServiceTokenPath(st.Agent, st.Serve.TokenFile))
 	if env.Gateway != nil {
 		st.Gateway = env.Gateway()
 	}
@@ -383,8 +382,10 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 // override nothing is claimed about the file. Nothing is claimed either when
 // the file the ping used is not the file the server loads: `token status`
 // judges the served file, and a 401 for a *copy* must not read as "restart
-// needed" — a restart cannot change what a copy holds.
-func observeTokenCheck(env Env, opts ObserveOptions, st State) TokenCheck {
+// needed" — a restart cannot change what a copy holds. served is the file
+// the plist, the loaded job or the runtime record names (serviceTokenPath's
+// answer before its default), "" when none names one.
+func observeTokenCheck(env Env, opts ObserveOptions, st State, served string) TokenCheck {
 	getenv := env.Host.Getenv
 	if st.Resolution.Mode != modelmode.ModeLocal || st.Token.Path == "" || !st.Server.Checked ||
 		getenv("WT_MODEL_TOKEN") != "" || getenv("WT_MODEL_URL") != "" ||
@@ -392,11 +393,12 @@ func observeTokenCheck(env Env, opts ObserveOptions, st State) TokenCheck {
 		return TokenCheck{}
 	}
 	// The session's token choice (WT_MODEL_TOKEN_FILE, then the stored
-	// [model-server] token_file) may name another path than the LaunchAgent's
-	// --token-file — after a rotate that copy is exactly the stale one. The
-	// comparison happens only when the plist names the served file: without
-	// it the served path is not known here, and the ping is all there is.
-	if served := st.Agent.TokenFile; served != "" {
+	// [model-server] token_file) may name another path than the served one
+	// (the plist's --token-file, else the runtime record's token_file) —
+	// after a rotate that copy is exactly the stale one. With neither, no
+	// running server is known to have loaded any file (serve always writes
+	// its record), and the ping is all there is.
+	if served != "" {
 		home, _ := env.Host.Home()
 		if filepath.Clean(modelmode.ExpandIn(served, home)) != filepath.Clean(modelmode.ExpandIn(st.Token.Path, home)) {
 			return TokenCheck{}

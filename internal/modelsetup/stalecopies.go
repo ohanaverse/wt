@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"syscall"
 	"testing"
 	"time"
@@ -44,8 +45,9 @@ type ScanFS interface {
 	// ReadCapped reads at most max bytes of the regular file at path.
 	// ScanSkipped returns the first max bytes of a larger file.
 	ReadCapped(path string, max int64) (data []byte, st ScanStatus, err error)
-	// Walk calls visit with the path of every regular file under root, in
-	// no promised order, never following a symlink. A missing root visits
+	// Walk calls visit with the path of every regular file under root,
+	// never following a symlink. The real walk (osScan) visits the newest
+	// files first, by modification time; a fake may use any order. A missing root visits
 	// nothing and is no error. An error from visit stops the walk and is
 	// returned. The walk itself observes ctx at every entry, directories
 	// included, and returns its error: a huge directory-only subtree (or
@@ -115,9 +117,10 @@ const (
 // nothing is read). The server's own token file (st.Token.Path) is never
 // scanned. The fixed list is cheap and bounded (each file capped at
 // ScanMaxFileBytes per end); the transcript walk is bounded in time and stops
-// at a cancelled ctx, with no file-count cap: a lexical walk that stopped at
-// a few thousand files would leave most of a real transcript directory
-// unread while reporting a clean result.
+// at a cancelled ctx, with no file-count cap: a walk that stopped at a few
+// thousand files would leave most of a real transcript directory unread while
+// reporting a clean result. The walk reads each root's newest files first, so
+// a budget that runs out leaves the oldest sessions unread.
 func ScanStale(ctx context.Context, env Env, st ServiceState, token string, o ScanOptions) StaleReport {
 	r := StaleReport{Reminders: []string{reminderSessions, reminderRemote}}
 	scan := env.Scan
@@ -392,38 +395,74 @@ func absentOrFailed(err error) ScanStatus {
 	return ScanFailed
 }
 
-// Walk visits the regular files under root. A directory it cannot read is
-// left out; only an error from visit or a cancelled or expired ctx stops it.
+// Walk visits the regular files under root, newest modification time first
+// across the whole tree (the path breaks a tie), so a time-bounded scan reads
+// the recent sessions, the likely holders, before the old ones. It lists the
+// tree first, then visits. Listing reads each directory once (the entry type
+// comes with the directory read) and costs one more lstat for every regular
+// file, for its modification time; the whole root is listed before any file is
+// read, so on a very large tree the time budget can run out in the listing,
+// before a single file is read. A directory it cannot read is left out, links,
+// FIFOs and devices are neither entered nor visited, and only an error from
+// visit or a cancelled or expired ctx stops it; ctx is observed at every
+// entry, directories included, in both passes.
 func (osScan) Walk(ctx context.Context, root string, visit func(string) error) error {
-	var stop error
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		// Every entry, directories included: visit runs for regular files
-		// only, so without this a directory-only subtree (or slow I/O) would
-		// walk on past the deadline with nothing noticing it.
-		if cerr := ctx.Err(); cerr != nil {
-			stop = cerr
-			return cerr
+	type file struct {
+		path string
+		mod  time.Time
+	}
+	var files []file
+	var list func(dir string) error
+	list = func(dir string) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if d != nil && d.IsDir() && p != root {
-				return filepath.SkipDir
+			return nil // an unreadable directory (the root included) is left out
+		}
+		for _, d := range entries {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			return nil
-		}
-		if !d.Type().IsRegular() {
-			return nil // directories are entered; links, FIFOs and devices are not visited
-		}
-		if verr := visit(p); verr != nil {
-			stop = verr
-			return verr
+			p := filepath.Join(dir, d.Name())
+			switch {
+			case d.IsDir():
+				if err := list(p); err != nil {
+					return err
+				}
+			case d.Type().IsRegular():
+				if info, err := d.Info(); err == nil { // gone since the read: not listed
+					files = append(files, file{p, info.ModTime()})
+				}
+			}
 		}
 		return nil
-	})
-	if stop != nil {
-		return stop
 	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	ri, err := os.Lstat(root)
+	switch {
+	case err != nil:
+		return nil // a missing (or unreadable) root visits nothing
+	case ri.IsDir():
+		if err := list(root); err != nil {
+			return err
+		}
+	case ri.Mode().IsRegular():
+		files = append(files, file{root, ri.ModTime()})
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if !files[i].mod.Equal(files[j].mod) {
+			return files[i].mod.After(files[j].mod)
+		}
+		return files[i].path < files[j].path
+	})
+	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := visit(f.path); err != nil {
+			return err
+		}
 	}
 	return nil
 }

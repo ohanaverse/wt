@@ -1031,7 +1031,14 @@ Names only, never a line of any file.
 (`~/.claude/projects`, pi's sessions). It is off by default because those
 directories can be large, and it is bounded by 20 seconds for all roots
 together, with no file-count cap: a large transcript directory is read to the
-end unless the time runs out. A root that hit the bound is printed as
+end unless the time runs out. Each root is read newest file first (by
+modification time, across the whole root), so when the time runs out it is
+the oldest sessions that were not read. The files that hold the token are
+printed in that same order, newest first (the path breaks a tie), not in path
+order, so the list can change between runs as sessions are written. Before it
+reads any file the scan lists the whole root and takes each file's
+modification time, which counts against the same 20 seconds: on a very large
+tree the time can run out before any file is read. A root that hit the bound is printed as
 `not fully scanned: ROOT: stopped after the 20s time bound`, and a root with
 transcripts over 4 MiB (read at both ends, so a token appended late in a long
 session is still found; their middle is not read) adds one
@@ -1039,7 +1046,7 @@ session is still found; their middle is not read) adds one
 line, so a clean result is never mistaken for a complete one.
 
 Exit codes: `0` printed, whatever the state (a loose file included); `1` no
-readable token file (missing, a directory, a dangling link) or a
+readable token file (missing, a directory, a dangling link, a link loop) or a
 `config.toml` that cannot be read, the block printed first; `2` and `3` are not
 used.
 
@@ -1052,9 +1059,11 @@ server accepts it and prints the new fingerprint. The old token is kept
 nowhere: no backup.
 
 Every refusal comes before anything is written: a token file that is a
-symlink (the refusal names the resolved target, an absolute path even for a
-relative dotfiles link, and the way out is to set the token file to it or
-replace the link with a file), a directory or another user's; a server that
+symlink (the refusal names the resolved target, where the chain ends when a
+link points at another link, an absolute path even for a relative dotfiles
+link, and the way out is to set the token file to it or replace the link with
+a file; a chain that never reaches a file, a loop, is refused as one), a
+directory or another user's; a server that
 is not the agent's own
 (a live runtime record that names another server than the plist's); an agent that cannot be restarted (an unmanaged plist that is
 not loaded or lacks `--listen` or `--token-file`, a bad `[gateway]` TLS pair).
@@ -1107,8 +1116,10 @@ cannot act at that moment). No such line is shown when the check was not made
 or the server did not answer (the server-check row says why): in remote or
 native mode, under `WT_MODEL_TOKEN` or `WT_MODEL_URL`, for a loose or missing
 token file, and when the session's token file (`WT_MODEL_TOKEN_FILE` or
-`[model-server] token_file`) names another path than the LaunchAgent's
-`--token-file`. That last case is a stale *copy*: its 401 is a reason to
+`[model-server] token_file`) names another path than the file the server
+loaded: the LaunchAgent's `--token-file`, else the `token_file` of serve's
+runtime record (`serve.json`) on a host with no plist naming one (with
+neither, the ping is all there is). That last case is a stale *copy*: its 401 is a reason to
 update the copy, not to restart the server. The tab's `T` key runs the same
 rotation plan; [wt-model-server.md](wt-model-server.md#wt-model-setup) has its
 local-agent and served-file rules.

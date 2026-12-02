@@ -93,6 +93,10 @@ func TestBuildServicePlanRotateRefuses(t *testing.T) {
 		{"dangling link", func(st *ServiceState) {
 			st.Token = TokenFileState{Path: plLocalTok, Exists: true, Symlink: true, Dangling: true, LinkTarget: "/gone/server.token"}
 		}, rotateWant(), []string{"a symlink to /gone/server.token, which does not exist"}},
+		{"looping link chain", func(st *ServiceState) {
+			st.Token = TokenFileState{Path: plLocalTok, Exists: true, Symlink: true, LinkLoop: true, LinkTarget: "/dotfiles/a.token",
+				Kind: tokenfile.KindStat, HasKind: true, Problem: "token file " + plLocalTok + " is a chain of symlinks that never reaches a file (it loops at /dotfiles/a.token); run wt-model setup"}
+		}, rotateWant(), []string{"chain of symlinks that never reaches a file", "/dotfiles/a.token", "set the token file to a real path or replace the link with a file"}},
 		{"not owned", func(st *ServiceState) {
 			st.Token = TokenFileState{Path: plLocalTok, Exists: true, NotOwned: true}
 		}, rotateWant(), []string{"owned by another user", "take ownership"}},

@@ -592,3 +592,58 @@ func TestRotateNeverPrintsTheToken(t *testing.T) {
 		})
 	}
 }
+
+// TestRotateRecoveryProgressLineIsRecognised pins that the recovery a
+// rotate's reload prints as a progress line (before its Ctrl-C shield drops)
+// is recognised by RepeatsRecovery although the rotate's own Recovery wraps it
+// in the "the new token is in ..." sentence, and that no other progress line
+// is (#801). It matters because the Setup tab drops that progress line from
+// its result text to show the recovery once: a match on the bare line alone
+// never fires on a real rotate, and a loose match would drop a step label.
+func TestRotateRecoveryProgressLineIsRecognised(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fake func(t *testing.T) *fakeEnv
+		want string
+	}{
+		{"bootstrap fails", func(t *testing.T) *fakeEnv {
+			shrinkBootstrapWindow(t)
+			f := rotateFixture(t)
+			f.bootstrapErr = errors.New("launchctl bootstrap: Input/output error")
+			return f
+		}, "to start it by hand: "},
+		{"old server outlasts the bootout", func(t *testing.T) *fakeEnv {
+			f := rotateFixture(t)
+			f.loadedAfterBootout, f.lingerPID = 1<<20, 4242
+			return f
+		}, "launchctl print"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := tc.fake(t)
+			p := rotatePlan(t, f, ServiceWant{Op: OpRotate, Reload: true})
+			if p.Restart != RestartReload {
+				t.Fatalf("plan restart = %q, want reload", p.Restart)
+			}
+			var progress []string
+			res := ApplyService(context.Background(), f.Env(), p, func(s string) { progress = append(progress, s) })
+			if res.Err == nil || !strings.HasPrefix(res.Recovery, "the new token is in ") || !strings.Contains(res.Recovery, tc.want) {
+				t.Fatalf("result = %+v, want a failed rotate whose recovery wraps the reload's", res)
+			}
+			var repeats []string
+			for _, l := range progress {
+				if l == res.Recovery {
+					t.Errorf("progress line %q equals the whole recovery; the test no longer has the rotate's shape", l)
+				}
+				if res.RepeatsRecovery(l) {
+					repeats = append(repeats, l)
+				}
+			}
+			if len(repeats) != 1 || !strings.Contains(repeats[0], tc.want) {
+				t.Errorf("progress %q: lines repeating the recovery = %q, want exactly the reload's recovery line", progress, repeats)
+			}
+			if res.RepeatsRecovery("") {
+				t.Error("an empty line repeats the recovery")
+			}
+		})
+	}
+}
