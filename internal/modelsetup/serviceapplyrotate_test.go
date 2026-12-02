@@ -473,7 +473,7 @@ func TestApplyServiceRotateCancelledDuringTheWaitStillScans(t *testing.T) {
 			t.Errorf("Skipped = %q, want the scan to have outlived the cancel", res.Stale.Skipped)
 		}
 	}
-	if !f.called("Scan.Walk") {
+	if !f.called("Scan.List") {
 		t.Error("the transcript roots were not walked after the cancel")
 	}
 }
@@ -506,16 +506,13 @@ func TestApplyServiceRotateWithoutAnOldTokenSaysNoScanWasMade(t *testing.T) {
 
 // TestApplyServiceRotateScanTimeBoundStillReports pins that a transcript walk
 // stopped by its time bound does not cost the rest of the report: the
-// fixed-list holder is still named, both roots say they stopped after the time
-// bound, and a restart that never confirmed still yields its recovery. It
+// fixed-list holder is still named, both roots say their listing stopped at
+// its share of the time bound, and a restart that never confirmed still yields its recovery. It
 // matters because the detached scan after a Ctrl-C must end at its bound with
-// the holder list and the way out intact, not hold the command hostage.
+// the holder list and the way out intact, not hold the command hostage. The
+// walk seam answers that the deadline passed, so the test needs no clock, no
+// sleep and no shared budget variable (#821).
 func TestApplyServiceRotateScanTimeBoundStillReports(t *testing.T) {
-	old := ScanTranscriptBudget
-	ScanTranscriptBudget = time.Nanosecond
-	t.Cleanup(func() { ScanTranscriptBudget = old })
-	time.Sleep(2 * time.Millisecond)
-
 	f := rotateFixture(t)
 	f.onKickstart, f.onBootstrap = nil, nil
 	f.pingErr = errors.New("connection refused")
@@ -523,7 +520,11 @@ func TestApplyServiceRotateScanTimeBoundStillReports(t *testing.T) {
 	f.putScan(models, `{"apiKey": "`+rotateOldToken+`"}`, ScanRead)
 	p := rotatePlan(t, f, rotateWant())
 	p.ScanTranscripts = true
-	res := ApplyService(context.Background(), f.Env(), p, nil)
+	env := f.Env()
+	env.Scan = listScan{fakeScan{f}, func(context.Context, string, map[string]bool) ([]ScanFile, error) {
+		return nil, context.DeadlineExceeded
+	}}
+	res := ApplyService(context.Background(), env, p, nil)
 	if !res.Changed || res.Err == nil {
 		t.Fatalf("result = %+v, want changed with an unconfirmed restart", res)
 	}
@@ -531,7 +532,7 @@ func TestApplyServiceRotateScanTimeBoundStillReports(t *testing.T) {
 		t.Errorf("Holding = %q, want %s", res.Stale.Holding, models)
 	}
 	for _, root := range []string{svcHome + "/.claude/projects", svcHome + "/.pi/agent/sessions"} {
-		if !contains(res.Stale.Skipped, root+": stopped after the 1ns time bound") {
+		if !contains(res.Stale.Skipped, root+": listing stopped at its share of the 20s time bound before any file was listed: none was read") {
 			t.Errorf("Skipped = %q, want the time-bound line for %s", res.Stale.Skipped, root)
 		}
 	}
