@@ -37,6 +37,24 @@ type AliasRequest struct {
 	// the writer calls again over the document it holds under the lock, so a
 	// target change made since the caller's read is kept and never restored.
 	KeepTargets bool
+	// Edit, when set, computes the targets from the alias as the writer finds
+	// it under the lock (ResolveRequest): Targets is ignored and filled from
+	// its result, so an edit built from a screen's earlier read keeps a change
+	// made since. Exclusive with KeepTargets. Like Guard it must be pure.
+	Edit AliasEdit
+	// Approved, when non-nil, is the target list a person approved for an Edit
+	// request: ResolveRequest refuses the write when the edit's result over the
+	// locked document differs from it by (model, effective order).
+	Approved []config.AliasTarget
+	// ApprovedFrom, when non-nil, is the alias's target list (orders filled
+	// with their positions) that an Edit request's Approved list was planned
+	// from: ResolveRequest refuses the write, in the Approved mismatch's words,
+	// when the list under the lock differs from it by (model, effective order).
+	// A sync drops the destination's tail, so a target another program added
+	// there since the diff would be dropped with the same result and never be
+	// shown; Approved alone cannot see that. Only SyncPlan sets it: the
+	// per-target edits are meant to apply to the fresh list.
+	ApprovedFrom []config.AliasTarget
 	// Guard, when set, is called inside SetAlias's apply with the document's
 	// rows (RegistryDoc.RefConfig, which carries each model's provider,
 	// model_name and context_window) after the shape checks pass; an error
@@ -173,11 +191,9 @@ func CheckAlias(cfg *config.Config, r AliasRequest) error {
 func SetAlias(r AliasRequest) (changed bool, err error) {
 	return config.UpdateRegistry(func(d *config.RegistryDoc) error {
 		r := r
-		if r.KeepTargets {
-			var err error
-			if r, err = KeepStoredTargets(d.RefConfig(), r); err != nil {
-				return err
-			}
+		var err error
+		if r, err = ResolveRequest(d.RefConfig(), r); err != nil {
+			return err
 		}
 		if err := CheckAlias(d.RefConfig(), r); err != nil {
 			return err
@@ -203,8 +219,8 @@ func SetAlias(r AliasRequest) (changed bool, err error) {
 		// them (an omitted order read as the position), so writing them back
 		// would only add `order` keys the file never had: they stay as the
 		// file spells them.
-		if !r.KeepTargets {
-			if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
+		if !r.KeepTargets && !r.editIsNoOp(d.RefConfig()) {
+			if err := d.SetAliasTargets(r.ID, r.writeRows(d)); err != nil {
 				return err
 			}
 		}
@@ -373,11 +389,9 @@ func refuseDuplicateIDs(reqs []AliasRequest) error {
 func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest, verb string) ([]string, error) {
 	var ids []string
 	for _, r := range reqs {
-		if r.KeepTargets {
-			var err error
-			if r, err = KeepStoredTargets(d.RefConfig(), r); err != nil {
-				return nil, err
-			}
+		var err error
+		if r, err = ResolveRequest(d.RefConfig(), r); err != nil {
+			return nil, err
 		}
 		if err := CheckAlias(d.RefConfig(), r); err != nil {
 			return nil, err
@@ -402,7 +416,7 @@ func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest, verb string)
 		// A window-only request keeps the stored targets as the file spells
 		// them, as SetAlias does.
 		if !r.KeepTargets {
-			if err := d.SetAliasTargets(r.ID, r.targetRows()); err != nil {
+			if err := d.SetAliasTargets(r.ID, r.writeRows(d)); err != nil {
 				return nil, err
 			}
 		}

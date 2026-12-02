@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/spf13/cobra"
 )
@@ -77,5 +80,26 @@ func (h *host) aliasDeps(rec servestate.Store) modeleditor.AliasDeps {
 			sessions := h.clientSessions(ctx, io.Discard, rec, &unread)()
 			return sessions, unread
 		},
+		Scores: h.aliasScores,
 	}
+}
+
+// aliasScores is the Aliases tab's scores dep: the identity catalog and the
+// scores file read through the host's loaders, as `wt-model model list` reads
+// them (model_list.go's printScoresNotes is the rule for the note). The note
+// is the scores problem when there is one, else the first identity note, else
+// the first scores note, each made visible and without a leading "scores: "
+// (the screen adds it); "" when both read fine.
+func (h *host) aliasScores(context.Context) (scores.Joiner, string) {
+	loaded := h.identityLoad()
+	res := h.scoresLoad(&loaded.Catalog)
+	note := res.Info.Problem
+	if note == "" && len(loaded.Notes) > 0 {
+		note = loaded.Notes[0]
+	}
+	if note == "" && len(res.Notes) > 0 {
+		note = res.Notes[0]
+	}
+	note = strings.TrimPrefix(cli.VisibleID(note), "scores: ")
+	return scores.NewJoiner(&loaded.Catalog, res.Index), note
 }

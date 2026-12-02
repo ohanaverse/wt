@@ -12,7 +12,7 @@ deletes weights; it registers what a provider already has, or will have.
 
 ```bash
 wt-model model                    # the Models tab, on the host (needs a terminal); see below
-                                  # Tab: the Aliases tab (alias set|rm), then Setup
+                                  # Tab: the Aliases tab (alias set|rm, target review and sync), then Setup
 wt-model model list [--json]      # every registry model, and every local model found on this machine
 wt model list --server [--json]   # the model server's catalog, as a client session sees it
 wt-model model init [--json]      # create the registry if it is missing; add the default provider rows
@@ -1340,9 +1340,10 @@ the screen's loop, so a slow proxy does not freeze it). It does what
 parser, the checks and the shrink rule are the command's own functions
 (`modeladmin.ParseAliasTargets`, `CheckAlias`, `AliasWindowChange`), so the
 two cannot disagree. It is a tab of its own, not a mode of the Models table.
-It writes `registry.toml` only; the one route sync is what runs when the
-screen closes, as for the Models tab, and the tab shows `LiteLLM routes
-pending (sync on quit)` once it has written.
+Beyond them it reviews one alias's targets and edits them one at a time or
+syncs them from another alias (below). It writes `registry.toml` only; the one
+route sync is what runs when the screen closes, as for the Models tab, and the
+tab shows `LiteLLM routes pending (sync on quit)` once it has written.
 
 The table: ALIAS, CTX
 (the window the alias declares, abbreviated like the Models tab's: its own `context_window`, else the smallest over its targets, a target with none stated counting at 262144 and marked `*` (`262k*`); `-` only when none can be worked out, such as a target the registry cannot use), TARGETS (`1:model,2:model`, lowest order tried first; CTX comes first so it shows before a long targets text), ROUTED (`yes`
@@ -1361,6 +1362,8 @@ text).
 | `↑`/`↓`, `j`/`k` | move |
 | `n` | add an alias (the form) |
 | `enter` | edit the selected alias's targets; a redirect says it is one and opens nothing |
+| `t` | review the selected alias's targets, one row each (the targets screen below); a redirect or a malformed alias is refused with a status line |
+| `s` | sync the selected alias from another alias (the sync screens below); refused for the same aliases as `t`, and when no other alias can be a source |
 | `d` | remove the selected alias after `Remove alias/x from the registry? Its LiteLLM routes go with it. [y/N]` |
 | `r` | read everything again |
 | `Tab` | the next tab: Setup |
@@ -1399,6 +1402,136 @@ with. Set it anyway? [y/N]` (a window resting on the default carries a `*`, as i
 the dry run and the CTX column). Only `y` writes; any other key goes back to the
 form. The write checks the request again under the registry lock, so a model
 another program removed since the tab read the registry is refused on the form.
+
+**The targets screen** (`t`) lists the alias's targets lowest order first, and
+every edit it makes is the same registry write as the form's, so the same checks
+and the same shrink question apply. Columns: ORD, MODEL, TIER (the scorer's own
+display for the model, `-` when the model is unscored or the scores are
+unavailable), CONF (its confidence), IN/OUT (the model's flat input and output
+price per million tokens; `sub N` for a subscription model's price; a `*` after
+them when a time-priced row also applies at some hours), PRICED (how long ago
+`pricing_updated_at` was stamped, in whole days, or hours under a day; `-` with
+no stamp) and WINDOW (the model's window, `*` when it is the default; a `!`
+after it when it is below the alias's window). A target the registry has no
+model for shows `-` in TIER, CONF, PRICED and WINDOW and `-/-` in IN/OUT. The
+detail under the
+table carries the selected target's whole id, tier label and confidence, its
+window and whether it is below the alias's, its prices (input, cache when
+stated, output, and whether a time-priced row applies), its pricing stamp with
+the date, and one `scores:` line when scores or the identity catalog are
+unavailable. A narrow terminal gives up PRICED first, then CONF, then IN/OUT,
+then WINDOW; ORD, MODEL and TIER are kept, and MODEL is cut in the middle only
+when those three do not fit, as on the Models tab: the cell keeps the start of
+the id and its end, where two variants of one model differ (`-4bit`, `-6bit`),
+and the detail shows the id whole. A short terminal
+gives up the blank lines, then the detail's parts, then the key hints.
+
+| Key | Does |
+|---|---|
+| `↑`/`↓`, `j`/`k` | move |
+| `a` | add a target: a prompt for `model[:order]`; with no order it joins the highest order the alias holds |
+| `x` | remove the selected target, with no prompt |
+| `m` | move the selected target: a prompt for its new order, a whole number from 1; a gap between orders and joining an existing group are both allowed |
+| `r` | read everything again |
+| `esc` | back to the list |
+| `Tab` | the next tab |
+| `q`, `Ctrl+C` | quit; held until a write in flight has reported |
+
+The prompt takes `Enter` to save and `Esc` to cancel; a refusal is shown under
+the input and the prompt stays open. `Enter` waits while a read is out (a
+refused write reads again), and the prompt closes when that read finds the
+alias gone. After a write the targets screen stays
+open with the cursor on the same target (or the one that followed a removed
+one). While a write is out only `q` and `Ctrl+C` act.
+
+**A per-target edit is applied to the list the writer holds under the
+registry lock**, not to the list the tab read: an add, a removal or a move
+re-runs on what is stored at that moment, so a stale read cannot revert a
+change another program made to the alias's other targets (`modeladmin.AddTarget`,
+`RemoveTarget`, `MoveTarget`, as `AliasRequest.Edit`). The shrink guard
+(`modeladmin.ShrinkGuard`) runs in the same lock on the same resolved list. An
+add that makes the alias's window smaller asks the window question above; a
+removal or a move never shrinks it, and so never asks. Refused with nothing
+written: an add of a model the alias already holds, of a model that is not in
+the registry, of an alias or a native model, or of a local target of an
+Exclusive-tenancy family (one model at a time, such as mtplx) when the alias
+already holds a local target of that family (`config.AliasFault`; several
+local targets are fine otherwise, and so are several of a Pool or Shared
+provider such as oMLX or Ollama); a
+removal or a move of a target the alias no longer holds; a move to an order
+below 1; and removing the last target (`alias "alias/x": targets must hold at
+least one target`, from the writer's own check; remove the alias with `d`
+instead).
+An edit that leaves the list as it is says `no change: alias/x`.
+
+**The sync screens** (`s`) give one alias the targets of another. The first
+screen picks the source from every other alias that is not a redirect, not
+malformed and has at least one target, in registry order; the cursor starts on
+the suggested one when there is one (an alias whose id names a fable or opus
+slot suggests `alias/open-pro`, a sonnet or haiku slot `alias/open-flash`) and
+the line says so. Keys: `↑`/`↓` (or `j`/`k`) move, `Enter` plans the sync from
+the alias under the cursor, `Esc` goes back to the list, `q` and `Ctrl+C` quit.
+The second screen is the plan as a diff and one question, `Apply? [y/N]`. An
+example, with placeholder model ids:
+
+```
+= 1:model-a (kept)
+= 2:model-b
+~ 3:model-c (was 2)
++ 4:model-d
+- 2:model-e
+```
+
+`=` is a target of the kept group (marked `(kept)`) or one that stays at its
+order, `~` one that moves to another order (followed by `(was M)`, its old
+order), `+` one that is added and `-` one that is removed, each as
+`order:model`; notes follow in dim text. `y` writes; every other key, `q` included, goes back to the
+pick screen, and `Ctrl+C` quits. A terminal too short for the whole diff gives
+up the blank lines, then only the `=` lines (and then the title), behind one
+line that counts them (`… 3 unchanged lines not shown …`, or `… title + 3
+unchanged lines not shown …`); the `+`, `-` and `~` lines, the notes, the
+shrink sentence and the question are never cut. When even those do not fit,
+the question is replaced by `This diff does not fit this window: enlarge it to
+review and approve (needs N rows).`, the hint line by `any key but y back ·
+ctrl+c quit`, and `y` writes nothing until the window is large enough (the
+screen asks again as soon as it is); any other key still goes back. A sync that would leave the alias as it is
+says `no change: alias/x already matches alias/y` and goes back to the list.
+
+The rule of a sync (`modeladmin.SyncFrom`):
+
+- It keeps the destination's lowest-order group whole, with its orders.
+- It skips every source target that is already in that group.
+- It appends the source's remaining targets after the kept group, shifted to
+  start at the kept group's order plus 1, with the source's groups compressed
+  to consecutive orders (a gap in the source does not survive, and a source
+  group skipped in full leaves no gap). The destination's other targets are
+  dropped.
+- It keeps the alias's own `context_window` (it is never sent), so the window
+  changes only through the targets; a sync that makes the alias's window
+  smaller shows the shrink question's sentence on the diff screen, and `y`
+  approves it.
+- It notes `nothing is kept from a Claude subscription model` when the kept
+  group holds no Claude subscription model.
+- At write time the same edit runs again under the registry lock over the
+  source as it is then; when the alias's own list is not the one the diff was
+  made from (`AliasRequest.ApprovedFrom`: a target another program added to
+  the tail a sync drops would otherwise be removed with no `-` line ever
+  shown), or the list the edit produces differs from the approved diff
+  (`AliasRequest.Approved`), the write is refused with `alias <id> changed
+  since the diff was made; nothing was changed`, the tab goes back to the list
+  with that in its status and reads again, and you plan it again from what is
+  stored. A stale read can therefore not revert another program's change by a
+  sync either.
+
+A source that is missing, a redirect, malformed or without targets, a sync of
+an alias from itself and a destination with no target to keep are refused in the
+same way, with the refusal in the status. A recipe in keys: open the Aliases
+tab, move to a `claude-*` alias, press `t` to review its targets, `Esc`, press
+`s`, pick the source, read the diff, then `y`.
+
+The CLI verbs for the same operations (`alias show`, `alias target add|rm|mv`
+and `alias set --from`, issue #806) are not part of this change; they are a
+later follow-up, and until then these edits exist on the Aliases tab only.
 
 **Remove guard.** `d` refuses, with no prompt, while a client session of the
 running server uses the alias (`not removed: alias/x is used by N client

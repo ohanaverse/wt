@@ -3,12 +3,14 @@ package modeleditor
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 )
 
@@ -105,6 +107,14 @@ type AliasDeps struct {
 	// --force-in-use. A nil map and no error means no server is running: the
 	// column shows "-" and nothing is in use.
 	Sessions func(ctx context.Context) (map[string]int, error)
+	// Scores is the joiner the target review scores its rows with (nil: it
+	// scores nothing) and one line saying why scores or the identity catalog
+	// are unavailable, "" when they are fine. The line never starts with
+	// "scores: ": the screen adds that prefix.
+	Scores func(ctx context.Context) (scores.Joiner, string)
+	// Now is the clock a review reads, so a test fixes the time. Default
+	// time.Now.
+	Now func() time.Time
 }
 
 func (d AliasDeps) withDefaults() AliasDeps {
@@ -113,6 +123,12 @@ func (d AliasDeps) withDefaults() AliasDeps {
 	}
 	if d.Sessions == nil {
 		d.Sessions = func(context.Context) (map[string]int, error) { return nil, nil }
+	}
+	if d.Scores == nil {
+		d.Scores = func(context.Context) (scores.Joiner, string) { return nil, "" }
+	}
+	if d.Now == nil {
+		d.Now = time.Now
 	}
 	return d
 }

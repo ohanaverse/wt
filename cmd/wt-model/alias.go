@@ -445,7 +445,7 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 			return cli.Declined("nothing was changed")
 		}
 	}
-	req.Guard = aliasShrinkGuard(req, acceptSmaller, shrinks, oldW, newW)
+	req.Guard = modeladmin.ShrinkGuard(req, acceptSmaller, shrinks, oldW, newW)
 	changed, err := modeladmin.SetAlias(req)
 	if err != nil {
 		return err
@@ -731,7 +731,7 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 	writes := make([]modeladmin.AliasRequest, 0, len(items))
 	for _, it := range items {
 		r := it.req
-		r.Guard = aliasShrinkGuard(r, acceptSmaller, it.wc.Shrinks, it.wc.Old, it.wc.New)
+		r.Guard = modeladmin.ShrinkGuard(r, acceptSmaller, it.wc.Shrinks, it.wc.Old, it.wc.New)
 		writes = append(writes, r)
 	}
 	changed, err := modeladmin.SetAliases(writes)
@@ -766,42 +766,6 @@ func aliasApplyError(path string, err error) error {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return fmt.Errorf("%s: %w; nothing was changed", path, err)
-}
-
-// aliasShrinkGuard is the shrink check run again inside the registry write
-// (#689): the window decision above read the registry before the lock, so a
-// concurrent `model edit --context-window` could turn an approved (or
-// harmless) set into an unapproved shrink. Under the lock it recomputes the
-// windows over the document and refuses a shrink unless it is exactly the
-// (old, new) pair that was approved, or --accept-smaller-window was given.
-// Refusing, not re-asking, keeps a prompt out of the lock. It is pure (the
-// apply may run up to three times).
-func aliasShrinkGuard(req modeladmin.AliasRequest, acceptSmaller, approvedShrink bool, approvedOld, approvedNew int) func(*config.Config) error {
-	return func(c *config.Config) error {
-		if acceptSmaller {
-			return nil
-		}
-		// A window-only request keeps the stored targets, which the write
-		// reads again under its lock: judge the ones it will use, not the
-		// copy the caller read before.
-		r := req
-		if r.KeepTargets {
-			var err error
-			if r, err = modeladmin.KeepStoredTargets(c, r); err != nil {
-				return err
-			}
-		}
-		wc := modeladmin.AliasWindowChange(c, r)
-		if !wc.Shrinks || approvedShrink && wc.Old == approvedOld && wc.New == approvedNew {
-			return nil
-		}
-		approved := "nothing was approved"
-		if approvedShrink {
-			approved = fmt.Sprintf("you approved %s to %s", modeladmin.WindowText(approvedOld), modeladmin.WindowText(approvedNew))
-		}
-		return fmt.Errorf("%s's context window would now go from %s to %s tokens (%s); the window changed since the check; nothing was changed, rerun",
-			req.ID, modeladmin.WindowText(wc.Old), modeladmin.WindowText(wc.New), approved)
-	}
 }
 
 // printAliasDryRun is `alias set --dry-run`: the targets, the window change

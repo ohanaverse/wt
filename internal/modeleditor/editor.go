@@ -83,6 +83,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if nm, ok := next.(*model); ok && nm.ready {
 		nm.fitModels()
 		nm.fitAliases()
+		nm.fitTargets()
 		return nm, cmd
 	}
 	return next, cmd
@@ -95,6 +96,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.resizeModelForm()
 		m.resizeAliasForm()
+		m.resizeTargetPrompt()
 		m.resizeSetupInputs()
 	case loadedMsg:
 		m.ready = true

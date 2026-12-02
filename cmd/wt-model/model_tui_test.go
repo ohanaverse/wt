@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 )
 
@@ -212,6 +214,48 @@ func TestBareWtModelStillPrintsHelp(t *testing.T) {
 	}
 	if call.called {
 		t.Error("bare wt-model opened the Models screen")
+	}
+}
+
+// TestAliasDepsScoresComeFromTheHostLoaders verifies the Aliases tab's Scores
+// dep reads through the host's identity and scores loaders (so the tab and
+// `wt-model model list` cannot disagree) and says why in one line that never
+// starts with "scores: ": the scores problem first, else the first identity
+// note, else the first scores note, else nothing. The host leaves the clock
+// to the tab's default (time.Now).
+func TestAliasDepsScoresComeFromTheHostLoaders(t *testing.T) {
+	cat, problems, err := identity.ParseShipped([]byte(identityShipped))
+	if err != nil || len(problems) != 0 {
+		t.Fatalf("identityShipped: %v %v", err, problems)
+	}
+	cases := []struct {
+		name   string
+		loaded identity.Loaded
+		res    scores.Result
+		want   string
+	}{
+		{"a scores problem", identity.Loaded{Catalog: cat}, scores.Result{Info: scores.Info{Problem: "scores: file missing"}}, "file missing"},
+		{"an identity note", identity.Loaded{Catalog: cat, Notes: []string{"identity: bad overlay"}}, scores.Result{}, "identity: bad overlay"},
+		{"a scores note", identity.Loaded{Catalog: cat}, scores.Result{Notes: []string{"scores: dropped entry"}}, "dropped entry"},
+		{"nothing", identity.Loaded{Catalog: cat}, scores.Result{}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := testHost()
+			h.identityLoad = func() identity.Loaded { return c.loaded }
+			h.scoresLoad = func(*identity.Catalog) scores.Result { return c.res }
+			d := h.aliasDeps(servestate.Store{})
+			join, note := d.Scores(context.Background())
+			if note != c.want {
+				t.Errorf("note = %q, want %q", note, c.want)
+			}
+			if join == nil {
+				t.Fatal("the joiner is nil")
+			}
+			if j := join("omlx", "Qwen3.8-27B-8bit"); !j.Matched || j.Identity.Name != "qwen3.8-27b" {
+				t.Errorf("the joiner does not resolve the catalog row: %+v", j)
+			}
+		})
 	}
 }
 

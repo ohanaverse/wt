@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
 )
@@ -29,7 +31,8 @@ import (
 //     (modeladmin.ParseAliasTargetsText, CheckAlias), not a picker.
 //   - A save that makes the window smaller asks first, in the
 //     command's own sentence (modeladmin.WindowChange.ShrinkSentence); only y
-//     writes.
+//     writes, and the write re-checks the window under the registry lock
+//     (modeladmin.ShrinkGuard, set by startAliasWrite on every tab write).
 //   - A remove is refused, with no prompt, while a client session uses the
 //     alias or the sessions cannot be read. There is no override here:
 //     `wt-model alias rm --force-in-use` is the way.
@@ -64,6 +67,12 @@ const (
 	aliasesForm                 // add / edit
 	aliasesConfirm              // the shrink question over a save
 	aliasesRemove               // the remove prompt
+	// The screens about one alias (al.targetsID): the targets screen and its
+	// prompt (aliases_targets.go), and the sync screens (aliases_sync.go).
+	aliasesTargets  // its targets, reviewed
+	aliasesPrompt   // one line of input over the targets screen (add, move)
+	aliasesSyncPick // the alias to sync it from
+	aliasesSyncDiff // the sync's diff and its question
 )
 
 // aliasesTab is the Aliases tab's state. Its rows come from one read run in a
@@ -88,6 +97,12 @@ type aliasesTab struct {
 	// and sessErr set when a server runs whose sessions could not be read.
 	sessions map[string]int
 	sessErr  error
+	// joiner scores a review's rows (nil: nothing is scored); scoresNote says
+	// why scores or the catalog are unavailable ("" when fine, never starting
+	// "scores: "); now is the clock. All three come from the last read.
+	joiner     scores.Joiner
+	scoresNote string
+	now        func() time.Time
 
 	asked, loaded bool
 	gen, built    int
@@ -102,6 +117,22 @@ type aliasesTab struct {
 	wc      modeladmin.WindowChange
 	// remove is the alias the remove prompt is about.
 	remove string
+	// targetsID is the alias the targets, prompt and sync screens are about;
+	// tg is the targets screen's table of it.
+	targetsID string
+	tg        targetsScreen
+	// confirmBack is the screen the shrink question goes back to on any key,
+	// and the one a y writes from. aliasesList is its zero value, so every
+	// path into aliasesConfirm sets it.
+	confirmBack aliasesPhase
+	// promptErr is the prompt's error line: a refusal of the write the
+	// prompt started is shown there, the prompt still open.
+	promptErr string
+	// prompt is the add or move prompt over the targets screen; nil until a
+	// or m opens one.
+	prompt *targetPrompt
+	// sync is the sync screens' state, about al.targetsID.
+	sync syncScreen
 }
 
 // aliasesLoadedMsg carries one read of everything the tab shows.
@@ -113,16 +144,23 @@ type aliasesLoadedMsg struct {
 	routeWarn string
 	sessions  map[string]int
 	sessErr   error
+	joiner    scores.Joiner
+	// scoresNote is AliasDeps.Scores' line; now is AliasDeps.Now.
+	scoresNote string
+	now        func() time.Time
 }
 
-// aliasSavedMsg reports a SetAlias the form's save started.
+// aliasSavedMsg reports a SetAlias a screen of the tab started.
 type aliasSavedMsg struct {
 	id      string
 	changed bool
 	err     error
-	// note is modeladmin.AliasOverrideNote for the request: advice shown with
-	// the "set" status, never a refusal.
+	// note is modeladmin.AliasOverrideNote for the resolved request: advice
+	// shown with the "set" status, never a refusal.
 	note string
+	// from is the screen the write started from; applyAliasSaved routes the
+	// outcome by it.
+	from aliasesPhase
 }
 
 // aliasRemovedMsg reports a RemoveAliases the remove prompt confirmed.
@@ -189,6 +227,8 @@ func (m *model) loadAliasesCmd() tea.Cmd {
 		msg := aliasesLoadedMsg{gen: gen, cfg: cfg, err: err}
 		msg.routed, msg.routeWarn = deps.Routed(ctx, cfg)
 		msg.sessions, msg.sessErr = deps.Sessions(ctx)
+		msg.joiner, msg.scoresNote = deps.Scores(ctx)
+		msg.now = deps.Now
 		return msg
 	}
 }
@@ -252,7 +292,9 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 		keep = al.selectID
 	}
 	al.cfg, al.routed, al.routeWarn, al.sessions, al.sessErr = msg.cfg, msg.routed, msg.routeWarn, msg.sessions, msg.sessErr
-	al.loaded, al.busy, al.selectID = true, false, ""
+	al.joiner, al.scoresNote, al.now = msg.joiner, msg.scoresNote, msg.now
+	// A write still out keeps the tab busy: only its result frees it.
+	al.loaded, al.busy, al.selectID = true, al.writing, ""
 	al.status = strings.TrimSuffix(strings.TrimSuffix(al.status, aliasesReading), "\n")
 	al.views = modeladmin.AliasViews(al.cfg)
 	cells := make([][]string, len(al.views))
@@ -288,6 +330,12 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 		if hint := config.RegistryFixHint(msg.err); hint != "" {
 			al.loadErr += " (" + hint + ")"
 		}
+	}
+	if al.refreshesTargets() {
+		// The screens about one alias (and the shrink question asked from
+		// the targets screen) are rebuilt from the same read, or give way to
+		// the list when the alias is no longer reviewable.
+		m.refreshTargets()
 	}
 }
 
@@ -359,8 +407,8 @@ func (m *model) aliasDetail(short bool) []string {
 
 // aliasesHints are the tab's key hints, fullest first.
 var aliasesHints = []string{
-	"n add · enter edit · d remove · r refresh · tab · q quit",
-	"n · enter · d · r · tab · q quit",
+	"n add · enter edit · t targets · s sync · d remove · r refresh · tab · q quit",
+	"n · enter · t · s · d · r · tab · q quit",
 }
 
 // aliasesFrames are the tab's layouts, fullest first: the tab bar, the
@@ -453,6 +501,14 @@ func (m *model) aliasesView() string {
 		return m.aliasPromptView(m.aliasShrinkQuestion(), aliasesPromptHints)
 	case aliasesForm:
 		return m.aliasFormView()
+	case aliasesTargets:
+		return m.targetsView()
+	case aliasesPrompt:
+		return m.targetPromptView()
+	case aliasesSyncPick:
+		return m.syncPickView()
+	case aliasesSyncDiff:
+		return m.syncDiffView()
 	}
 	if m.width <= 0 || m.height <= 0 {
 		return tabBar(m.theme, TabAliases)
@@ -480,7 +536,8 @@ func (m *model) aliasPromptView(question string, hints []string) string {
 }
 
 // aliasShrinkQuestion is the question over a save that makes the window
-// smaller: the command's own sentence, then the ask.
+// smaller: the command's own sentence, then the ask. The note is worked out
+// over the resolved request: an Edit request's own Targets are never read.
 func (m *model) aliasShrinkQuestion() string {
 	al := &m.aliases
 	count := -1
@@ -488,8 +545,10 @@ func (m *model) aliasShrinkQuestion() string {
 		count = al.sessions[al.pending.ID]
 	}
 	q := al.wc.ShrinkSentence(visible(al.pending.ID), count) + ". "
-	if note := modeladmin.AliasOverrideNote(al.cfg, al.pending); note != "" {
-		q += visible(note) + ". "
+	if resolved, err := modeladmin.ResolveRequest(al.cfg, al.pending); err == nil {
+		if note := modeladmin.AliasOverrideNote(al.cfg, resolved); note != "" {
+			q += visible(note) + ". "
+		}
 	}
 	return q + "Set it anyway? [y/N]"
 }
@@ -517,6 +576,14 @@ func (m *model) updateAliases(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateAliasConfirm(msg)
 	case aliasesRemove:
 		return m.updateAliasRemove(msg)
+	case aliasesTargets:
+		return m.updateTargets(msg)
+	case aliasesPrompt:
+		return m.updateTargetPrompt(msg)
+	case aliasesSyncPick:
+		return m.updateSyncPick(msg)
+	case aliasesSyncDiff:
+		return m.updateSyncDiff(msg)
 	}
 	key, isKey := msg.(tea.KeyMsg)
 	if !isKey {
@@ -567,6 +634,20 @@ func (m *model) updateAliases(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.openAliasForm(&v)
 		}
 		return m, nil
+	case "t":
+		if al.busy {
+			m.noteAliasesBusy()
+			return m, nil
+		}
+		m.openTargets()
+		return m, nil
+	case "s":
+		if al.busy {
+			m.noteAliasesBusy()
+			return m, nil
+		}
+		m.openSync()
+		return m, nil
 	case "d":
 		v, ok := m.selectedAlias()
 		switch {
@@ -612,7 +693,7 @@ func (m *model) updateAliasRemove(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // updateAliasConfirm handles the shrink question over a save: only y writes;
-// any other key goes back to the form.
+// every key goes back to the screen that asked it (al.confirmBack).
 func (m *model) updateAliasConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
@@ -621,47 +702,91 @@ func (m *model) updateAliasConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	al := &m.aliases
 	switch key.String() {
 	case "y", "Y":
-		al.phase = aliasesForm
-		return m, m.startAliasWrite(al.pending)
+		al.phase = al.confirmBack
+		return m, m.startAliasWrite(al.pending, al.wc, al.confirmBack)
 	case "ctrl+c":
 		return m.quit()
 	}
-	al.phase = aliasesForm
+	al.phase = al.confirmBack
 	return m, nil
 }
 
-// startAliasWrite writes req in a command: SetAlias checks it again under the
-// registry lock. The form stays open meanwhile, so a refusal is read on it.
-func (m *model) startAliasWrite(req modeladmin.AliasRequest) tea.Cmd {
+// startAliasWrite writes req in a command: SetAlias resolves and checks it
+// again under the registry lock, and its Guard re-checks the window there
+// (modeladmin.ShrinkGuard), so a shrink other than the one wc says was asked
+// about (or any shrink, when none was) is refused, not written. from is the
+// screen the write starts from and stays on meanwhile, so a refusal is read
+// there (applyAliasSaved); the form is marked saving (the prompt reads
+// al.writing) and the targets screen says so in its status. The override
+// note is worked out over the resolved request (an Edit request's own Targets
+// are never read); a request that cannot be resolved is refused at once, the
+// same way, with nothing written.
+func (m *model) startAliasWrite(req modeladmin.AliasRequest, wc modeladmin.WindowChange, from aliasesPhase) tea.Cmd {
 	al := &m.aliases
-	al.form.saving, al.form.err = true, ""
+	req.Guard = modeladmin.ShrinkGuard(req, false, wc.Shrinks, wc.Old, wc.New)
+	resolved, err := modeladmin.ResolveRequest(al.cfg, req)
+	if err != nil {
+		return m.applyAliasSaved(aliasSavedMsg{id: req.ID, err: err, from: from})
+	}
+	note := modeladmin.AliasOverrideNote(al.cfg, resolved)
+	switch {
+	case from == aliasesForm && al.form != nil:
+		al.form.saving, al.form.err = true, ""
+	case from == aliasesTargets:
+		al.status = "saving " + visible(req.ID) + "..."
+	}
 	al.busy, al.writing = true, true
-	note := modeladmin.AliasOverrideNote(al.cfg, req)
 	return func() tea.Msg {
 		changed, err := modeladmin.SetAlias(req)
-		return aliasSavedMsg{id: req.ID, changed: changed, err: err, note: note}
+		return aliasSavedMsg{id: req.ID, changed: changed, err: err, note: note, from: from}
 	}
 }
 
-// applyAliasSaved takes a save's outcome and re-reads. A refusal leaves the
-// form open with the reason; a quit that was waiting for the write happens on
-// success.
+// applyAliasSaved takes a save's outcome and re-reads, a refusal too (the
+// usual reason is another program changing the registry since the read, and
+// the next try must be judged on what is there). Where it lands depends on
+// the screen the write started from (msg.from):
+//
+//   - a refusal, worded for the tab (formSaveError) and made printable
+//     (visible) after "not saved: ": the form keeps it on its error line, the
+//     prompt on its own, the targets screen in the status; the sync diff goes
+//     back to the list with it in
+//     the status. A quit held for the write is called off: the refusal has to
+//     be read.
+//   - a success: the form and the sync diff go back to the list with the
+//     cursor on the alias; the prompt and the targets screen go back to the
+//     targets screen, still open. A held quit is issued.
 func (m *model) applyAliasSaved(msg aliasSavedMsg) tea.Cmd {
 	al := &m.aliases
 	al.busy, al.writing = false, false
 	if msg.err != nil {
-		if al.form != nil {
-			al.form.saving, al.form.err = false, "not saved: "+formSaveError(msg.err)
+		// The refusal names registry text (ids another program wrote), so it
+		// is made printable here, once, for every screen that draws it.
+		text := "not saved: " + visible(formSaveError(msg.err))
+		switch {
+		case msg.from == aliasesForm && al.form != nil:
+			al.phase = aliasesForm
+			al.form.saving, al.form.err = false, text
+		case msg.from == aliasesPrompt:
+			al.phase, al.promptErr = aliasesPrompt, text
+		case msg.from == aliasesTargets:
+			al.phase, al.status = aliasesTargets, text
+		default:
+			al.phase, al.form, al.targetsID, al.status = aliasesList, nil, "", text
 		}
 		m.refuseHeldQuit()
-		// The usual reason is another program changing the registry since the
-		// read: read it again, so the next save is judged on what is there.
 		return m.loadAliasesCmd()
 	}
-	al.phase, al.form, al.selectID = aliasesList, nil, msg.id
+	al.selectID, al.promptErr = msg.id, ""
+	switch msg.from {
+	case aliasesPrompt, aliasesTargets:
+		al.phase = aliasesTargets
+	default:
+		al.phase, al.form, al.targetsID = aliasesList, nil, ""
+	}
 	if msg.changed {
 		m.registryChanged = true
-		al.status = "set " + msg.id
+		al.status = "set " + visible(msg.id)
 		if msg.note != "" {
 			al.status += "\n" + visible(msg.note)
 		}
@@ -669,7 +794,7 @@ func (m *model) applyAliasSaved(msg aliasSavedMsg) tea.Cmd {
 		// next visit reads again.
 		m.models.asked = false
 	} else {
-		al.status = "no change: " + msg.id
+		al.status = "no change: " + visible(msg.id)
 	}
 	if m.quitPending {
 		m.quitPending = false

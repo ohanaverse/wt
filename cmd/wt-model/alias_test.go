@@ -523,7 +523,7 @@ func TestAliasShrinkGuardRefusesWhenNothingWasApproved(t *testing.T) {
 	req := modeladmin.AliasRequest{ID: "alias/x", Targets: []config.AliasTarget{{Model: "openrouter/big", Order: 1}}}
 	// Between the check (131072 -> 262144, no shrink) and the write, big's
 	// window drops to 100000.
-	req.Guard = aliasShrinkGuard(req, false, false, 0, 0)
+	req.Guard = modeladmin.ShrinkGuard(req, false, false, 0, 0)
 	b := strings.Replace(mustRead(t, path), "context_window = 262144", "context_window = 100000", 1)
 	if err := os.WriteFile(path, []byte(b), 0o600); err != nil {
 		t.Fatal(err)
@@ -557,7 +557,7 @@ func TestAliasShrinkGuardJudgesTheTargetsReadUnderTheLock(t *testing.T) {
 	if wc := modeladmin.AliasWindowChange(cfg, req); wc.Shrinks {
 		t.Fatalf("the first read shrinks: %+v", wc)
 	}
-	req.Guard = aliasShrinkGuard(req, false, false, 0, 0)
+	req.Guard = modeladmin.ShrinkGuard(req, false, false, 0, 0)
 	// Between the check and the write another program re-points the alias.
 	if _, err := modeladmin.SetAlias(modeladmin.AliasRequest{ID: "alias/x", Targets: []config.AliasTarget{{Model: "openrouter/small", Order: 1}}}); err != nil {
 		t.Fatal(err)

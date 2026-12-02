@@ -6,10 +6,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 )
 
 // aliasTabRegistry is tabRegistry plus a native provider and model, three
@@ -97,6 +100,12 @@ type aliasMachine struct {
 	sessions  map[string]int
 	sessErr   error
 	reads     int
+	// joiner, scoresNote and now are what the Scores and Now deps answer;
+	// scoreReads counts the Scores calls.
+	joiner     scores.Joiner
+	scoresNote string
+	now        time.Time
+	scoreReads int
 }
 
 func (am *aliasMachine) deps() AliasDeps {
@@ -106,6 +115,11 @@ func (am *aliasMachine) deps() AliasDeps {
 			return am.routed, am.routeWarn
 		},
 		Sessions: func(context.Context) (map[string]int, error) { return am.sessions, am.sessErr },
+		Scores: func(context.Context) (scores.Joiner, string) {
+			am.scoreReads++
+			return am.joiner, am.scoresNote
+		},
+		Now: func() time.Time { return am.now },
 	}
 }
 
@@ -128,17 +142,18 @@ func defaultAliasMachine() *aliasMachine {
 }
 
 // press delivers keys: a command is run only for the keys that start one
-// (a typed character in a form returns a cursor blink that sleeps).
+// (a typed character in a form or the targets prompt returns a cursor blink
+// that sleeps).
 func press(t *testing.T, m *model, ks ...string) *model {
 	t.Helper()
 	for _, k := range ks {
-		inForm := m.tab == TabAliases && m.aliases.phase == aliasesForm
+		inForm := m.tab == TabAliases && (m.aliases.phase == aliasesForm || m.aliases.phase == aliasesPrompt)
 		if inForm && k != "ctrl+s" && k != "enter" {
 			next, _ := m.Update(keyMsg(k))
 			m = next.(*model)
 			continue
 		}
-		if inForm && k == "enter" && m.aliases.form.cursor == afID {
+		if inForm && k == "enter" && m.aliases.phase == aliasesForm && m.aliases.form.cursor == afID {
 			next, _ := m.Update(keyMsg(k))
 			m = next.(*model)
 			continue
@@ -890,6 +905,327 @@ func writeFileT(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestAliasesTabReadsScoresOnceInACommand pins that the Scores dep is called
+// once per load, in the read command and not in Update, and that the tab
+// then holds the joiner, the note and the clock: a later screen reads them
+// without touching a file or a server.
+func TestAliasesTabReadsScoresOnceInACommand(t *testing.T) {
+	tm := newTabMachine(t, aliasTabRegistry)
+	am := defaultAliasMachine()
+	am.joiner = func(providerID, modelName string) scores.Joined {
+		return scores.Joined{Matched: providerID == "marker"}
+	}
+	am.scoresNote = "file missing"
+	am.now = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	m := aliasEditor(t, tm, am, 100, 24)
+	if am.scoreReads != 1 {
+		t.Errorf("scoreReads after the first load = %d, want 1", am.scoreReads)
+	}
+	if m.aliases.joiner == nil || !m.aliases.joiner("marker", "x").Matched {
+		t.Error("the tab does not hold the joiner the dep returned")
+	}
+	if m.aliases.scoresNote != "file missing" {
+		t.Errorf("scoresNote = %q, want %q", m.aliases.scoresNote, "file missing")
+	}
+	if m.aliases.now == nil || !m.aliases.now().Equal(am.now) {
+		t.Error("the tab does not hold the clock the dep returned")
+	}
+	m = press(t, m, "r")
+	if am.scoreReads != 2 {
+		t.Errorf("scoreReads after r = %d, want 2", am.scoreReads)
+	}
+}
+
+// TestAliasFormSaveSetsTheShrinkGuard pins the in-lock shrink re-check on a
+// tab write: the shrink question approves 262144 to 131072, another program
+// then lowers openrouter/small to 65536, and y must be refused under the lock
+// (the shrink that would happen is not the one approved), nothing written.
+// Without the guard the tab would write a shrink no one was asked about.
+func TestAliasFormSaveSetsTheShrinkGuard(t *testing.T) {
+	tm := newTabMachine(t, aliasTabRegistry)
+	m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+	m = selectAlias(t, m, "alias/main")
+	m = press(t, m, "enter", "ctrl+u")
+	m = typeAlias(t, m, "openrouter/small")
+	m = press(t, m, "ctrl+s")
+	if m.aliases.phase != aliasesConfirm || m.aliases.confirmBack != aliasesForm {
+		t.Fatalf("want the shrink question opened from the form: phase = %d, confirmBack = %d", m.aliases.phase, m.aliases.confirmBack)
+	}
+	changed := strings.Replace(aliasTabRegistry, "model_name = \"org/small\"\ntags = []\ncontext_window = 131072", "model_name = \"org/small\"\ntags = []\ncontext_window = 65536", 1)
+	if changed == aliasTabRegistry {
+		t.Fatal("fixture: openrouter/small's window was not found")
+	}
+	writeFileT(t, tm.registry, changed)
+	m = press(t, m, "y")
+	if m.aliases.phase != aliasesForm || m.registryChanged || tm.text(t) != changed {
+		t.Fatalf("the write should be refused on the form, nothing written: phase = %d, registryChanged = %v", m.aliases.phase, m.registryChanged)
+	}
+	if err := m.aliases.form.err; !strings.HasPrefix(err, "not saved: ") || !strings.Contains(err, "the window changed since the check") {
+		t.Errorf("form error = %q, want the guard's refusal", err)
+	}
+}
+
+// TestAliasesTabConfirmReturnsToWhereItWasOpened pins confirmBack: the shrink
+// question goes back to the screen that asked it, so a question asked from
+// the list (or, later, the targets screen) never lands on a form that is not
+// there. The form's own path is TestAliasesTabShrinkAsksFirst.
+func TestAliasesTabConfirmReturnsToWhereItWasOpened(t *testing.T) {
+	tm := newTabMachine(t, aliasTabRegistry)
+	m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+	for _, k := range []string{"n", "enter", "x"} {
+		al := &m.aliases
+		al.pending = plainAliasRequest("alias/main", "openrouter/small")
+		al.confirmBack, al.phase = aliasesList, aliasesConfirm
+		m = press(t, m, k)
+		if m.aliases.phase != aliasesList || m.aliases.form != nil || tm.text(t) != aliasTabRegistry {
+			t.Errorf("%q: phase = %d, form = %v; want the list and nothing written", k, m.aliases.phase, m.aliases.form != nil)
+		}
+		if v := ansi.Strip(m.View()); !strings.Contains(v, "ALIAS") {
+			t.Errorf("%q: the list should show:\n%s", k, v)
+		}
+	}
+	// The form's save sets confirmBack itself; a stale value is never used.
+	m.aliases.confirmBack = aliasesTargets
+	m = selectAlias(t, m, "alias/main")
+	m = press(t, m, "enter", "ctrl+u")
+	m = typeAlias(t, m, "openrouter/small")
+	m = press(t, m, "ctrl+s")
+	if m.aliases.confirmBack != aliasesForm {
+		t.Fatalf("confirmBack = %d after the form's question, want the form", m.aliases.confirmBack)
+	}
+	m = press(t, m, "n")
+	if m.aliases.phase != aliasesForm {
+		t.Errorf("n should go back to the form, phase = %d", m.aliases.phase)
+	}
+}
+
+// plainAliasRequest is a plain alias set of id to the targets given.
+func plainAliasRequest(id string, targets ...string) modeladmin.AliasRequest {
+	req := modeladmin.AliasRequest{ID: id}
+	for _, t := range targets {
+		req.Targets = append(req.Targets, config.AliasTarget{Model: t})
+	}
+	return req
+}
+
+// TestFormSaveErrorSpeaksTheTabsWords drives the writer's real refusals that
+// name the command's flags (KeepStoredTargets' for an alias that vanished or
+// is malformed, stillMalformed's after a rewrite, the target parser's) through
+// formSaveError: the tab has no flags, so the text must name the tab's keys
+// instead, and never --target, --context-window or --force.
+func TestFormSaveErrorSpeaksTheTabsWords(t *testing.T) {
+	const reg = aliasTabRegistry + `
+[[aliases]]
+id = "alias/badtarget"
+targets = [{ model = "openrouter/big", weight = 2 }]
+
+[[aliases]]
+id = "alias/badkey"
+targets = [{ model = "openrouter/big" }]
+bogus = 1
+
+[[aliases]]
+id = "alias/badwindow"
+targets = [{ model = "openrouter/big" }]
+context_window = "big"
+`
+	tm := newTabMachine(t, reg)
+	cfg, err := tm.deps().Load()
+	if cfg == nil {
+		t.Fatalf("load: %v", err)
+	}
+	keep := func(id string) error {
+		_, err := modeladmin.KeepStoredTargets(cfg, modeladmin.AliasRequest{ID: id, KeepTargets: true})
+		if err == nil {
+			t.Fatalf("KeepStoredTargets(%s) should refuse", id)
+		}
+		return err
+	}
+	set := func(id string) error {
+		_, err := modeladmin.SetAlias(plainAliasRequest(id, "openrouter/big"))
+		if err == nil {
+			t.Fatalf("SetAlias(%s) should refuse", id)
+		}
+		return err
+	}
+	_, parseErr := modeladmin.ParseAliasTargets(cfg, []string{"openrouter/nope:3"})
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"vanished":                {keep("alias/gone"), "add it with n"},
+		"malformed targets":       {keep("alias/badtarget"), "open it with enter to repair it"},
+		"malformed elsewhere":     {keep("alias/badkey"), "remove it with d"},
+		"still malformed":         {set("alias/badkey"), "remove it with d"},
+		"still malformed, window": {set("alias/badwindow"), "set the window field"},
+		"the parser":              {parseErr, "target openrouter/nope:3"},
+	} {
+		if c.err == nil {
+			t.Fatalf("%s: no error to map", name)
+		}
+		got := formSaveError(c.err)
+		for _, flag := range []string{"--target", "--context-window", "--force", "wt-model alias"} {
+			if strings.Contains(got, flag) {
+				t.Errorf("%s: %q names %q, which the tab has not got (from %q)", name, got, flag, c.err)
+			}
+		}
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q in it (from %q)", name, got, c.want, c.err)
+		}
+	}
+	if tm.text(t) != reg {
+		t.Error("the refused sets should have written nothing")
+	}
+}
+
+// TestAliasSavedRoutesByWhereTheWriteStarted pins applyAliasSaved's routing
+// for each screen a write can start from: a refusal stays where it can be
+// read (the form's or the prompt's error line, the targets screen's status;
+// the sync diff goes back to the list with it), a success goes to the list
+// with the cursor on the alias (form, sync diff) or keeps the targets screen
+// open (prompt, targets). Every outcome reads again. The later screens (T8 to
+// T10) rely on this; a wrong route would drop a refusal unread.
+func TestAliasSavedRoutesByWhereTheWriteStarted(t *testing.T) {
+	refusal := errors.New("--target openrouter/nope: not a registry model")
+	for _, c := range []struct {
+		from             aliasesPhase
+		err              error
+		wantPhase        aliasesPhase
+		wantForm, wantPr bool // error on the form / on the prompt line
+		wantStatus       string
+	}{
+		{from: aliasesForm, err: refusal, wantPhase: aliasesForm, wantForm: true},
+		{from: aliasesPrompt, err: refusal, wantPhase: aliasesPrompt, wantPr: true},
+		{from: aliasesTargets, err: refusal, wantPhase: aliasesTargets, wantStatus: "not saved: target openrouter/nope"},
+		{from: aliasesSyncDiff, err: refusal, wantPhase: aliasesList, wantStatus: "not saved: target openrouter/nope"},
+		{from: aliasesForm, wantPhase: aliasesList, wantStatus: "set alias/pair"},
+		{from: aliasesSyncDiff, wantPhase: aliasesList, wantStatus: "set alias/pair"},
+		{from: aliasesPrompt, wantPhase: aliasesTargets, wantStatus: "set alias/pair"},
+		{from: aliasesTargets, wantPhase: aliasesTargets, wantStatus: "set alias/pair"},
+	} {
+		name := map[aliasesPhase]string{aliasesForm: "form", aliasesPrompt: "prompt", aliasesTargets: "targets", aliasesSyncDiff: "sync diff"}[c.from]
+		if c.err != nil {
+			name += " refused"
+		} else {
+			name += " saved"
+		}
+		tm := newTabMachine(t, aliasTabRegistry)
+		am := defaultAliasMachine()
+		m := aliasEditor(t, tm, am, 120, 24)
+		m = selectAlias(t, m, "alias/main")
+		al := &m.aliases
+		if c.from == aliasesForm {
+			v, _ := m.selectedAlias()
+			m.openAliasForm(&v)
+		}
+		al.phase, al.targetsID = c.from, "alias/pair"
+		al.busy, al.writing = true, true
+		m.models.asked = true
+		reads := am.reads
+		m = send(t, m, aliasSavedMsg{id: "alias/pair", from: c.from, changed: c.err == nil, err: c.err})
+		al = &m.aliases
+		if al.phase != c.wantPhase || al.busy || al.writing {
+			t.Errorf("%s: phase = %d (want %d), busy = %v, writing = %v", name, al.phase, c.wantPhase, al.busy, al.writing)
+		}
+		if am.reads != reads+1 {
+			t.Errorf("%s: reads %d -> %d, want one re-read", name, reads, am.reads)
+		}
+		if c.wantForm != (al.form != nil && al.form.err != "") || c.wantForm && (!strings.HasPrefix(al.form.err, "not saved: target ") || al.form.saving) {
+			t.Errorf("%s: the form's error = %v", name, al.form)
+		}
+		if c.wantPr != (al.promptErr != "") || c.wantPr && !strings.HasPrefix(al.promptErr, "not saved: target ") {
+			t.Errorf("%s: promptErr = %q", name, al.promptErr)
+		}
+		if c.wantStatus != "" && !strings.Contains(al.status, c.wantStatus) {
+			t.Errorf("%s: status = %q, want %q", name, al.status, c.wantStatus)
+		}
+		if c.err == nil {
+			if !m.registryChanged || m.models.asked {
+				t.Errorf("%s: registryChanged = %v, models.asked = %v; want the change recorded and the Models tab to read again", name, m.registryChanged, m.models.asked)
+			}
+			if c.wantPhase == aliasesList {
+				if v, ok := m.selectedAlias(); !ok || v.ID != "alias/pair" || al.form != nil || al.targetsID != "" {
+					t.Errorf("%s: cursor on %q, form open = %v, targetsID = %q; want the list on alias/pair", name, v.ID, al.form != nil, al.targetsID)
+				}
+			} else if al.targetsID != "alias/pair" {
+				t.Errorf("%s: targetsID = %q, want the targets screen kept on alias/pair", name, al.targetsID)
+			}
+		} else if m.registryChanged {
+			t.Errorf("%s: a refusal recorded a change", name)
+		}
+	}
+}
+
+// TestAliasSavedHeldQuitFromTheTargetsScreen pins the held quit for a write
+// started off the form: issued once a success reports, called off by a
+// refusal (which has to be read), as on the form.
+func TestAliasSavedHeldQuitFromTheTargetsScreen(t *testing.T) {
+	tm := newTabMachine(t, aliasTabRegistry)
+	m := aliasEditor(t, tm, &aliasMachine{}, 80, 24)
+	al := &m.aliases
+	al.phase, al.targetsID, al.busy, al.writing = aliasesTargets, "alias/pair", true, true
+	m.quitPending = true
+	if cmd := m.applyAliasSaved(aliasSavedMsg{id: "alias/pair", from: aliasesTargets, changed: true}); !isQuit(cmd) || !m.registryChanged {
+		t.Errorf("a success should issue the held quit (registryChanged = %v)", m.registryChanged)
+	}
+	al.phase, al.busy, al.writing = aliasesPrompt, true, true
+	m.quitPending = true
+	if cmd := m.applyAliasSaved(aliasSavedMsg{id: "alias/pair", from: aliasesPrompt, err: errors.New("boom")}); isQuit(cmd) || m.quitPending {
+		t.Error("a refusal should call the held quit off")
+	}
+}
+
+// TestAliasTabWriteResolvesAnEditBeforeReadingIt pins the rule that an Edit
+// request is never read for targets until resolved: startAliasWrite's
+// override note and the shrink question's note come from ResolveRequest's
+// result (an Edit request's own Targets are empty, so reading them would
+// lose the note), and a resolve refusal shows where the write started, in the
+// tab's words, with nothing written.
+func TestAliasTabWriteResolvesAnEditBeforeReadingIt(t *testing.T) {
+	reg := aliasTabRegistry + "\n[[aliases]]\nid = \"alias/own\"\ntargets = [{ model = \"openrouter/big\" }]\ncontext_window = 200000\n"
+	tm := newTabMachine(t, reg)
+	m := aliasEditor(t, tm, defaultAliasMachine(), 140, 24)
+	req := modeladmin.AliasRequest{ID: "alias/own", Edit: modeladmin.AddTarget("openrouter/small")}
+	const note = "alias/own: 200,000 is above target openrouter/small at 131,072"
+
+	al := &m.aliases
+	al.pending, al.wc = req, modeladmin.WindowChange{Old: 262144, New: 131072, Had: true, Shrinks: true}
+	al.confirmBack, al.phase = aliasesTargets, aliasesConfirm
+	if v := flatView(m.View()); !strings.Contains(v, flatView(note)) {
+		t.Errorf("the shrink question should carry the resolved request's note:\n%s", m.View())
+	}
+
+	al.phase, al.targetsID = aliasesTargets, "alias/own"
+	resolved, err := modeladmin.ResolveRequest(al.cfg, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m = runCmd(t, m, m.startAliasWrite(req, modeladmin.AliasWindowChange(al.cfg, resolved), aliasesTargets))
+	if m.aliases.phase != aliasesTargets || !strings.Contains(m.aliases.status, "set alias/own") || !strings.Contains(flatView(m.aliases.status), flatView(note)) {
+		t.Errorf("phase = %d, status = %q; want set with the note", m.aliases.phase, m.aliases.status)
+	}
+	if !strings.Contains(aliasRegistryRow(tm.text(t), "alias/own"), "openrouter/small") {
+		t.Errorf("the edit should be written:\n%s", tm.text(t))
+	}
+
+	before := tm.text(t)
+	m.registryChanged = false
+	m.aliases.targetsID = "alias/gone"
+	reread := m.startAliasWrite(modeladmin.AliasRequest{ID: "alias/gone", Edit: modeladmin.AddTarget("openrouter/small")}, modeladmin.WindowChange{}, aliasesTargets)
+	if st := m.aliases.status; m.aliases.phase != aliasesTargets || !strings.HasPrefix(st, "not saved: ") || strings.Contains(st, "--target") || m.aliases.writing {
+		t.Errorf("a resolve refusal: phase = %d, status = %q, writing = %v", m.aliases.phase, st, m.aliases.writing)
+	}
+	// The re-read finds no alias/gone: the targets screen gives way to the
+	// list, the refusal still in the status with the reason after it.
+	m = runCmd(t, m, reread)
+	if st := m.aliases.status; m.aliases.phase != aliasesList || !strings.HasPrefix(st, "not saved: ") || !strings.HasSuffix(st, "alias/gone was removed") || m.aliases.busy {
+		t.Errorf("after the re-read: phase = %d, status = %q, busy = %v", m.aliases.phase, st, m.aliases.busy)
+	}
+	if m.registryChanged || tm.text(t) != before {
+		t.Error("a resolve refusal must write nothing")
 	}
 }
 

@@ -1,6 +1,7 @@
 package modeleditor
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -275,11 +276,41 @@ func formTargetError(err error) string {
 	return strings.ReplaceAll(err.Error(), "--target ", "target ")
 }
 
-// formSaveError is a write's refusal worded for the form: SetAlias's remedy
-// for a malformed context_window is the command's flag, which the tab has not
-// got, so it names the Window field instead.
+// tabRemedies rewords the remedies the writer's refusals give in the
+// command's terms (KeepStoredTargets for an alias that is gone or malformed
+// when a per-target edit or a sync resolves it, stillMalformed after a
+// rewrite) as the tab's keys. Order matters: the whole phrases go before the
+// bare "--target " that formSaveError replaces last.
+var tabRemedies = []struct {
+	re   *regexp.Regexp
+	with string
+}{
+	// KeepStoredTargets: the alias is not there.
+	{regexp.MustCompile("pass --target ID\\[:ORDER\\] to create it"), "add it with n"},
+	// KeepStoredTargets: a fault in the targets, which the form repairs.
+	{regexp.MustCompile("restate them with --target ID\\[:ORDER\\]"), "open it with enter to repair it"},
+	// KeepStoredTargets: a fault outside the targets.
+	{regexp.MustCompile("restating its targets with --target cannot repair"), "restating its targets cannot repair"},
+	// stillMalformed: remove the alias and set it again.
+	{regexp.MustCompile("run `wt-model alias rm [^`]*` and (set it|apply) again"), "remove it with d and add it again"},
+	// KeepStoredTargets: remove the alias.
+	{regexp.MustCompile("run `wt-model alias rm [^`]*`"), "remove it with d"},
+	// stillMalformed's apply wording for a malformed context_window.
+	{regexp.MustCompile("give the file's alias a context_window N, or run `wt-model alias set [^`]*`"), "set the window field"},
+}
+
+// formSaveError is a write's refusal worded for the tab, which has no flags:
+// SetAlias's remedy for a malformed context_window is the command's flag, so
+// it names the Window field instead; the remedies that name --target or
+// `wt-model alias rm` name the tab's keys (tabRemedies); and any other
+// "--target " left (the target parser's) becomes "target ", as
+// formTargetError has it.
 func formSaveError(err error) string {
-	return strings.ReplaceAll(err.Error(), modeladmin.AliasSetWindowFix, "set the window field")
+	s := strings.ReplaceAll(err.Error(), modeladmin.AliasSetWindowFix, "set the window field")
+	for _, r := range tabRemedies {
+		s = r.re.ReplaceAllLiteralString(s, r.with)
+	}
+	return strings.ReplaceAll(s, "--target ", "target ")
 }
 
 // windowRequest is the form's Window field as AliasRequest.ContextWindow: nil
@@ -353,8 +384,8 @@ func (m *model) saveAliasForm() tea.Cmd {
 	}
 	wc := modeladmin.AliasWindowChange(al.cfg, req)
 	if wc.Shrinks {
-		al.pending, al.wc, al.phase = req, wc, aliasesConfirm
+		al.pending, al.wc, al.phase, al.confirmBack = req, wc, aliasesConfirm, aliasesForm
 		return nil
 	}
-	return m.startAliasWrite(req)
+	return m.startAliasWrite(req, wc, aliasesForm)
 }
