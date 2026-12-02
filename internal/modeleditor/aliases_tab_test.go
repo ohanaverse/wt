@@ -409,7 +409,7 @@ func TestAliasesTabShrinkAsksFirst(t *testing.T) {
 	m = press(t, m, "enter", "ctrl+u")
 	m = typeAlias(t, m, "openrouter/small")
 	m = press(t, m, "ctrl+s")
-	want := "alias/main's context window would go from 262144 to 131072 tokens; 2 client session(s) use it and keep the window they launched with. Set it anyway? [y/N]"
+	want := "alias/main's context window would go from 262,144 to 131,072 tokens; 2 client session(s) use it and keep the window they launched with. Set it anyway? [y/N]"
 	if m.aliases.phase != aliasesConfirm || !strings.Contains(flatView(m.View()), flatView(want)) {
 		t.Fatalf("want the question %q, view:\n%s", want, m.View())
 	}
@@ -446,7 +446,7 @@ func TestAliasesTabShrinkAsksFirst(t *testing.T) {
 	m = press(t, m, "enter", "ctrl+u")
 	m = typeAlias(t, m, "openrouter/small")
 	m = press(t, m, "ctrl+s")
-	if v := flatView(m.View()); !strings.Contains(v, "131072 tokens. Set it anyway?") {
+	if v := flatView(m.View()); !strings.Contains(v, "131,072 tokens. Set it anyway?") {
 		t.Errorf("unread sessions: %s", v)
 	}
 }

@@ -890,9 +890,20 @@ func WindowMarked(w int, src windows.Source) string {
 // asks, in the CLI's and the tab's own words. sessions is the number of
 // client sessions using the alias, or negative when they could not be read
 // (the sentence then says nothing of them). A window resting on the default
-// carries the same * as the dry run and the CONTEXT column.
+// carries the same * as the dry run and the CONTEXT column. Its numbers are
+// grouped (262,144), as AliasOverrideNote's are, since the two are read
+// together on one question.
 func (w WindowChange) ShrinkSentence(id string, sessions int) string {
-	s := fmt.Sprintf("%s's context window would go from %s to %s tokens", id, WindowMarked(w.Old, w.OldSource), WindowMarked(w.New, w.NewSource))
+	grouped := func(n int, src windows.Source) string {
+		if n <= 0 {
+			return "-"
+		}
+		if src == windows.SourceDefault {
+			return groupDigits(n) + "*"
+		}
+		return groupDigits(n)
+	}
+	s := fmt.Sprintf("%s's context window would go from %s to %s tokens", id, grouped(w.Old, w.OldSource), grouped(w.New, w.NewSource))
 	if sessions >= 0 {
 		s += fmt.Sprintf("; %d client session(s) use it and keep the window they launched with", sessions)
 	}

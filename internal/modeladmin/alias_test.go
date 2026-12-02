@@ -377,7 +377,9 @@ func TestAliasTargetsTextRoundTrips(t *testing.T) {
 // TestAliasWindowChange pins decision 7's shrink rule in its one home: a new
 // alias never shrinks, a smaller window does, an equal or larger one does not,
 // and a target with no stated window counts as the 262144 default (so
-// re-pointing a 262144 alias at one is "same", not a lost window).
+// re-pointing a 262144 alias at one is "same", not a lost window). Its
+// sentence groups the digits (262,144), as the override note read beside it
+// on the same question does (#811).
 func TestAliasWindowChange(t *testing.T) {
 	path := scratchRegistry(t, aliasRegistry)
 	_ = path
@@ -404,7 +406,7 @@ func TestAliasWindowChange(t *testing.T) {
 		}
 	}
 	wc := AliasWindowChange(cfg, AliasRequest{ID: "alias/x", Targets: targets("openrouter/small", 1)})
-	if got, want := wc.ShrinkSentence("alias/x", 2), "alias/x's context window would go from 262144 to 131072 tokens; 2 client session(s) use it and keep the window they launched with"; got != want {
+	if got, want := wc.ShrinkSentence("alias/x", 2), "alias/x's context window would go from 262,144 to 131,072 tokens; 2 client session(s) use it and keep the window they launched with"; got != want {
 		t.Errorf("sentence = %q", got)
 	}
 	if got := wc.ShrinkSentence("alias/x", -1); strings.Contains(got, "session") {
@@ -416,7 +418,7 @@ func TestAliasWindowChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	wd := AliasWindowChange(loadCfg(t), AliasRequest{ID: "alias/d", Targets: targets("openrouter/small", 1)})
-	if got, want := wd.ShrinkSentence("alias/d", -1), "alias/d's context window would go from 262144* to 131072 tokens"; got != want {
+	if got, want := wd.ShrinkSentence("alias/d", -1), "alias/d's context window would go from 262,144* to 131,072 tokens"; got != want {
 		t.Errorf("default old window: %q, want %q", got, want)
 	}
 }

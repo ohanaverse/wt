@@ -815,7 +815,7 @@ func TestTargetAddAsksTheShrinkQuestionAndNReturnsToTheScreen(t *testing.T) {
 	if m.aliases.phase != aliasesConfirm || m.aliases.confirmBack != aliasesTargets {
 		t.Fatalf("want the shrink question from the targets screen: phase = %d, confirmBack = %d", m.aliases.phase, m.aliases.confirmBack)
 	}
-	if v := flatView(m.View()); !strings.Contains(v, flatView("would go from 262144 to 131072 tokens")) || !strings.Contains(v, "Set it anyway? [y/N]") {
+	if v := flatView(m.View()); !strings.Contains(v, flatView("would go from 262,144 to 131,072 tokens")) || !strings.Contains(v, "Set it anyway? [y/N]") {
 		t.Errorf("the question:\n%s", m.View())
 	}
 	m = press(t, m, "n")

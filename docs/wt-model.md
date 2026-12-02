@@ -546,8 +546,12 @@ colon is the order, split off only when what is left is a registry model id
 (#691: `ollama/qwen3:8` with no such model is refused as typed, `--target
 ollama/qwen3:8: not a registry model`, not read as order 8). It prints `set alias: <id>` or `no change: <id>`. A set
 that makes the alias's window smaller asks
-y/N (default No) and names the client sessions using the alias (they keep the
-window they launched with); `--accept-smaller-window` answers yes. Without a
+y/N (default No), in the sentence `alias/x's context window would go from
+262,144 to 131,072 tokens; N client session(s) use it and keep the window they
+launched with. Set it anyway?` (digits grouped, as in the override note; a `*`
+after a window resting on the default; `alias target add` and `alias apply`,
+which lists one such sentence per alias, say the same);
+`--accept-smaller-window` answers yes. Without a
 terminal it refuses: `approval missing: pass --accept-smaller-window (there is
 no terminal to ask); nothing was changed`, exit 3. The window decision is
 checked again inside the registry write (#689): the write recomputes the old
@@ -1499,7 +1503,8 @@ form, with nothing written. A save that changes nothing says `no change`. A
 save that makes the alias's window smaller
 asks first, in the command's sentence: `alias/x's context window would go from
 X to Y tokens; N client session(s) use it and keep the window they launched
-with. Set it anyway? [y/N]` (a window resting on the default carries a `*`, as in
+with. Set it anyway? [y/N]` (X and Y with their digits grouped, `262,144`, as
+in the override note; a window resting on the default carries a `*`, as in
 the dry run and the CTX column). Only `y` writes; any other key goes back to the
 form. The write checks the request again under the registry lock, so a model
 another program removed since the tab read the registry is refused on the form.
@@ -1598,16 +1603,24 @@ example, with placeholder model ids:
 `=` is a target of the kept group (marked `(kept)`) or one that stays at its
 order, `~` one that moves to another order (followed by `(was M)`, its old
 order), `+` one that is added and `-` one that is removed, each as
-`order:model`; notes follow in dim text. `y` writes; every other key, `q` included, goes back to the
+`order:model`; notes follow in dim text, above the question: the plan's own
+and, when the alias's own window is above what a target after the sync can
+hold, the override note the form and `a` show before `y` (`alias/x: 200,000 is
+above target m at 131,072; a session may compact too late on it`). `y` writes; every other key, `q` included, goes back to the
 pick screen, and `Ctrl+C` quits. A terminal too short for the whole diff gives
-up the blank lines, then only the `=` lines (and then the title), behind one
-line that counts them (`… 3 unchanged lines not shown …`, or `… title + 3
-unchanged lines not shown …`); the `+`, `-` and `~` lines, the notes, the
-shrink sentence and the question are never cut. When even those do not fit,
-the question is replaced by `This diff does not fit this window: enlarge it to
-review and approve (needs N rows).`, the hint line by `any key but y back ·
-ctrl+c quit`, and `y` writes nothing until the window is large enough (the
-screen asks again as soon as it is); any other key still goes back. A sync that would leave the alias as it is
+up the blank lines, then only the `=` lines (and then the title): each run of
+adjacent lines given up becomes one line, where the run was, that counts the
+diff's lines in it (not the rows they wrapped to): `… 3 unchanged lines not
+shown …`, or `… title + 3 unchanged lines not shown …` when the run starts at
+the title. The `+`, `-` and `~` lines, the notes (the override note among
+them), the shrink sentence and the question are never cut. When even those do
+not fit, the question is replaced by `This diff does not fit this window:
+enlarge it to review and approve (needs N rows).` after the title, and a
+shorter terminal gets `Enlarge to review (needs N rows).` after the title, then
+either sentence alone (never part of the title or of a sentence); the hint line
+says `any key but y back · ctrl+c quit` (narrower: `any key but y back`), and
+`y` writes nothing until the window is large enough (the screen asks again as
+soon as it is); any other key still goes back. A sync that would leave the alias as it is
 says `no change: alias/x already matches alias/y` and goes back to the list.
 
 The rule of a sync (`modeladmin.SyncFrom`):
@@ -1622,7 +1635,9 @@ The rule of a sync (`modeladmin.SyncFrom`):
 - It keeps the alias's own `context_window` (it is never sent), so the window
   changes only through the targets; a sync that makes the alias's window
   smaller shows the shrink question's sentence on the diff screen, and `y`
-  approves it.
+  approves it. A kept window above a target's after the sync draws the
+  override note on the diff, before `y` (worked out over the list the sync
+  writes).
 - It notes `nothing is kept from a Claude subscription model` when the kept
   group holds no Claude subscription model.
 - At write time the same edit runs again under the registry lock over the

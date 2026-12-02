@@ -444,8 +444,8 @@ func TestAliasApplyAsksOnceForSeveralShrinks(t *testing.T) {
 	if err == nil || exitcode.Of(err) != 3 || err.Error() != "approval missing: declined; nothing was changed" {
 		t.Fatalf("declined: err %v (exit %d)", err, exitcode.Of(err))
 	}
-	if len(questions) != 1 || !strings.Contains(questions[0], "alias/a's context window would go from 262144 to 131072 tokens") ||
-		!strings.Contains(questions[0], "alias/b's context window would go from 1000000 to 262144* tokens") {
+	if len(questions) != 1 || !strings.Contains(questions[0], "alias/a's context window would go from 262,144 to 131,072 tokens") ||
+		!strings.Contains(questions[0], "alias/b's context window would go from 1,000,000 to 262,144* tokens") {
 		t.Fatalf("questions %q, want one naming both aliases", questions)
 	}
 	h.confirmRemove = h.realConfirmRemove // testHost's openTTY fails: no terminal
