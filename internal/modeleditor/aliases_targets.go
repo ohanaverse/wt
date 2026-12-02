@@ -140,14 +140,16 @@ func pricedCell(r modeladmin.TargetReview, now time.Time) string {
 	return strconv.Itoa(int(age/time.Hour)) + "h"
 }
 
-// targetWindowCell is the WINDOW cell: the model's window with the default's
-// "*", then "!" when it is below the alias's window; "-" for a target the
-// registry has no model for.
+// targetWindowCell is the WINDOW cell: the model's window abbreviated as
+// every admin table draws one (modeladmin.WindowCell: 262k, 1M, the default's
+// "*", "-" when unknown), then "!" when it is below the alias's window; "-"
+// for a target the registry has no model for. The detail's sentence keeps
+// the exact number.
 func targetWindowCell(r modeladmin.TargetReview) string {
 	if !r.Known {
 		return "-"
 	}
-	s := modeladmin.WindowMarked(r.Window.Tokens, r.Window.Source)
+	s := modeladmin.WindowCell(r.Window.Tokens, r.Window.Source)
 	if r.BelowAlias {
 		s += "!"
 	}

@@ -201,6 +201,17 @@ func visible(s string) string {
 	}, s)
 }
 
+// visibleLines is visible over each line of s: a multi-line text (an
+// errors.Join of the registry's faults) keeps its line breaks, and nothing
+// else that is a control character reaches the terminal.
+func visibleLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = visible(l)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // targetsText is a view's targets as the column shows them.
 func targetsText(v modeladmin.AliasView) string {
 	parts := make([]string, 0, len(v.Targets))
@@ -326,10 +337,13 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 	}
 	al.loadErr = ""
 	if msg.err != nil {
+		// The error and its hint can quote registry text, so the line is
+		// made printable here, once.
 		al.loadErr = "config load error: " + msg.err.Error()
 		if hint := config.RegistryFixHint(msg.err); hint != "" {
 			al.loadErr += " (" + hint + ")"
 		}
+		al.loadErr = visibleLines(al.loadErr)
 	}
 	if al.refreshesTargets() {
 		// The screens about one alias (and the shrink question asked from
@@ -628,7 +642,7 @@ func (m *model) updateAliases(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v, ok := m.selectedAlias(); ok {
 			if v.RedirectTo != "" {
 				// The writer's own refusal, before a form that could not save.
-				al.status = modeladmin.CheckAlias(al.cfg, modeladmin.AliasRequest{ID: v.ID, Targets: v.Targets}).Error()
+				al.status = visibleLines(modeladmin.CheckAlias(al.cfg, modeladmin.AliasRequest{ID: v.ID, Targets: v.Targets}).Error())
 				return m, nil
 			}
 			m.openAliasForm(&v)
@@ -655,9 +669,9 @@ func (m *model) updateAliases(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.noteAliasesBusy()
 		case !ok:
 		case al.sessErr != nil:
-			al.status = "not removed: the running model server's client sessions could not be read, so " + v.ID + " may be in use; `wt-model alias rm --force-in-use` overrides"
+			al.status = "not removed: the running model server's client sessions could not be read, so " + visible(v.ID) + " may be in use; `wt-model alias rm --force-in-use` overrides"
 		case al.sessions[v.ID] > 0:
-			al.status = "not removed: " + v.ID + " is used by " + strconv.Itoa(al.sessions[v.ID]) + " client session(s); `wt-model alias rm --force-in-use` overrides"
+			al.status = "not removed: " + visible(v.ID) + " is used by " + strconv.Itoa(al.sessions[v.ID]) + " client session(s); `wt-model alias rm --force-in-use` overrides"
 		default:
 			al.phase, al.remove = aliasesRemove, v.ID
 		}
@@ -679,7 +693,7 @@ func (m *model) updateAliasRemove(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case "y", "Y":
 		id := al.remove
-		al.phase, al.busy, al.writing, al.status = aliasesList, true, true, "removing "+id+"..."
+		al.phase, al.busy, al.writing, al.status = aliasesList, true, true, "removing "+visible(id)+"..."
 		return m, func() tea.Msg {
 			// A registry write takes a file lock, so it is not for Update.
 			_, err := modeladmin.RemoveAliases([]string{id})
@@ -811,13 +825,13 @@ func (m *model) applyAliasRemoved(msg aliasRemovedMsg) tea.Cmd {
 	al := &m.aliases
 	al.busy, al.writing = false, false
 	if msg.err != nil {
-		al.status = "not removed: " + msg.err.Error()
+		al.status = "not removed: " + visibleLines(msg.err.Error())
 		m.refuseHeldQuit()
 		return m.loadAliasesCmd()
 	}
 	m.registryChanged = true
 	m.models.asked = false
-	al.status = "removed " + msg.id
+	al.status = "removed " + visible(msg.id)
 	if m.quitPending {
 		m.quitPending = false
 		_, cmd := m.quit()

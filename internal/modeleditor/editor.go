@@ -111,6 +111,9 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if hint := config.RegistryFixHint(msg.err); hint != "" {
 				m.status += " (" + hint + ")"
 			}
+			// The error can quote registry text (an id a hand edit left),
+			// so the banner the Models and Aliases tabs show is made printable here, once.
+			m.status = visibleLines(m.status)
 		}
 		return m, nil
 	case modelsLoadedMsg:

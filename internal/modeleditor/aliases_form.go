@@ -341,8 +341,10 @@ func (f *aliasForm) windowRequest() *int {
 func (m *model) saveAliasForm() tea.Cmd {
 	al := &m.aliases
 	f := al.form
+	// Every refusal is made printable here, once: it can name an id the
+	// registry holds or quote the writer's words about one.
 	fail := func(field int, msg string) tea.Cmd {
-		f.err = msg
+		f.err = visibleLines(msg)
 		if f.editable(field) {
 			f.cursor = field
 			m.focusAliasField()
@@ -379,7 +381,7 @@ func (m *model) saveAliasForm() tea.Cmd {
 	if cur, ok := al.cfg.AliasByID(id); ok && cur.Malformed == "" && sameTargets(al.cfg.AliasTargets(cur), targets) &&
 		(req.ContextWindow == nil || *req.ContextWindow == cur.ContextWindow) {
 		al.phase, al.form = aliasesList, nil
-		al.status, al.selectID = "no change: "+id, id
+		al.status, al.selectID = "no change: "+visible(id), id
 		return nil
 	}
 	wc := modeladmin.AliasWindowChange(al.cfg, req)

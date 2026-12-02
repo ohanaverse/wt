@@ -160,9 +160,10 @@ func targetCells(t *testing.T, view string) map[string]map[string]string {
 // TestTargetsScreenShowsTheReviewColumns pins the targets screen's table at
 // 120x24, read cell by cell under its header: the tier from the scores, the
 // flat prices (a * for a time-priced model), how long ago the prices were
-// stamped, "-" for whatever a row does not have, and a subscription model's
-// price in place of the per-million pair. These are what an operator weighs
-// when ordering or replacing a target.
+// stamped, the window abbreviated as every admin table draws it (WindowCell:
+// 262k, * for a default, ! below the alias), "-" for whatever a row does not
+// have, and a subscription model's price in place of the per-million pair.
+// These are what an operator weighs when ordering or replacing a target.
 func TestTargetsScreenShowsTheReviewColumns(t *testing.T) {
 	tm := newTabMachine(t, aliasReviewRegistry)
 	m := aliasEditor(t, tm, reviewMachine(), 120, 24)
@@ -185,9 +186,9 @@ func TestTargetsScreenShowsTheReviewColumns(t *testing.T) {
 	}
 	cells := targetCells(t, view)
 	want := map[string]map[string]string{
-		"openrouter/big":     {"ORD": "1", "TIER": "S44", "CONF": "high", "IN/OUT": "0.60/2.20", "PRICED": "5d", "WINDOW": "262144"},
-		"openrouter/small":   {"ORD": "2", "TIER": "-", "CONF": "-", "IN/OUT": "0.10/0.40*", "PRICED": "-", "WINDOW": "131072!"},
-		"openrouter/unknown": {"ORD": "3", "TIER": "-", "CONF": "-", "IN/OUT": "-/-", "PRICED": "-", "WINDOW": "262144*"},
+		"openrouter/big":     {"ORD": "1", "TIER": "S44", "CONF": "high", "IN/OUT": "0.60/2.20", "PRICED": "5d", "WINDOW": "262k"},
+		"openrouter/small":   {"ORD": "2", "TIER": "-", "CONF": "-", "IN/OUT": "0.10/0.40*", "PRICED": "-", "WINDOW": "131k!"},
+		"openrouter/unknown": {"ORD": "3", "TIER": "-", "CONF": "-", "IN/OUT": "-/-", "PRICED": "-", "WINDOW": "262k*"},
 	}
 	for id, cols := range want {
 		row, ok := cells[id]
@@ -216,7 +217,9 @@ func TestTargetsScreenShowsTheReviewColumns(t *testing.T) {
 // TestTargetCells pins the two cell functions directly: no flat price reads
 // "-/-", a time-priced model appends "*", a subscription price stands in for
 // the pair, and a model with no pricing stamp reads "-" (else days, or hours
-// under a day). A wrong cell would show a price or an age nobody recorded.
+// under a day); the WINDOW cell is abbreviated (262k*, 1M, 131k!) like the
+// other tabs' window columns, and "-" for a target with no model. A wrong cell
+// would show a price, an age or a window nobody recorded.
 func TestTargetCells(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
 	for name, c := range map[string]struct {
@@ -262,10 +265,13 @@ func TestTargetCells(t *testing.T) {
 			t.Errorf("priceDetail %s = %q, want %q", name, got, c.want)
 		}
 	}
-	if got := targetWindowCell(modeladmin.TargetReview{Known: true, Window: windows.Window{Tokens: 262144, Source: windows.SourceDefault}}); got != "262144*" {
+	if got := targetWindowCell(modeladmin.TargetReview{Known: true, Window: windows.Window{Tokens: 262144, Source: windows.SourceDefault}}); got != "262k*" {
 		t.Errorf("default window cell = %q", got)
 	}
-	if got := targetWindowCell(modeladmin.TargetReview{Known: true, Window: windows.Window{Tokens: 131072, Source: windows.SourceSet}, BelowAlias: true}); got != "131072!" {
+	if got := targetWindowCell(modeladmin.TargetReview{Known: true, Window: windows.Window{Tokens: 1048576, Source: windows.SourceSet}}); got != "1M" {
+		t.Errorf("a million-token window cell = %q, want 1M", got)
+	}
+	if got := targetWindowCell(modeladmin.TargetReview{Known: true, Window: windows.Window{Tokens: 131072, Source: windows.SourceSet}, BelowAlias: true}); got != "131k!" {
 		t.Errorf("below window cell = %q", got)
 	}
 	if got := targetWindowCell(modeladmin.TargetReview{}); got != "-" {
@@ -275,15 +281,16 @@ func TestTargetCells(t *testing.T) {
 
 // TestTargetsScreenFlagsATargetBelowTheAliasWindow pins the "!" on a target
 // whose window is smaller than the alias's, and the detail that says so in
-// words when it is selected: a session launched on the alias can be routed to
-// a target that cannot hold its whole window.
+// words when it is selected, where the sentence keeps the exact number (the
+// cell is abbreviated): a session launched on the alias can be routed to a
+// target that cannot hold its whole window.
 func TestTargetsScreenFlagsATargetBelowTheAliasWindow(t *testing.T) {
 	tm := newTabMachine(t, aliasReviewRegistry)
 	m := aliasEditor(t, tm, reviewMachine(), 120, 24)
 	m = openTargets(t, m, "alias/review")
 	cells := targetCells(t, m.View())
-	if got := cells["openrouter/small"]["WINDOW"]; got != "131072!" {
-		t.Errorf("small's WINDOW = %q, want 131072!", got)
+	if got := cells["openrouter/small"]["WINDOW"]; got != "131k!" {
+		t.Errorf("small's WINDOW = %q, want 131k!", got)
 	}
 	if got := cells["openrouter/big"]["WINDOW"]; strings.Contains(got, "!") {
 		t.Errorf("big is not below the alias window: %q", got)

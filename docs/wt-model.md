@@ -1411,12 +1411,13 @@ unavailable), CONF (its confidence), IN/OUT (the model's flat input and output
 price per million tokens; `sub N` for a subscription model's price; a `*` after
 them when a time-priced row also applies at some hours), PRICED (how long ago
 `pricing_updated_at` was stamped, in whole days, or hours under a day; `-` with
-no stamp) and WINDOW (the model's window, `*` when it is the default; a `!`
-after it when it is below the alias's window). A target the registry has no
-model for shows `-` in TIER, CONF, PRICED and WINDOW and `-/-` in IN/OUT. The
-detail under the
+no stamp) and WINDOW (the model's window abbreviated as the list's CTX column
+and the Models tab draw it, `262k` or `1M`, `*` when it is the default, `-` when
+unknown; a `!` after it when it is below the alias's window). A target the
+registry has no model for shows `-` in TIER, CONF, PRICED and WINDOW and `-/-`
+in IN/OUT. The detail under the
 table carries the selected target's whole id, tier label and confidence, its
-window and whether it is below the alias's, its prices (input, cache when
+window as the exact number of tokens and whether it is below the alias's, its prices (input, cache when
 stated, output, and whether a time-priced row applies), its pricing stamp with
 the date, and one `scores:` line when scores or the identity catalog are
 unavailable. A narrow terminal gives up PRICED first, then CONF, then IN/OUT,

@@ -1263,3 +1263,132 @@ context_window = 500000
 		t.Errorf("a new alias: Window placeholder = %q", got)
 	}
 }
+
+// evilAlias is escapeAliasRegistry's alias whose id carries a terminal escape,
+// and evilRedirect the redirect to alias/pair whose id carries one.
+const (
+	evilAlias    = "alias/evil\x1b[31m"
+	evilRedirect = "alias/redir\x1b[31m"
+)
+
+// escapeAliasRegistry is aliasTabRegistry plus two aliases a hand edit could
+// leave: one whose id carries an escape (malformed, so listed and removable)
+// and a redirect to alias/pair whose id carries one.
+const escapeAliasRegistry = aliasTabRegistry + `
+[[aliases]]
+id = "alias/evil\u001b[31m"
+targets = [{ model = "openrouter/big" }]
+
+[[aliases]]
+id = "alias/redir\u001b[31m"
+redirect_to = "alias/pair"
+`
+
+// assertNoEscape fails when the status text a path stored, or the view drawn
+// from it, carries the escape an id brought in.
+func assertNoEscape(t *testing.T, name, stored string, m *model, w, h int) {
+	t.Helper()
+	if strings.Contains(stored, "\x1b") {
+		t.Errorf("%s at %dx%d: the stored text holds an escape: %q", name, w, h, stored)
+	}
+	if v := m.View(); strings.Contains(v, "\x1b[31m") {
+		t.Errorf("%s at %dx%d: an escape reached the view: %q", name, w, h, v)
+	}
+	assertFits(t, name, m.View(), w, h)
+}
+
+// TestAliasesTabOlderStatusesNeverDrawAnEscape pins #813: every status and
+// error line the list, the remove prompt, the form and the reads store is made
+// printable (visible) where it is stored, so an alias id, a writer's refusal
+// or a load error carrying a terminal escape from a hand-edited registry never
+// reaches the terminal, where it could recolour or rewrite the screen. Each
+// path is driven through Update and checked in View at 80x24 and 40x12.
+func TestAliasesTabOlderStatusesNeverDrawAnEscape(t *testing.T) {
+	for _, sz := range [][2]int{{80, 24}, {40, 12}} {
+		w, h := sz[0], sz[1]
+		open := func(am *aliasMachine) (*tabMachine, *model) {
+			tm := newTabMachine(t, escapeAliasRegistry)
+			return tm, aliasEditor(t, tm, am, w, h)
+		}
+
+		// d on an alias a client session uses, and with the sessions unread.
+		am := defaultAliasMachine()
+		am.sessions[evilAlias] = 1
+		_, m := open(am)
+		m = press(t, selectAlias(t, m, evilAlias), "d")
+		if !strings.Contains(m.aliases.status, "is used by 1 client session") {
+			t.Fatalf("%dx%d: want the in-use refusal, status %q", w, h, m.aliases.status)
+		}
+		assertNoEscape(t, "in use", m.aliases.status, m, w, h)
+		am = defaultAliasMachine()
+		am.sessErr = errors.New("serve.json unreadable")
+		_, m = open(am)
+		m = press(t, selectAlias(t, m, evilAlias), "d")
+		if !strings.Contains(m.aliases.status, "could not be read") {
+			t.Fatalf("%dx%d: want the unread-sessions refusal, status %q", w, h, m.aliases.status)
+		}
+		assertNoEscape(t, "sessions unread", m.aliases.status, m, w, h)
+
+		// d then y: the removing status, then removed.
+		tm, m := open(&aliasMachine{})
+		m = press(t, selectAlias(t, m, evilAlias), "d")
+		next, write := m.Update(keyMsg("y"))
+		m = next.(*model)
+		if write == nil || !strings.HasPrefix(m.aliases.status, "removing ") {
+			t.Fatalf("%dx%d: y should start the removal, status %q", w, h, m.aliases.status)
+		}
+		assertNoEscape(t, "removing", m.aliases.status, m, w, h)
+		m = send(t, m, write())
+		if !strings.HasPrefix(m.aliases.status, "removed ") || strings.Contains(tm.text(t), "alias/evil") {
+			t.Fatalf("%dx%d: want the alias removed, status %q", w, h, m.aliases.status)
+		}
+		assertNoEscape(t, "removed", m.aliases.status, m, w, h)
+
+		// A refused removal: alias/pair is the target of the redirect whose id
+		// carries the escape, and the writer's refusal names it.
+		_, m = open(&aliasMachine{})
+		m = press(t, selectAlias(t, m, "alias/pair"), "d", "y")
+		if !strings.HasPrefix(m.aliases.status, "not removed: ") {
+			t.Fatalf("%dx%d: want the writer's refusal, status %q", w, h, m.aliases.status)
+		}
+		assertNoEscape(t, "not removed", m.aliases.status, m, w, h)
+		m.aliases.busy, m.aliases.writing = true, true
+		m = send(t, m, aliasRemovedMsg{id: evilAlias, err: errors.New("alias " + evilAlias + " is gone")})
+		assertNoEscape(t, "not removed, delivered", m.aliases.status, m, w, h)
+
+		// enter on the redirect: the writer's own refusal.
+		_, m = open(defaultAliasMachine())
+		m = press(t, selectAlias(t, m, evilRedirect), "enter")
+		if m.aliases.phase != aliasesList || !strings.Contains(m.aliases.status, "is a redirect to") {
+			t.Fatalf("%dx%d: want the redirect refusal, status %q", w, h, m.aliases.status)
+		}
+		assertNoEscape(t, "redirect", m.aliases.status, m, w, h)
+
+		// The form: a save of the malformed alias is refused on the form.
+		_, m = open(defaultAliasMachine())
+		m = press(t, selectAlias(t, m, evilAlias), "enter", "ctrl+s")
+		if m.aliases.phase != aliasesForm || m.aliases.form.err == "" {
+			t.Fatalf("%dx%d: want a refusal on the form, phase %d", w, h, m.aliases.phase)
+		}
+		assertNoEscape(t, "form refusal", m.aliases.form.err, m, w, h)
+
+		// A read that failed, and the host's load banner.
+		_, m = open(defaultAliasMachine())
+		m = send(t, m, aliasesLoadedMsg{gen: m.aliases.gen, cfg: m.aliases.cfg, err: errors.New("bad alias " + evilAlias)})
+		if !strings.HasPrefix(m.aliases.loadErr, "config load error: ") {
+			t.Fatalf("%dx%d: want the load error, loadErr %q", w, h, m.aliases.loadErr)
+		}
+		assertNoEscape(t, "load error", m.aliases.loadErr, m, w, h)
+		_, m = open(defaultAliasMachine())
+		m = send(t, m, loadedMsg{cfg: m.cfg, err: errors.New("bad alias " + evilAlias)})
+		assertNoEscape(t, "host banner", m.status, m, w, h)
+	}
+	// A load error that is an errors.Join of several faults keeps its line
+	// breaks: only the other control characters are replaced.
+	tm := newTabMachine(t, escapeAliasRegistry)
+	m := aliasEditor(t, tm, defaultAliasMachine(), 80, 24)
+	m = send(t, m, aliasesLoadedMsg{gen: m.aliases.gen, cfg: m.aliases.cfg, err: errors.Join(errors.New("first "+evilAlias), errors.New("second"))})
+	if want := "config load error: first alias/evil?[31m\nsecond"; m.aliases.loadErr != want {
+		t.Errorf("loadErr = %q, want %q", m.aliases.loadErr, want)
+	}
+}
