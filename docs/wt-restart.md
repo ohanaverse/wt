@@ -7,6 +7,10 @@ macOS and a managed or hand-written plist at
 `~/Library/LaunchAgents/local.wt-model.serve.plist` (`wt-model setup` writes
 the managed one; [wt-model-server.md](wt-model-server.md)). It is a host
 command: a session machine has no server of its own to restart.
+`WT_MODEL_LABEL` names a scratch label in its place (`local.wt-model.*`, with
+its own plist `<label>.plist`); a redirected `HOME` or `XDG_CONFIG_HOME` alone
+still restarts the real agent, and the plan warns when it would
+([A scratch LaunchAgent label](wt-model-server.md#a-scratch-launchagent-label-wt_model_label)).
 
 ```bash
 wt-model restart --dry-run   # print the plan, change nothing

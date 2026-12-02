@@ -204,7 +204,7 @@ func applyStep(ctx context.Context, env Env, p Plan, s Step, r *Result, run *app
 		}
 		return env.FS.WriteAtomic(s.Path, RenderAgentPlist(*p.Agent), 0o644)
 	case StepBootout:
-		w, err := bootout(ctx, env, AgentLabel)
+		w, err := bootout(ctx, env, env.ServeLabel())
 		if w != "" {
 			r.Warnings = append(r.Warnings, w)
 		}
@@ -219,7 +219,7 @@ func applyStep(ctx context.Context, env Env, p Plan, s Step, r *Result, run *app
 		run.wtRestarted = run.pairSet
 		return nil
 	case StepKickstart:
-		if err := env.Launchd.Kickstart(ctx, AgentLabel, true); err != nil {
+		if err := env.Launchd.Kickstart(ctx, env.ServeLabel(), true); err != nil {
 			return err
 		}
 		run.wtRestarted = run.pairSet
@@ -536,20 +536,40 @@ func (a ControlAction) String() string {
 func Control(ctx context.Context, env Env, a ControlAction) error {
 	switch a {
 	case ControlStart:
-		job, err := env.Launchd.Print(ctx, AgentLabel)
+		job, err := env.Launchd.Print(ctx, env.ServeLabel())
 		if err != nil {
 			return fmt.Errorf("start: %w", err)
 		}
 		if job.Loaded {
-			return env.Launchd.Kickstart(ctx, AgentLabel, false)
+			return env.Launchd.Kickstart(ctx, env.ServeLabel(), false)
 		}
 		home, err := env.Host.Home()
 		if err != nil || home == "" {
 			return fmt.Errorf("start: the home directory is not known")
 		}
-		return env.Launchd.Bootstrap(ctx, filepath.Join(home, "Library", "LaunchAgents", AgentLabel+".plist"))
+		path := filepath.Join(home, "Library", "LaunchAgents", env.ServeLabel()+".plist")
+		if env.ServeLabel() != AgentLabel {
+			// launchd names the job from the plist's own Label, so under a
+			// scratch label only a plist carrying that Label may be loaded: a
+			// copy of the real agent's plist saved under the scratch name
+			// would load the real job. (Observe marks it too, so plans refuse;
+			// this is the thin second check for a plist changed since.) The
+			// default label's plist is loaded as found, as it always was.
+			data, err := env.FS.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("start: cannot read %s: %w", path, err)
+			}
+			pl, err := ParseAgentPlist(data, env.ServeLabel())
+			if err != nil {
+				return fmt.Errorf("start: %s: %w", path, err)
+			}
+			if why := labelMismatch(pl, env.ServeLabel(), path); why != "" {
+				return fmt.Errorf("start: %s; nothing was started", why)
+			}
+		}
+		return env.Launchd.Bootstrap(ctx, path)
 	case ControlStop:
-		_, err := bootout(ctx, env, AgentLabel)
+		_, err := bootout(ctx, env, env.ServeLabel())
 		return err
 	case ControlRestart:
 		st := ObserveService(ctx, env, ServiceObserve{})
@@ -706,8 +726,8 @@ func agentPlistOurs(env Env, path string) (present bool, err error) {
 	if err != nil {
 		return true, fmt.Errorf("read %s: %w; nothing was written or removed", path, err)
 	}
-	if p, perr := ParseAgentPlist(data); perr != nil || !p.Managed {
-		return true, fmt.Errorf("%s is not marked \"managed by wt\" with the label %s (it changed since the plan), so wt neither overwrites nor removes it; nothing was written or removed: check again", path, AgentLabel)
+	if p, perr := ParseAgentPlist(data, env.ServeLabel()); perr != nil || !p.Managed {
+		return true, fmt.Errorf("%s is not marked \"managed by wt\" with the label %s (it changed since the plan), so wt neither overwrites nor removes it; nothing was written or removed: check again", path, env.ServeLabel())
 	}
 	return true, nil
 }
@@ -879,7 +899,7 @@ func (run *applyRun) recovery(env Env, p Plan, failed *Step) string {
 	if url == "" {
 		url = "http://localhost:" + strconv.Itoa(DefaultLiteLLMPort)
 	}
-	restartWt := "`launchctl kickstart -k " + domain + "/" + AgentLabel + "`"
+	restartWt := "`launchctl kickstart -k " + domain + "/" + env.ServeLabel() + "`"
 	switch {
 	case run.rotating && !run.edited:
 		if run.backup != "" {
@@ -916,7 +936,7 @@ func (run *applyRun) recovery(env Env, p Plan, failed *Step) string {
 		// the new agent plist has to be bootstrapped.
 		agentPlist := failed.Path // the plan's bootout/bootstrap steps always carry it
 		return "the plist " + run.plist + ", wt-model's pair and LiteLLM all use the new master key, but wt-model's agent was not reloaded (the old definition may still be loaded): run " +
-			"`launchctl bootout " + domain + "/" + AgentLabel + "` (skip it if the job is already gone), then `launchctl bootstrap " + domain + " " + agentPlist + "`"
+			"`launchctl bootout " + domain + "/" + env.ServeLabel() + "` (skip it if the job is already gone), then `launchctl bootstrap " + domain + " " + agentPlist + "`"
 	case run.pairSet && !run.wtRestarted:
 		return "the plist " + run.plist + ", wt-model's pair and LiteLLM all use the new master key, but wt-model has not been restarted to read it: run " + restartWt
 	}

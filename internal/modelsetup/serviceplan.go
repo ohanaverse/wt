@@ -211,6 +211,9 @@ func planRestartShape(st ServiceState, want ServiceWant) (restartShape, error) {
 		}
 		return refuse(fact, byHand)
 	}
+	if st.Agent.LabelMismatch != "" {
+		return refuse(st.Agent.LabelMismatch, "move it aside or remove it yourself, or unset "+LabelEnv)
+	}
 	// A plist wt did not write is restarted only as the job launchd already
 	// runs (a kickstart): wt never bootstraps it (the Setup plan's rule), and
 	// it must name both flags so wt knows what server it restarts.
@@ -289,6 +292,12 @@ func planRestartShape(st ServiceState, want ServiceWant) (restartShape, error) {
 		sh.Steps = []Step{{Kind: StepBootstrap, Path: st.Agent.PlistPath, Detail: "load the LaunchAgent from " + st.Agent.PlistPath + " (launchctl bootstrap)"}, wait}
 	}
 
+	if n := labelOverrideNote(st.Agent); n != "" {
+		sh.Notes = append(sh.Notes, n)
+	}
+	if n := labelRedirectNote(st.Agent); n != "" {
+		sh.Advice = append(sh.Advice, Advice{Warning: true, Text: n})
+	}
 	if st.Sessions.Outcome == SessionsRefused {
 		sh.Advice = append(sh.Advice, Advice{Text: "the running server refuses the token in " + tokenFile +
 			" \u2014 it was started before the file changed; restarting makes it read the new one"})

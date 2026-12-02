@@ -46,7 +46,10 @@ type fakeEnv struct {
 	dirs   map[string]bool
 	owners map[string]int
 
-	// Launchd.
+	// Launchd. label is the agent label the fake's Bootstrap loads and
+	// listenerFromJob reads ("" means AgentLabel), for a test that sets
+	// Env.Label.
+	label              string
 	launchdUnavailable bool
 	jobs               map[string]LaunchdJob // by label
 	launchdErr         error                 // returned by every mutating call
@@ -373,6 +376,14 @@ const launchctlPrint = "local.wt-model.serve = {\n" +
 	"\tproperties = keepalive | runatload\n" +
 	"}\n"
 
+// agentLabel is the fake's agent label: label, else AgentLabel.
+func (f *fakeEnv) agentLabel() string {
+	if f.label == "" {
+		return AgentLabel
+	}
+	return f.label
+}
+
 func (f *fakeEnv) rec(format string, args ...any) {
 	call := fmt.Sprintf(format, args...)
 	f.calls = append(f.calls, call)
@@ -607,7 +618,7 @@ func (x fakeLaunchd) Bootstrap(_ context.Context, plist string) error {
 		return errors.New("launchctl bootstrap: Input/output error")
 	}
 	if x.f.launchdErr == nil && x.f.bootstrapPID != 0 {
-		x.f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: x.f.bootstrapPID}
+		x.f.jobs[x.f.agentLabel()] = LaunchdJob{Loaded: true, Running: true, PID: x.f.bootstrapPID}
 	}
 	if x.f.launchdErr == nil && x.f.litellmPID != 0 && plist == x.f.plistPath {
 		x.f.jobs[litellm.ProxyLabel] = LaunchdJob{Loaded: true, Running: true, PID: x.f.litellmPID}
@@ -733,7 +744,7 @@ func (x fakeNet) ListenerPID(_ context.Context, port int) (int, bool, error) {
 		return pid, pid != 0, nil
 	}
 	if x.f.listenerFromJob {
-		if j := x.f.jobs[AgentLabel]; j.Running {
+		if j := x.f.jobs[x.f.agentLabel()]; j.Running {
 			return j.PID, true, nil
 		}
 		return 0, false, nil

@@ -163,7 +163,7 @@ func applyServiceSteps(ctx context.Context, env Env, p ServicePlan, progress fun
 		switch {
 		case s.Kind == StepKickstart:
 			r.Changed = true
-			if err := env.Launchd.Kickstart(ctx, AgentLabel, true); err != nil {
+			if err := env.Launchd.Kickstart(ctx, env.ServeLabel(), true); err != nil {
 				return fail(s, err)
 			}
 		case s.Kind == StepBootstrap && p.Restart == RestartBootstrap:
@@ -255,7 +255,7 @@ func applyReload(ctx context.Context, env Env, p ServicePlan, progress func(stri
 
 	progress(stepLabel(outStep))
 	last("bootout starting", "if the server is gone: "+byHandStart)
-	check := "check with: launchctl print gui/" + uid + "/" + AgentLabel + "; if it is gone, start it by hand: " + byHandStart
+	check := "check with: launchctl print gui/" + uid + "/" + env.ServeLabel() + "; if it is gone, start it by hand: " + byHandStart
 	warning, issued, err := reloadBootout(ctx2, env)
 	if !issued {
 		// launchctl refused the bootout and the job still runs the old
@@ -294,7 +294,7 @@ func applyReload(ctx context.Context, env Env, p ServicePlan, progress func(stri
 		// A launchctl that failed after launchd took the request (a signal,
 		// say) leaves the job loaded, and every retry would fail with
 		// "already loaded": a loaded job goes to the wait instead.
-		if job, perr := env.Launchd.Print(ctx2, AgentLabel); perr == nil && job.Loaded {
+		if job, perr := env.Launchd.Print(ctx2, env.ServeLabel()); perr == nil && job.Loaded {
 			r.Warnings = append(r.Warnings, "launchctl bootstrap failed ("+modelping.Clean(berr.Error())+"), but launchd lists the job; waiting for it")
 			berr = nil
 			break
@@ -354,22 +354,22 @@ func applyReload(ctx context.Context, env Env, p ServicePlan, progress func(stri
 // bootstrap (the label is gone, or listed without the old process).
 func reloadBootout(ctx context.Context, env Env) (warning string, issued bool, err error) {
 	oldPID := 0
-	if job, perr := env.Launchd.Print(ctx, AgentLabel); perr == nil && job.Loaded && job.Running {
+	if job, perr := env.Launchd.Print(ctx, env.ServeLabel()); perr == nil && job.Loaded && job.Running {
 		oldPID = job.PID
 	}
 	accepted := true
-	if berr := env.Launchd.Bootout(ctx, AgentLabel); berr != nil {
-		job, perr := env.Launchd.Print(ctx, AgentLabel)
+	if berr := env.Launchd.Bootout(ctx, env.ServeLabel()); berr != nil {
+		job, perr := env.Launchd.Print(ctx, env.ServeLabel())
 		switch {
 		case perr == nil && !job.Loaded:
-			return notLoadedWarning(AgentLabel), true, nil
+			return notLoadedWarning(env.ServeLabel()), true, nil
 		case perr == nil && job.Running && !bootoutMayBeIssued(berr):
 			return "", false, berr
 		}
 		// launchd may be unloading it: poll as for an accepted bootout.
 		accepted, err = false, berr
 	}
-	gone, last, werr := waitUnlisted(ctx, env, AgentLabel, ReloadBootoutTimeout)
+	gone, last, werr := waitUnlisted(ctx, env, env.ServeLabel(), ReloadBootoutTimeout)
 	if werr != nil {
 		// Only a sleep the context ended stops the poll early; ctx is the
 		// uncancellable reload context, so this is a test seam's error.
@@ -381,9 +381,9 @@ func reloadBootout(ctx context.Context, env Env) (warning string, issued bool, e
 	if !accepted {
 		return "", false, err
 	}
-	target := "gui/" + strconv.Itoa(env.Host.UID()) + "/" + AgentLabel
+	target := "gui/" + strconv.Itoa(env.Host.UID()) + "/" + env.ServeLabel()
 	return "", true, &stillListedError{fmt.Sprintf("launchd took the bootout but still runs %s (pid %d) %s later; check with `launchctl print %s`",
-		AgentLabel, last.PID, ReloadBootoutTimeout, target)}
+		env.ServeLabel(), last.PID, ReloadBootoutTimeout, target)}
 }
 
 // applyRotate runs a rotate plan: its first step writes a generated token to
@@ -495,7 +495,7 @@ func serviceRecovery(env Env, p ServicePlan, loaded bool) string {
 	if !loaded {
 		return "to start it by hand: launchctl bootstrap gui/" + uid + " " + p.PlistPath
 	}
-	return "to restart it by hand: launchctl kickstart -k gui/" + uid + "/" + AgentLabel
+	return "to restart it by hand: launchctl kickstart -k gui/" + uid + "/" + env.ServeLabel()
 }
 
 // waitNewServer polls the runtime record until a new server (another pid, or
@@ -584,7 +584,7 @@ func pingNewServer(ctx context.Context, env Env, p ServicePlan, rec servestate.R
 // timeoutText says why the wait ran out, from what its last look saw. It
 // names only commands this build has.
 func timeoutText(env Env, p ServicePlan, rec servestate.Record, haveRec bool, pingFail string, newDead bool, began time.Time) string {
-	printCmd := "launchctl print gui/" + strconv.Itoa(env.Host.UID()) + "/" + AgentLabel
+	printCmd := "launchctl print gui/" + strconv.Itoa(env.Host.UID()) + "/" + env.ServeLabel()
 	switch {
 	case pingFail != "":
 		return pingFail

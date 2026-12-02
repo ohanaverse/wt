@@ -206,7 +206,7 @@ func (x fakeServiceLaunchd) Available() bool { return true }
 func (x fakeServiceLaunchd) Print(context.Context, string) (modelsetup.LaunchdJob, error) {
 	var args []string
 	if data, err := os.ReadFile(x.f.plist); err == nil {
-		if p, perr := modelsetup.ParseAgentPlist(data); perr == nil {
+		if p, perr := modelsetup.ParseAgentPlist(data, modelsetup.AgentLabel); perr == nil {
 			args = p.Args
 		}
 	}

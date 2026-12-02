@@ -19,8 +19,9 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
-// ServiceLabel is the model server LaunchAgent's Label, under the name the
-// service engine (restart, rotate) uses. It is AgentLabel, not a second label.
+// ServiceLabel is the model server LaunchAgent's default Label, under the
+// name the service engine (restart, rotate) uses. It is AgentLabel, not a
+// second label; the engine acts on Env.ServeLabel (WT_MODEL_LABEL, #796).
 const ServiceLabel = AgentLabel
 
 // ServiceOp is what a service plan does to the running model server.

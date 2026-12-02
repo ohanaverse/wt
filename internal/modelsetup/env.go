@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
@@ -31,8 +33,15 @@ import (
 )
 
 const (
-	// AgentLabel is the model server LaunchAgent's Label.
-	AgentLabel = "local.wt-model.serve"
+	// AgentLabel is the model server LaunchAgent's Label: the one every run
+	// uses unless WT_MODEL_LABEL names another (Env.Label).
+	AgentLabel = labelNamespace + "serve"
+	// labelNamespace is wt-model's own label prefix: a WT_MODEL_LABEL value
+	// must stay inside it.
+	labelNamespace = "local.wt-model."
+	// LabelEnv is the variable that replaces AgentLabel for a run (#796), so
+	// a scratch HOME can also have a scratch agent. ResolveLabel judges it.
+	LabelEnv = "WT_MODEL_LABEL"
 	// DefaultListen is the address the model server listens on by default.
 	// It is modelmode.DefaultListen.
 	DefaultListen = modelmode.DefaultListen
@@ -164,12 +173,139 @@ type Env struct {
 	// Scan is the read-only file access of the stale-copy scan (ScanStale).
 	// Nil reads nothing and reports every location as skipped.
 	Scan ScanFS
+	// Label is the LaunchAgent label this run observes, plans and acts on:
+	// WT_MODEL_LABEL as ResolveLabel took it, read once by DefaultEnv. Empty
+	// means AgentLabel; read it through ServeLabel.
+	Label string
+	// LabelErr is why DefaultEnv refused WT_MODEL_LABEL (WithLabelError).
+	// While it is set the platform is unusable, no plist is read and the
+	// Launchd seam refuses every call: a refused label never falls back to
+	// the real one.
+	LabelErr error
+	// RealHome is this user's home as the account database names it,
+	// whatever HOME says. It is asked only to warn: that HOME or
+	// XDG_CONFIG_HOME is redirected while the label is still AgentLabel
+	// (any plan that acts on the agent), and, under any label, that a plan
+	// step touching the LiteLLM job (never redirected) runs in a redirected
+	// HOME, XDG_CONFIG_HOME or LiteLLM plist path. Nil is not asked (no
+	// warning); an answer with an error or no home reads as "cannot rule a
+	// redirect out" and warns, except errUnderTest (a test binary's real
+	// seam), which is not asked either.
+	RealHome func() (string, error)
+}
+
+// ServeLabel is the LaunchAgent label this Env acts on: Label, else
+// AgentLabel.
+func (e Env) ServeLabel() string {
+	if e.Label == "" {
+		return AgentLabel
+	}
+	return e.Label
+}
+
+// labelMax bounds a WT_MODEL_LABEL value.
+const labelMax = 128
+
+// ResolveLabel reads WT_MODEL_LABEL through lookup and returns the label it
+// names, or "" when the variable is unset (AgentLabel applies). The rule:
+// the value must be AgentLabel itself or a label in its own namespace,
+// AgentLabel's "local.wt-model." prefix followed by one or more dot-separated
+// segments of ASCII letters, digits, '_' and '-' (local.wt-model.scratch,
+// local.wt-model.serve.test), at most 128 characters. So an empty value,
+// the LiteLLM proxy's label (local.litellm.proxy), any other job's label
+// (homebrew.*, com.apple.*), and anything holding a slash, whitespace, a
+// control character or an empty segment are refused, as is a case variant of
+// AgentLabel (its plist file may be the real one): the label goes
+// straight into launchctl print, bootout and kickstart gui/<uid>/<label>,
+// and must never address another job or a path.
+func ResolveLabel(lookup func(string) (string, bool)) (string, error) {
+	v, ok := lookup(LabelEnv)
+	if !ok {
+		return "", nil
+	}
+	refuse := func(why string) (string, error) {
+		return "", fmt.Errorf("%s=%s is refused: %s; unset it, or name a scratch label such as %s",
+			LabelEnv, strconv.QuoteToASCII(v), why, labelNamespace+"scratch")
+	}
+	switch {
+	case v == "":
+		return refuse("it is empty")
+	case strings.EqualFold(v, litellm.ProxyLabel):
+		return refuse("it is the LiteLLM proxy's label")
+	case strings.Contains(v, "/"):
+		return refuse("a label holds no slash")
+	case strings.IndexFunc(v, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0:
+		return refuse("a label holds no whitespace or control character")
+	case len(v) > labelMax:
+		return refuse(fmt.Sprintf("it is longer than %d characters", labelMax))
+	}
+	if v == AgentLabel {
+		return v, nil
+	}
+	// A case variant of the default names the same plist file on a
+	// case-insensitive volume (APFS by default): a scratch run would read,
+	// and a plan bootstrap, the real agent's plist. (A variant of the
+	// namespace prefix is refused below, as outside it.)
+	if strings.EqualFold(v, AgentLabel) {
+		return refuse("it differs from " + AgentLabel + " only in case, so on a case-insensitive volume its plist file would be the real agent's")
+	}
+	rest, ok := strings.CutPrefix(v, labelNamespace)
+	if !ok {
+		return refuse("it is not in wt-model's own namespace " + labelNamespace + "*")
+	}
+	for _, seg := range strings.Split(rest, ".") {
+		if seg == "" {
+			return refuse("it has an empty segment")
+		}
+		for _, c := range seg {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+				return refuse("a segment holds only ASCII letters, digits, '_' and '-'")
+			}
+		}
+	}
+	return v, nil
+}
+
+// WithLabelError is e under a refused WT_MODEL_LABEL: LabelErr is err and
+// the Launchd seam refuses every call with it (Available is false), so no
+// path reaches a launchd job, the real one included.
+func WithLabelError(e Env, err error) Env {
+	e.LabelErr = err
+	e.Label = ""
+	e.Launchd = refusedLaunchd{err}
+	return e
+}
+
+// refusedLaunchd is the Launchd seam under a refused label.
+type refusedLaunchd struct{ err error }
+
+func (refusedLaunchd) Available() bool { return false }
+func (x refusedLaunchd) Print(context.Context, string) (LaunchdJob, error) {
+	return LaunchdJob{}, x.err
+}
+func (x refusedLaunchd) Bootstrap(context.Context, string) error       { return x.err }
+func (x refusedLaunchd) Bootout(context.Context, string) error         { return x.err }
+func (x refusedLaunchd) Kickstart(context.Context, string, bool) error { return x.err }
+
+// realHome is this user's home from the account database (os/user), which
+// HOME does not move. In a test binary it answers nothing, like the other
+// real seams, so no test's plan carries the developer's home.
+func realHome() (string, error) {
+	if testing.Testing() {
+		return "", errUnderTest
+	}
+	u, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
 }
 
 // DefaultEnv is the real machine. Its launchctl, lsof and ps seams refuse in
-// a test binary.
+// a test binary. WT_MODEL_LABEL is read here, once: a refused value leaves
+// an Env whose launchd seam refuses everything (WithLabelError).
 func DefaultEnv() Env {
-	return Env{
+	env := Env{
 		FS:         realFS{},
 		Launchd:    realLaunchd{},
 		Config:     realConfig{},
@@ -181,7 +317,14 @@ func DefaultEnv() Env {
 		TLSPair:    realTLSPair,
 		Record:     servestate.Default(),
 		Scan:       realScan{},
+		RealHome:   realHome,
 	}
+	label, err := ResolveLabel(os.LookupEnv)
+	if err != nil {
+		return WithLabelError(env, err)
+	}
+	env.Label = label
+	return env
 }
 
 // Mode is the session-safe view of this Env: the four seam values modelmode

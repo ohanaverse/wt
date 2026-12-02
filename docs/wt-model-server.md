@@ -875,6 +875,101 @@ server elsewhere (remote)", the mirror of the Mode tab's local pointer note.
 - It needs a terminal. Without one it exits 1 with `wt-model setup needs a
   terminal to open the Setup tab`.
 
+### A scratch LaunchAgent label (`WT_MODEL_LABEL`)
+
+A redirected `HOME` moves every LaunchAgent plist path, the token file and the
+config home; a redirected `XDG_CONFIG_HOME` moves only the config home and the
+token file, not the plist. Neither moves the launchd job: the label
+`local.wt-model.serve` is addressed as `gui/<uid>/local.wt-model.serve`
+whatever either variable says. So a
+scratch run of `wt-model setup`, `wt-model restart` or `wt-model token
+rotate` (and the Setup tab's `s`, `x`, `R` and `T`) would print, bootout,
+bootstrap or kickstart this machine's own server. `WT_MODEL_LABEL` names
+another label for the run: every launchctl call, the plist
+(`~/Library/LaunchAgents/<label>.plist`, with its `Label`) and the check of
+whether a plist is wt's then use it, and the plans add the note `the
+LaunchAgent label is LABEL (from WT_MODEL_LABEL), not local.wt-model.serve`.
+Unset, nothing changes: the plist wt writes is byte for byte the same.
+
+The value must be `local.wt-model.serve` itself or a label in its namespace:
+`local.wt-model.` followed by one or more dot-separated segments of ASCII
+letters, digits, `_` and `-` (`local.wt-model.scratch`,
+`local.wt-model.serve.test`), at most 128 characters. Anything else is
+refused before launchd is asked anything: an empty value, the LiteLLM label
+`local.litellm.proxy`, another job's label (`homebrew.mxcl.ollama`,
+`com.apple.*`), any value with a slash, whitespace, a control character or an
+empty segment, and a case variant of the default (`local.wt-model.SERVE`: on
+a case-insensitive volume its plist file is the real agent's, so the value is
+refused as differing from `local.wt-model.serve` only in case). Under a
+refused value the platform row says why
+(`WT_MODEL_LABEL="..." is refused: ...; unset it, or name a scratch label such
+as local.wt-model.scratch`), no plist is read, every plan that would touch the
+agent is refused and `s`, `x`, `R` and `T` in the Setup tab show the same text
+in the status line (whatever mode is chosen); the Setup tab's
+agent row reads `(WT_MODEL_LABEL refused)` where the label would be, never
+the real one; the real label is never used in its place.
+
+Under a scratch label a plist found at `~/Library/LaunchAgents/<label>.plist`
+whose own `Label` is another is not that agent's: launchd names the job from
+the plist's `Label`, so a copy of the real agent's plist saved under the
+scratch file name would load the real job. The setup and restart plans refuse
+it (`... has the Label "local.wt-model.serve", not local.wt-model.scratch, so
+launchd would load that job instead of this agent`), and `s` (start) refuses
+it too (it reads the plist then; under the default label it loads the plist as
+found, unread, as it always did).
+
+A scratch label still lives in this user's `gui/<uid>` domain and, unless told
+otherwise, listens on the default port: give its setup a listen address of
+its own (the Setup tab's listen field), or the scratch server and the real one
+fight over the port.
+
+When `HOME` is not this user's home (the account database's, which `HOME` does
+not move; if that home cannot be determined, a redirect cannot be ruled out and
+the plans say so) or cannot be read at all (unset), while the label is still
+`local.wt-model.serve`, every plan that acts on the agent says so (a setup plan
+as a note; a restart or rotate plan as a `warning:`), for example: `HOME is
+/tmp/scratch, not this user's home /Users/user_name, but the LaunchAgent label
+is still local.wt-model.serve: the launchctl steps here act on this machine's
+own model server, not a scratch one; to keep a scratch run off it, set
+WT_MODEL_LABEL to a scratch label such as local.wt-model.scratch (and give it
+a listen address of its own)`. The Setup tab's agent rows add the same fact as
+a warning. A set `XDG_CONFIG_HOME` (a leading `~` expanded, as everywhere
+else) moves only the config home and the token file, not the plist, so it is
+judged against the agent's own plist: the same warning appears when its
+config home is not `<that home>/.config` and either no readable agent plist
+names a token file (there is none yet, it cannot be parsed, or it has no
+`--token-file`) or the plist's token file is not under
+`<XDG_CONFIG_HOME>/wt-model`, because then a plan would rewrite or reload the
+real agent with a plist that points at a scratch token file. A plist whose
+token file already sits under `<XDG_CONFIG_HOME>/wt-model` is the agent of a
+user who keeps their config there and is not warned about (an
+`XDG_CONFIG_HOME` that is only an ancestor, such as `$HOME`, does not count).
+It is a warning only: nothing is refused for it.
+
+`WT_MODEL_LABEL` moves only the model server's agent. The LiteLLM job
+`local.litellm.proxy` is never redirected, and its plist path follows
+`WT_LITELLM_PLIST`, then `HOME`, so a LiteLLM create or key rotation in a
+scratch run (the Setup tab's LiteLLM create and key rotation) still acts on
+this machine's own proxy. The rotation boots out `gui/<uid>/local.litellm.proxy`
+and bootstraps the edited plist. The create is a bootstrap only: the apply
+refuses it when launchd already runs `local.litellm.proxy` from another plist,
+and otherwise it would load the scratch plist as the machine's proxy. With
+`XDG_CONFIG_HOME` alone moved the plist and the job are the real ones, while
+the new master key, the wt-model pair and the plist backups go to the scratch
+config home: a rotation restarts the real proxy while the real wt-model pair
+keeps the old key and starts failing. Every plan with a step that touches the
+LiteLLM job (the create's bootstrap, the rotation's restart) therefore carries
+a note, whatever the wt-model label, when `HOME` is not this user's own (or
+that home cannot be determined), when `XDG_CONFIG_HOME` is away from `<that
+home>/.config` and the agent's plist is not tied to it (the same rule as the
+warning above, so a user whose permanent config home is `XDG_CONFIG_HOME` is
+not told this on every run), or when the LiteLLM plist path is not
+`<that home>/Library/LaunchAgents/local.litellm.proxy.plist` (for example a
+`WT_LITELLM_PLIST` scratch file). The note names `local.litellm.proxy` and says
+the steps act on this machine's own proxy, not a scratch one. It is a note
+only. Do not run a LiteLLM create or rotation from a scratch `HOME`,
+`XDG_CONFIG_HOME` or `WT_LITELLM_PLIST`.
+
 ## `wt-model model`
 
 `wt-model model` opens the Models tab: the models in this host's

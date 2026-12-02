@@ -984,7 +984,10 @@ setup `wt-model setup` made). None of these commands prints a token, puts one
 in an error or keeps one in a backup: the only thing ever shown is a fingerprint,
 the first 8 hex characters of SHA-256 over a domain label and the token
 (`tokenfile.Fingerprint`). Two copies of a token have the same fingerprint.
-All three commands run on the machine that runs the server.
+All three commands run on the machine that runs the server. `rotate` restarts
+the agent `WT_MODEL_LABEL` names when it is set, and warns when a redirected
+`HOME` or `XDG_CONFIG_HOME` would still restart the real one
+([A scratch LaunchAgent label](wt-model-server.md#a-scratch-launchagent-label-wt_model_label)).
 
 ### `status`
 

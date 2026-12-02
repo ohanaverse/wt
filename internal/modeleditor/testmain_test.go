@@ -6,6 +6,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/gitenv"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
 )
 
 // testUserHome is the home directory the tests' models abbreviate paths
@@ -18,10 +19,13 @@ const testUserHome = "/Users/dev"
 // needs the throwaway config home and the registry write guard it arms: a
 // test that forgot to redirect the registry would otherwise edit the real
 // one. The package links internal/worktree through internal/tui, so git is
-// kept to the repositories a test makes (gitenv.IsolateForTest).
+// kept to the repositories a test makes (gitenv.IsolateForTest). A
+// WT_MODEL_LABEL in the developer's shell is dropped, so the Setup tab's
+// modelsetup.DefaultEnv acts on the default label in every test.
 func TestMain(m *testing.M) {
 	_, cleanup := config.IsolateConfigHomeForTest()
 	gitenv.IsolateForTest()
+	os.Unsetenv(modelsetup.LabelEnv)
 	code := m.Run()
 	cleanup()
 	os.Exit(code)

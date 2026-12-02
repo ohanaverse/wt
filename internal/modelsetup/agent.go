@@ -13,15 +13,17 @@ import (
 const agentMarker = "managed by wt"
 
 // AgentSpec is everything the wt-model LaunchAgent plist is built from.
-// TokenFile is a path: the token itself never goes into the plist.
+// TokenFile is a path: the token itself never goes into the plist. Label is
+// the plist's Label; empty means AgentLabel (the same bytes).
 type AgentSpec struct {
+	Label                                 string
 	Binary, Listen, TokenFile, Path, Home string
 }
 
 // AgentPlist is what ParseAgentPlist reads back from an existing plist.
 type AgentPlist struct {
 	// Managed is true only when the marker comment is present and the label
-	// is AgentLabel.
+	// is the one ParseAgentPlist was given.
 	Managed   bool
 	Label     string
 	Binary    string
@@ -47,7 +49,11 @@ func RenderAgentPlist(s AgentSpec) []byte {
 	b.WriteString("<!-- " + agentMarker + " -->\n")
 	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
 	key("Label")
-	str("\t", AgentLabel)
+	label := s.Label
+	if label == "" {
+		label = AgentLabel
+	}
+	str("\t", label)
 	key("ProgramArguments")
 	b.WriteString("\t<array>\n")
 	for _, a := range []string{s.Binary, "serve", "--listen", s.Listen, "--token-file", s.TokenFile} {
@@ -69,8 +75,13 @@ func RenderAgentPlist(s AgentSpec) []byte {
 	return []byte(b.String())
 }
 
-// ParseAgentPlist reads an XML plist. A binary plist is an error.
-func ParseAgentPlist(data []byte) (AgentPlist, error) {
+// ParseAgentPlist reads an XML plist. A binary plist is an error. The plist
+// is managed only under label (empty means AgentLabel): the label this run
+// acts on, so a scratch run never takes the real agent's plist for its own.
+func ParseAgentPlist(data []byte, label string) (AgentPlist, error) {
+	if label == "" {
+		label = AgentLabel
+	}
 	if bytes.HasPrefix(data, []byte("bplist")) {
 		return AgentPlist{}, errors.New("binary plist is not supported")
 	}
@@ -125,7 +136,7 @@ func ParseAgentPlist(data []byte) (AgentPlist, error) {
 			p.TokenFile = strs[i+1]
 		}
 	}
-	p.Managed = marker && p.Label == AgentLabel
+	p.Managed = marker && p.Label == label
 	return p, nil
 }
 

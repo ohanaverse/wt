@@ -11,6 +11,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/gitenv"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 )
 
@@ -18,9 +19,12 @@ import (
 // runs: no config home, git repository, scores file or model process may be
 // reached from a wt-model test. The command seams are the host's (testHost
 // isolates them per test); the LiteLLM proxy readiness probe is litellm's
-// own package seam, so it is stubbed once here.
+// own package seam, so it is stubbed once here. A WT_MODEL_LABEL in the
+// developer's shell is dropped, so every service command acts on the default
+// label.
 func TestMain(m *testing.M) {
 	_, rmConfigHome := config.IsolateConfigHomeForTest()
+	os.Unsetenv(modelsetup.LabelEnv)
 	gitenv.IsolateForTest()
 	scores.IsolateForTest()
 	lifecycle.IsolateProcessesForTest()
