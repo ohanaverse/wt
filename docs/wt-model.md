@@ -19,7 +19,7 @@ wt-model model init [--json]      # create the registry if it is missing; add th
 wt-model model add <provider> <name> --family F [--tags a,b] [--location local|cloud] [price flags] [--id ID]
 wt-model model edit <id> [--family F] [--tags a,b] [--location local|cloud] [--source manual|curated] [price flags]
 wt-model model rm <id>... [--yes]
-wt-model alias list|set|rm ...    # registry aliases and priority groups; see "wt-model alias" below
+wt-model alias list|show|set|target|apply|rename|rm ...   # registry aliases and priority groups; see "wt-model alias" below
 wt-model identity list|resolve|add|suggest   # which registry rows are the same model; see "wt-model identity" below
                                   # (a scorer's scores.toml joins through it: wt-scores.md)
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
@@ -504,6 +504,11 @@ wt-model alias list [--json]
 wt-model alias list --toml
 wt-model alias set <alias/name> --target ID[:ORDER]... [--context-window N] [--accept-smaller-window] [--dry-run]
 wt-model alias set <alias/name> --context-window N [--accept-smaller-window] [--dry-run]   # an existing alias, targets kept
+wt-model alias set <alias/name> --from <alias> [--order-offset N] [--keep-first ID[:ORDER]]... [--context-window N] [--accept-smaller-window] [--dry-run]
+wt-model alias show <alias/name> [--json]
+wt-model alias target add <alias/name> <ID[:ORDER]> [--accept-smaller-window] [--dry-run]
+wt-model alias target rm <alias/name> <ID>... [--accept-smaller-window] [--dry-run]
+wt-model alias target mv <alias/name> <ID> <ORDER> [--accept-smaller-window] [--dry-run]
 wt-model alias apply <file> [--dry-run] [--accept-smaller-window]
 wt-model alias rename <alias/old> <alias/new> [--dry-run]
 wt-model alias rm <alias/name>... | --finished [--yes] [--force-in-use]
@@ -599,6 +604,80 @@ note (in its shrink question and after a save). When the database half cannot
 run (the proxy does not answer, `store_model_in_db` is off) the preview says
 so instead of rows, in the write's own words.
 
+`show <alias>` (#806) is one alias's targets with what judging each takes,
+read from the registry, the identity catalog and the scores file (no server or
+proxy is asked, nothing is written): a header with the alias's window and its
+source (`set`, `derived`, `default`; a redirect says `redirect to alias/new`
+and shows that alias's targets), then one row per target, lowest order first:
+ORDER, TARGET, IDENTITY (the catalog's `identity_name`), TIER and CONF (the
+scores file's display and confidence for that identity), IN, CACHE and OUT
+(prices per million tokens; a `*` after OUT when a `time_prices` row also
+applies; a subscription model's price in IN), PRICED (the date of
+`pricing_updated_at`) and CONTEXT (the target's own window, `*` when it
+states none and reads the default, `<` when it is below the alias's window, as
+the override note warns). A legend line explains each mark the table uses. A
+scores-file problem is one `wt-model: note: scores: ...` line on stderr, and an
+alias the registry cannot use (a target that names no model) gets the warning
+`alias list` prints. `--json` prints one document,
+[alias-show.sample.json](../../docs/contracts/alias-show.sample.json):
+`alias` holds `id`, `redirect_to`, `context` and `context_source` (as `alias
+list --json`), and `targets`, each with `order`, `model`, `known` (false for a
+target the registry has no model for: every other value is then `null`),
+`identity_name`, `identity_family`, `score_display`, `score_label`,
+`confidence`, `price` (`input`, `cache`, `output`, each `null` when unstated,
+and `time_priced`), `subscription` (`price` and `period`, or `null`),
+`pricing_updated_at`, the target's own `context` and `context_source`, and
+`below_alias`; `warnings` is always present. An id that is not an alias is
+exit 1 (with `--json`, a document whose `alias` is `null` and whose `error`
+says why). Exit 0 shown, 1 not.
+
+`target add|rm|mv` (#806) change one alias's targets without restating the
+rest: `target add <alias> <ID[:ORDER]>` adds a model (`ID[:ORDER]` read as
+`--target` reads it; with no order it joins the highest order the alias
+holds), `target rm <alias> <ID>...` removes each named model in one write (one
+the alias does not hold refuses the command; removing every target is refused,
+`alias rm` removes an alias), and `target mv <alias> <ID> <ORDER>` gives a
+target another order (an existing group or a new one; gaps are allowed). The
+alias must exist (`alias set --target` creates one) and must not be a redirect.
+Each is an edit the registry writer applies to the targets it holds under its
+lock (the Aliases tab's `a`, `x` and `m` write the same edits), so a change
+another program made since the command read the file is kept; a row the edit
+leaves alone keeps the file's spelling (no `order` key added to a row that had
+none). The rest is `set`'s: `--dry-run` prints `would set alias: <id>`, the
+resulting targets, the `context:` line, the database rows, then a `changes:`
+block against the live list (`+ <id> order N` added, `- <id> order N`
+removed, `~ <id> order N (was M)` moved) and `dry run: nothing was changed`;
+a change that makes the window smaller asks (`--accept-smaller-window`
+answers yes; no terminal is exit 3) and is checked again inside the write; an
+edit the alias already holds is `no change: <id>` and writes nothing; one
+registry write, then one route sync. Exit codes as `set`.
+
+`set <alias> --from <src>` (#806), in place of `--target`, gives the alias the
+targets of another alias: src's order groups are renumbered to consecutive
+orders starting at `--order-offset N` plus 1 (a gap in src's orders does not
+survive; the Aliases tab's sync renumbers the same way), after the
+`--keep-first ID[:ORDER]` targets (repeat the flag for several; an order left
+out is 1), and a src target already kept is not added twice. Without
+`--order-offset` src starts after the highest kept order, at 1 with nothing
+kept: `alias set alias/claude-opus --from alias/open-pro --keep-first
+claude-opus-5-5` puts the subscription model at 1 and open-pro's groups from 2.
+A src that is a redirect gives the targets of the alias it redirects to, as
+`alias list` shows them; a src that is missing, malformed or without targets,
+and an alias set from itself (directly or through a redirect to it), are
+refused, exit 1. `--from` is exclusive with `--target`, and `--order-offset`
+and `--keep-first` need `--from` (usage errors, exit 1). The alias keeps its
+own `context_window`: the source's is never copied, and `--context-window N`
+sets or (with 0) removes one as in any set. An alias that exists is edited
+under the registry lock over src as it is then; one that does not is created
+from src as read. The dry run prints the same blocks as `target`'s, and both
+the dry run and the write print one stderr note for each Claude subscription
+model the new list drops: `wt-model: note: alias/x drops Claude subscription
+model <id> (--keep-first <id>:1 keeps it)`. The window rule, `no change`, the
+single write and route sync and the exit codes are `set`'s. Like any set
+naming no new key, `--from` writes nothing an older `wt-model` does not read;
+the install gate above applies only when `--context-window` writes an
+override.
+
 `list --toml` prints the existing aliases as `[[aliases]]` tables in exactly the
 shape `apply` reads, and nothing else (it asks neither the model server nor the
 proxy): every target carries an explicit `order`, in `alias list`'s order, and
@@ -689,7 +768,7 @@ models they target are not touched. It asks on the terminal (`--yes` skips;
 without either it refuses, exit 3). An alias that client sessions use also
 needs `--force-in-use`. When one id is not an alias none is removed.
 
-Exit codes of `set`, `apply`, `rename` and `rm`: 0 done (also when the routes could not be
+Exit codes of `set`, `target`, `apply`, `rename` and `rm`: 0 done or no change (also when the routes could not be
 written: a warning says so), 1 a plain error (a bad target, a refused alias,
 a failed registry write), 3 approval missing, nothing changed.
 
@@ -1563,9 +1642,10 @@ same way, with the refusal in the status. A recipe in keys: open the Aliases
 tab, move to a `claude-*` alias, press `t` to review its targets, `Esc`, press
 `s`, pick the source, read the diff, then `y`.
 
-The CLI verbs for the same operations (`alias show`, `alias target add|rm|mv`
-and `alias set --from`, issue #806) are not part of this change; they are a
-later follow-up, and until then these edits exist on the Aliases tab only.
+The same operations have CLI verbs ([`wt-model alias`](#wt-model-alias)):
+`alias show` is the review, `alias target add|rm|mv` the per-target edits and
+`alias set --from` a clone of another alias's list; the tab's sync keeps the
+alias's lowest group, which `set --from --keep-first` states explicitly.
 
 **Remove guard.** `d` refuses, with no prompt, while a client session of the
 running server uses the alias (`not removed: alias/x is used by N client

@@ -573,3 +573,23 @@ func TestWriteRowsSpelling(t *testing.T) {
 		t.Errorf("plain request: rows = %v, want %v (written as given)", got, want)
 	}
 }
+
+// TestChainEditsAppliesEachInTurn pins the composition `alias target rm` uses
+// for several ids in one write (#806): each edit gets the previous one's
+// result, the first error stops the chain and is returned as it is, and the
+// caller's list is not changed (the writer may run the chain up to three
+// times).
+func TestChainEditsAppliesEachInTurn(t *testing.T) {
+	cur := targets("a", 1, "b", 2, "c", 3)
+	before := slices.Clone(cur)
+	got, err := ChainEdits(RemoveTarget("a"), RemoveTarget("c"))(nil, "alias/x", cur)
+	if err != nil || !slices.Equal(got, targets("b", 2)) {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	if !slices.Equal(cur, before) {
+		t.Errorf("cur changed: %v", cur)
+	}
+	if _, err := ChainEdits(RemoveTarget("a"), RemoveTarget("a"))(nil, "alias/x", cur); err == nil || err.Error() != "target a is not in alias/x" {
+		t.Errorf("second removal: %v", err)
+	}
+}

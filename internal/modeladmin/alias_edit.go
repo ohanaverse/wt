@@ -192,3 +192,21 @@ func MoveTarget(model string, order int) AliasEdit {
 		return byOrder(out), nil
 	}
 }
+
+// ChainEdits is the edit that runs edits in turn, each over the previous
+// one's result (the first over cur), and stops at the first error, returned
+// as it is: `wt-model alias target rm` removes several targets in one write
+// this way. It is pure when every edit is.
+func ChainEdits(edits ...AliasEdit) AliasEdit {
+	return func(cfg *config.Config, id string, cur []config.AliasTarget) ([]config.AliasTarget, error) {
+		out := cur
+		for _, e := range edits {
+			next, err := e(cfg, id, out)
+			if err != nil {
+				return nil, err
+			}
+			out = next
+		}
+		return out, nil
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
@@ -301,5 +302,37 @@ redirect_to = "alias/gone"
 	}
 	if rows := TargetReviews(cfg, "alias/dangling", stubJoiner); len(rows) != 0 {
 		t.Errorf("rows = %+v, want none", rows)
+	}
+}
+
+// TestTargetReviewsCarriesTheIdentity pins the identity keys `alias show`
+// prints (#806): a row the catalog matches carries its identity_name and
+// identity_family whether or not the scores file scored it, and an unmatched
+// row carries neither. The registry's own family is never used: it is not
+// the identity's.
+func TestTargetReviewsCarriesTheIdentity(t *testing.T) {
+	scratchRegistry(t, reviewRegistry)
+	cfg := loadCfg(t)
+	join := func(providerID, modelName string) scores.Joined {
+		switch modelName {
+		case "org/flat":
+			return scores.Joined{Matched: true, Identity: identity.Entry{Name: "flat-1", Family: "flat"}, Scored: true, Entry: scores.Entry{Display: "S44"}}
+		case "org/timed":
+			return scores.Joined{Matched: true, Identity: identity.Entry{Name: "timed-1", Family: "timed"}}
+		}
+		return scores.Joined{}
+	}
+	by := map[string]TargetReview{}
+	for _, r := range TargetReviews(cfg, "alias/main", join) {
+		by[r.Model] = r
+	}
+	if r := by["openrouter/flat"]; r.IdentityName != "flat-1" || r.IdentityFamily != "flat" {
+		t.Errorf("flat = %q %q", r.IdentityName, r.IdentityFamily)
+	}
+	if r := by["openrouter/timed"]; r.IdentityName != "timed-1" || r.IdentityFamily != "timed" || r.Score != "-" {
+		t.Errorf("timed = %q %q %q", r.IdentityName, r.IdentityFamily, r.Score)
+	}
+	if r := by["openrouter/small"]; r.IdentityName != "" || r.IdentityFamily != "" {
+		t.Errorf("unmatched small = %q %q", r.IdentityName, r.IdentityFamily)
 	}
 }

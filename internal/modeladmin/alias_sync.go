@@ -74,20 +74,30 @@ func SyncFrom(src string) AliasEdit {
 		if err != nil {
 			return nil, err
 		}
-		out := slices.Clone(kept)
-		order, last := keptOrder, 0
-		for _, t := range from {
-			if slices.ContainsFunc(kept, func(k config.AliasTarget) bool { return k.Model == t.Model }) {
-				continue
-			}
-			if t.Order != last {
-				order++
-				last = t.Order
-			}
-			out = append(out, config.AliasTarget{Model: t.Model, Order: order})
-		}
-		return out, nil
+		return appendSource(kept, from, keptOrder), nil
 	}
+}
+
+// appendSource is kept followed by the targets of from (orders filled, sorted
+// by order) that kept does not hold, each of from's groups renumbered to
+// consecutive orders starting at base+1: a gap in from does not survive, and
+// a group skipped in full leaves no gap. It is the one renumbering of the
+// tab's sync (SyncFrom) and `alias set --from` (CloneFrom). Neither input is
+// changed.
+func appendSource(kept, from []config.AliasTarget, base int) []config.AliasTarget {
+	out := slices.Clone(kept)
+	order, last := base, 0
+	for _, t := range from {
+		if slices.ContainsFunc(kept, func(k config.AliasTarget) bool { return k.Model == t.Model }) {
+			continue
+		}
+		if t.Order != last {
+			order++
+			last = t.Order
+		}
+		out = append(out, config.AliasTarget{Model: t.Model, Order: order})
+	}
+	return out
 }
 
 // SyncKind says what a sync does to one target, decided by model id against
@@ -133,10 +143,43 @@ type SyncDiff struct {
 const noSubscriptionNote = "nothing is kept from a Claude subscription model"
 
 // syncDiff is the diff from old (the destination's list, orders filled) to
-// next (the resolved list).
+// next (the resolved list): targetDiff with the destination's lowest group
+// kept, and the note when that group holds no Claude subscription model.
 func syncDiff(cfg *config.Config, old, next []config.AliasTarget) SyncDiff {
-	var d SyncDiff
 	kept, _, _ := lowestGroup(old)
+	d := targetDiff(old, next, kept)
+	subscription := false
+	for _, t := range kept {
+		for _, m := range cfg.Models {
+			if m.ID == t.Model && config.IsSubscriptionProvider(m.ProviderID) {
+				subscription = true
+			}
+		}
+	}
+	if !subscription {
+		d.Notes = append(d.Notes, noSubscriptionNote)
+	}
+	return d
+}
+
+// AliasEditDiff is the delta from the targets alias id holds in cfg (none for
+// an alias cfg does not have; a redirect's are its target alias's) to next,
+// both with omitted orders filled: what `alias target add|rm|mv` and `alias
+// set --from` print in a dry run. No group is kept and there are no notes.
+func AliasEditDiff(cfg *config.Config, id string, next []config.AliasTarget) SyncDiff {
+	var old []config.AliasTarget
+	if a, ok := cfg.AliasByID(id); ok {
+		old = filledOrders(cfg.AliasTargets(a))
+	}
+	return targetDiff(old, filledOrders(next), nil)
+}
+
+// targetDiff is the lines from old to next (both with orders filled): the
+// kept targets first, then the other new-list lines in new-list order, then
+// the removed ones in old order; Changed is false when the two lists mean the
+// same.
+func targetDiff(old, next, kept []config.AliasTarget) SyncDiff {
+	var d SyncDiff
 	inKept := func(model string) bool {
 		return slices.ContainsFunc(kept, func(t config.AliasTarget) bool { return t.Model == model })
 	}
@@ -167,17 +210,6 @@ func syncDiff(cfg *config.Config, old, next []config.AliasTarget) SyncDiff {
 		if targetIndex(next, t.Model) < 0 {
 			d.Lines = append(d.Lines, SyncLine{Kind: SyncRemoved, Model: t.Model, Order: t.Order})
 		}
-	}
-	subscription := false
-	for _, t := range kept {
-		for _, m := range cfg.Models {
-			if m.ID == t.Model && config.IsSubscriptionProvider(m.ProviderID) {
-				subscription = true
-			}
-		}
-	}
-	if !subscription {
-		d.Notes = append(d.Notes, noSubscriptionNote)
 	}
 	d.Changed = !slices.Equal(effectiveTargets(old), effectiveTargets(next))
 	return d

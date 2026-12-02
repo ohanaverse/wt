@@ -38,17 +38,19 @@ const aliasListTimeout = 10 * time.Second
 func aliasCmd(h *host, rec servestate.Store) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "alias",
-		Short: "List, set, rename and remove registry aliases (one gateway id for one model or a priority group)",
+		Short: "List, show, set, edit, rename and remove registry aliases (one gateway id for one model or a priority group)",
 		Long: "An alias is a registry id alias/<name> that a slot profile, pi or codex can name\n" +
 			"like a model: it routes to one model, or to several in priority order (a group;\n" +
 			"LiteLLM tries a lower order first; targets with equal order share the requests).\n" +
 			"Its routes live in LiteLLM's database and follow its targets: a cloud target always, a local\n" +
 			"one while it runs. `wt-model alias set` re-points an alias with no gap and no\n" +
-			"restart. `wt-model alias rename` gives an alias a new id and keeps the old id\n" +
+			"restart; `wt-model alias target add|rm|mv` changes one target and `alias set\n" +
+			"--from` gives an alias another alias's list. `wt-model alias show` reviews\n" +
+			"one alias's targets. `wt-model alias rename` gives an alias a new id and keeps the old id\n" +
 			"working as a redirect until its sessions end. `wt-model model` has an Aliases\n" +
 			"tab that does the same on a terminal.",
 	}
-	c.AddCommand(aliasListCmd(h, rec), aliasSetCmd(h, rec), aliasApplyCmd(h, rec), aliasRenameCmd(h), aliasRmCmd(h, rec))
+	c.AddCommand(aliasListCmd(h, rec), aliasShowCmd(h), aliasSetCmd(h, rec), aliasTargetCmd(h, rec), aliasApplyCmd(h, rec), aliasRenameCmd(h), aliasRmCmd(h, rec))
 	return c
 }
 
@@ -337,12 +339,13 @@ func writeIndentedJSON(out io.Writer, doc any) error {
 func oneLineText(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
-	var specs []string
+	var specs, keepFirst []string
 	var acceptSmaller, dryRun bool
-	var contextWindow int
+	var contextWindow, orderOffset int
+	var from string
 	c := &cobra.Command{
-		Use:   "set <alias/name> --target ID[:ORDER]... | --context-window N",
-		Short: "Create an alias, replace its whole target list, or set its window",
+		Use:   "set <alias/name> --target ID[:ORDER]... | --from <alias> | --context-window N",
+		Short: "Create an alias, replace its whole target list (or copy another alias's), or set its window",
 		Long: "Create the alias, or replace its whole target list with the --target flags\n" +
 			"given (repeat the flag, one target each). ID is a registry model id\n" +
 			"(`wt-model model list`); :ORDER is its LiteLLM order, 1 first tried (left\n" +
@@ -355,6 +358,19 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 			"stored targets and their orders stay as they are and only the window\n" +
 			"changes (an alias that does not exist, a redirect, and a call with neither\n" +
 			"flag are refused, exit 1).\n\n" +
+			"With --from <alias> in place of --target, the alias takes that alias's targets\n" +
+			"(one that is a redirect gives the targets of the alias it redirects to): each\n" +
+			"of its order groups is renumbered to consecutive orders starting at\n" +
+			"--order-offset N plus 1 (a gap in its orders does not survive), after the\n" +
+			"--keep-first ID[:ORDER] targets (repeat for several; an order left out is 1),\n" +
+			"and a source target already kept is not added twice. Without --order-offset\n" +
+			"the source starts after the highest kept order (at 1 with nothing kept), so\n" +
+			"`--from alias/open-pro --keep-first claude-x` puts claude-x at 1 and the\n" +
+			"source from 2. The alias's own window is kept (the source's context_window is\n" +
+			"never copied; --context-window sets one as usual). An alias that exists is\n" +
+			"edited under the registry lock with the source as it is then; one that does\n" +
+			"not is created. The dry run also prints the change against the live list, and\n" +
+			"a note names a Claude subscription model the new list drops.\n\n" +
 			"The window the alias declares is its own --context-window when it has one,\n" +
 			"else the smallest of its targets' windows (a target stating none reads the\n" +
 			"262144 default, and the dry run marks such a window with a *). A set that\n" +
@@ -373,6 +389,11 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 			"Flags:\n" +
 			"  --target ID[:ORDER]       one target; repeat for a group (left out with\n" +
 			"                            --context-window: keep the stored targets)\n" +
+			"  --from ALIAS              take this alias's targets (exclusive with --target)\n" +
+			"  --order-offset N          with --from: the source's first group gets order\n" +
+			"                            N+1 (a whole number from 0)\n" +
+			"  --keep-first ID[:ORDER]   with --from: a target put before the source's;\n" +
+			"                            repeat for several\n" +
 			"  --context-window N        the alias's own window in tokens (a whole number\n" +
 			"                            from 1); 0 removes the override; left out, the\n" +
 			"                            alias keeps the one it has\n" +
@@ -380,7 +401,7 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 			"  --dry-run                 say what would happen and change nothing\n\n" +
 			"Exit codes:\n" +
 			"  0  done (also when the routes could not be written; a warning says so)\n" +
-			"  1  a plain error: a bad target or window, a refused alias, a registry write\n" +
+			"  1  a plain error: a bad target, source or window, a refused alias, a registry write\n" +
 			"     that failed\n" +
 			"  3  approval missing: the window gets smaller and there is no terminal to ask\n" +
 			"     (or the answer was no); nothing was changed",
@@ -388,13 +409,29 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 			"  wt-model alias set alias/main --target openrouter/x --context-window 500000\n" +
 			"  wt-model alias set alias/main --context-window 500000\n" +
 			"  wt-model alias set alias/main --target openrouter/x --target ollama/y:2\n" +
-			"  wt-model alias set alias/main --target openrouter/z --accept-smaller-window",
+			"  wt-model alias set alias/main --target openrouter/z --accept-smaller-window\n" +
+			"  wt-model alias set alias/claude-opus --from alias/open-pro --keep-first claude-opus-5-5 --dry-run",
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var window *int
 			if cmd.Flags().Changed("context-window") {
 				window = &contextWindow
+			}
+			fromSet := cmd.Flags().Changed("from")
+			switch {
+			case fromSet && len(specs) > 0:
+				cmd.SilenceUsage = false
+				return errors.New("--from and --target cannot be used together: pass one")
+			case !fromSet && (cmd.Flags().Changed("order-offset") || len(keepFirst) > 0):
+				cmd.SilenceUsage = false
+				return errors.New("--order-offset and --keep-first need --from <alias>")
+			case fromSet:
+				var offset *int
+				if cmd.Flags().Changed("order-offset") {
+					offset = &orderOffset
+				}
+				return h.runAliasSetFrom(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), rec, args[0], from, offset, keepFirst, window, acceptSmaller, dryRun)
 			}
 			if len(specs) == 0 && window == nil {
 				cmd.SilenceUsage = false
@@ -404,6 +441,9 @@ func aliasSetCmd(h *host, rec servestate.Store) *cobra.Command {
 		},
 	}
 	c.Flags().StringArrayVar(&specs, "target", nil, "one target, a registry model id with an optional :ORDER; repeat for a group")
+	c.Flags().StringVar(&from, "from", "", "take another alias's targets (exclusive with --target)")
+	c.Flags().IntVar(&orderOffset, "order-offset", 0, "with --from: the source's first group gets order N+1")
+	c.Flags().StringArrayVar(&keepFirst, "keep-first", nil, "with --from: a target ID[:ORDER] put before the source's; repeat for several")
 	c.Flags().IntVar(&contextWindow, "context-window", 0, "the alias's own context window in tokens; 0 removes the override")
 	c.Flags().BoolVar(&acceptSmaller, "accept-smaller-window", false, "set it even when the alias's window gets smaller")
 	c.Flags().BoolVar(&dryRun, "dry-run", false, "say what would happen and change nothing")
@@ -455,22 +495,8 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 		printOverrideNotes(errOut, cfg, req)
 		return h.printAliasDryRun(out, wc)
 	}
-	if shrinks && !acceptSmaller {
-		count := -1
-		if sessions := h.clientSessions(ctx, errOut, rec, nil)(); sessions != nil {
-			count = sessions[req.ID]
-		}
-		sentence := wc.ShrinkSentence(req.ID, count)
-		ok, err := h.confirmRemove(sentence + ". Set it anyway?")
-		if errors.Is(err, cli.ErrNoTerminal) {
-			fmt.Fprintf(errOut, "wt-model: note: %s\n", sentence)
-		}
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--accept-smaller-window", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
-		}
+	if err := h.askShrink(ctx, errOut, rec, req.ID, wc, acceptSmaller); err != nil {
+		return err
 	}
 	req.Guard = modeladmin.ShrinkGuard(req, acceptSmaller, shrinks, oldW, newW)
 	changed, err := modeladmin.SetAlias(req)
@@ -816,9 +842,9 @@ func (h *host) printAliasDryRun(out io.Writer, wc modeladmin.WindowChange) error
 // CONTEXT column marks it.
 func (h *host) printAliasDryRunBlock(out io.Writer, wc modeladmin.WindowChange) {
 	cfg, a := wc.After, wc.Alias
-	fmt.Fprintf(out, "would set alias: %s\n", a.ID)
+	fmt.Fprintf(out, "would set alias: %s\n", cli.VisibleID(a.ID))
 	for _, t := range cfg.AliasTargets(a) {
-		fmt.Fprintf(out, "  target %s order %d\n", t.Model, t.Order)
+		fmt.Fprintf(out, "  target %s order %d\n", cli.VisibleID(t.Model), t.Order)
 	}
 	old := "-"
 	if wc.Had {

@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "alias": {
+    "id": "alias/main",
+    "redirect_to": null,
+    "context": 200000,
+    "context_source": "set",
+    "targets": [
+      {
+        "order": 1,
+        "model": "openrouter/priced",
+        "known": true,
+        "identity_name": "priced-1",
+        "identity_family": "priced",
+        "score_display": "S44",
+        "score_label": "standard",
+        "confidence": "high",
+        "price": {
+          "input": 1.5,
+          "cache": 0.15,
+          "output": 6,
+          "time_priced": false
+        },
+        "subscription": null,
+        "pricing_updated_at": "2026-11-20T10:00:00Z",
+        "context": 262144,
+        "context_source": "set",
+        "below_alias": false
+      },
+      {
+        "order": 2,
+        "model": "openrouter/small",
+        "known": true,
+        "identity_name": "small-1",
+        "identity_family": "small",
+        "score_display": null,
+        "score_label": null,
+        "confidence": null,
+        "price": {
+          "input": null,
+          "cache": null,
+          "output": null,
+          "time_priced": false
+        },
+        "subscription": null,
+        "pricing_updated_at": null,
+        "context": 131072,
+        "context_source": "set",
+        "below_alias": true
+      },
+      {
+        "order": 2,
+        "model": "openrouter/unknown",
+        "known": true,
+        "identity_name": null,
+        "identity_family": null,
+        "score_display": null,
+        "score_label": null,
+        "confidence": null,
+        "price": {
+          "input": null,
+          "cache": null,
+          "output": null,
+          "time_priced": false
+        },
+        "subscription": null,
+        "pricing_updated_at": null,
+        "context": 262144,
+        "context_source": "default",
+        "below_alias": false
+      }
+    ]
+  },
+  "warnings": []
+}

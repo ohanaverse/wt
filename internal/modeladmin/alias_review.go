@@ -33,6 +33,9 @@ type TargetReview struct {
 	// Known is false for a target the registry has no model for; every other
 	// field but Score ("-") is then zero.
 	Known bool
+	// IdentityName and IdentityFamily are the identity catalog's entry for
+	// the row (the joiner's), "" when the catalog does not match it.
+	IdentityName, IdentityFamily string
 	// Score is ScoreCell; Label and Confidence are set only when the row
 	// matched and its entry is scored (not a listed-only "-" entry, which
 	// parses with an "unrated"/"none" assessment the TIER cell contradicts).
@@ -79,6 +82,9 @@ func TargetReviews(cfg *config.Config, aliasID string, j scores.Joiner) []Target
 		r.Known = true
 		if j != nil {
 			joined := j(m.ProviderID, m.ModelName)
+			if joined.Matched {
+				r.IdentityName, r.IdentityFamily = joined.Identity.Name, joined.Identity.Family
+			}
 			r.Score = ScoreCell(joined)
 			if joined.Matched && joined.Scored && joined.Entry.Scored() {
 				r.Label, r.Confidence = joined.Entry.Label, joined.Entry.Confidence
