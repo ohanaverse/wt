@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/spf13/cobra"
 )
 
@@ -216,7 +218,8 @@ func (h *host) syncAndWarn(out, errOut io.Writer, w []string) error {
 	return litellm.SyncAndWarn(out, errOut, w, h.syncRoutesAfterWrite)
 }
 
-func modelEditCmd(h *host) *cobra.Command {
+func modelEditCmd(h *host, rec servestate.Store) *cobra.Command {
+	var acceptSmaller bool
 	c := &cobra.Command{
 		Use:   "edit <id> [flags]",
 		Short: "Change a registry model's family, tags, location or prices",
@@ -233,6 +236,12 @@ func modelEditCmd(h *host) *cobra.Command {
 			"again to change one.\n\n" +
 			"An id that more than one registry row carries is refused: wt cannot tell\n" +
 			"which row is meant, and the message names the file to repair.\n\n" +
+			"A --context-window that makes an alias's window smaller, or removes it (the\n" +
+			"model is a target and the alias has no window of its own, or a redirect to\n" +
+			"one), asks first and names each alias and its client sessions;\n" +
+			"--accept-smaller-window answers yes. With no terminal and no flag it\n" +
+			"changes nothing and exits 3. Sessions already running keep the window they\n" +
+			"launched with.\n\n" +
 			"The LiteLLM routes are synced once when something changed.",
 		Example:      "  wt-model model edit ollama/qwen3:8b --tags code,design\n  wt-model model edit openrouter/qwen--qwen3.8-27b --output-price 2.5",
 		Args:         cobra.ExactArgs(1),
@@ -241,6 +250,7 @@ func modelEditCmd(h *host) *cobra.Command {
 	fields := modelFieldFlags(c)
 	c.Flags().String(modeladmin.FieldSource, "", "manual or curated: manual keeps a cloud model through wt-model cloud-sync until its source lists it")
 	c.Flags().Bool("clear-serve-args", false, "remove the model's serve_args")
+	c.Flags().BoolVar(&acceptSmaller, "accept-smaller-window", false, "change the window even when an alias's window gets smaller")
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		f := fields()
 		if clear, _ := cmd.Flags().GetBool("clear-serve-args"); clear {
@@ -260,14 +270,42 @@ func modelEditCmd(h *host) *cobra.Command {
 			cmd.SilenceUsage = false
 			return errors.New("nothing to change: pass at least one of --family, --tags, --location, --source, --serve-arg, --clear-serve-args, --context-window or a price flag")
 		}
-		return h.runModelEdit(cmd.OutOrStdout(), cmd.ErrOrStderr(), args[0], f)
+		return h.runModelEdit(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), rec, args[0], f, acceptSmaller)
 	}
 	return c
 }
 
-// runModelEdit implements `wt-model model edit` over h's route sync.
-func (h *host) runModelEdit(out, errOut io.Writer, id string, f modeladmin.Fields) error {
-	changed, err := modeladmin.Edit(id, f)
+// runModelEdit implements `wt-model model edit` over h's route sync. A
+// window edit that makes an alias's window smaller asks first (#808), as
+// `alias set` does: acceptSmaller answers yes, no terminal is exit 3 with
+// nothing changed, and the write re-checks the shrinks under the registry
+// lock (modeladmin.ModelShrinkGuard), so a shrink nobody was asked about is
+// refused, not written. An edit that shrinks no alias asks nothing.
+func (h *host) runModelEdit(ctx context.Context, out, errOut io.Writer, rec servestate.Store, id string, f modeladmin.Fields, acceptSmaller bool) error {
+	// A registry that cannot be read here fails the write below in its own
+	// words (a missing file, an unknown id), and the guard still judges any
+	// shrink under the lock.
+	shrinks, _ := modeladmin.RegistryWindowShrinks(id, f.ContextWindow)
+	if len(shrinks) > 0 && !acceptSmaller {
+		sentences := modeladmin.ModelShrinkSentences(shrinks, h.clientSessions(ctx, errOut, rec, nil)(), func(s string) string { return s })
+		ok, err := h.confirmRemove(modeladmin.ModelShrinkQuestion(id, sentences, "Change it anyway?"))
+		if errors.Is(err, cli.ErrNoTerminal) {
+			for _, s := range sentences {
+				fmt.Fprintf(errOut, "wt-model: note: %s\n", s)
+			}
+		}
+		if err != nil {
+			return cli.NoTerminalRefusal(err, "--accept-smaller-window", "nothing was changed")
+		}
+		if !ok {
+			return cli.Declined("nothing was changed")
+		}
+	}
+	var guard func(*config.Config) error
+	if f.ContextWindow != nil {
+		guard = modeladmin.ModelShrinkGuard(id, f.ContextWindow, acceptSmaller, shrinks)
+	}
+	changed, err := modeladmin.EditGuarded(id, f, guard)
 	if err != nil {
 		return unknownModelHint(err)
 	}

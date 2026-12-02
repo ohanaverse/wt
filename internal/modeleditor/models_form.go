@@ -1,6 +1,7 @@
 package modeleditor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -450,9 +451,34 @@ func (m *model) saveModelFormCmd() tea.Cmd {
 	}
 	if f.mode == modelFormEdit {
 		id := f.id
+		if window == nil {
+			return editModelCmd(id, fields, nil)
+		}
+		// A window that makes an alias's window smaller asks first (#808),
+		// as the Aliases tab's form does for its own window. The shrinks are
+		// judged in the command over the registry as it is now
+		// (modeladmin.RegistryWindowShrinks, the read the CLI's question and
+		// the write's guard judge), never over the tab's copy (m.models.cfg),
+		// which is as old as the last probe: judged there, the question named
+		// a stale window, y met the guard's refusal on every rerun, and a
+		// shrink the copy did not have sent the write with nothing approved.
+		// Until the command answers it counts as a write in flight, so a quit
+		// meanwhile waits for it (leave): applyModelShrinkAsk issues it when
+		// the question comes back with nothing written.
+		sessions := m.opts.Aliases.withDefaults().Sessions
 		return func() tea.Msg {
-			changed, err := modeladmin.Edit(id, fields)
-			return modelSavedMsg{id: id, changed: changed, err: err}
+			shrinks, err := modeladmin.RegistryWindowShrinks(id, window)
+			if err == nil && len(shrinks) > 0 {
+				counts, err := sessions(context.Background())
+				if err != nil {
+					counts = nil // unread: the sentences give no count
+				}
+				return modelShrinkAskMsg{id: id, fields: fields, shrinks: shrinks, sessions: counts}
+			}
+			// No shrink, or a registry that could not be read: the write
+			// reads it again under the lock and says what is wrong with it,
+			// and its guard, with nothing approved, refuses any shrink.
+			return editModel(id, fields, nil)
 		}
 	}
 	req := modeladmin.AddRequest{ProviderID: f.value(mfProvider), ModelName: f.value(mfName), Fields: fields}
@@ -483,6 +509,91 @@ func (m *model) saveModelFormCmd() tea.Cmd {
 		}
 		return modelSavedMsg{id: res.ID, changed: true, notes: append(notes, res.Warnings...)}
 	}
+}
+
+// modelShrinkAskMsg is an edit whose window would make alias windows
+// smaller (#808): the shrinks the question names and the running server's
+// client sessions per alias (nil: unknown).
+type modelShrinkAskMsg struct {
+	id       string
+	fields   modeladmin.Fields
+	shrinks  []modeladmin.AliasShrink
+	sessions map[string]int
+}
+
+// editModelCmd writes an edit in a command. A window edit carries the shrink
+// guard (modeladmin.ModelShrinkGuard): under the registry lock any shrink
+// other than the approved ones (none when nothing was asked) is refused with
+// "rerun", not written, so a registry changed since the tab read it cannot
+// slip a shrink past the question.
+func editModelCmd(id string, fields modeladmin.Fields, approved []modeladmin.AliasShrink) tea.Cmd {
+	return func() tea.Msg { return editModel(id, fields, approved) }
+}
+
+// editModel is editModelCmd's write, for a command that has already done
+// its own reading (saveModelFormCmd's shrink check).
+func editModel(id string, fields modeladmin.Fields, approved []modeladmin.AliasShrink) modelSavedMsg {
+	var guard func(*config.Config) error
+	if fields.ContextWindow != nil {
+		guard = modeladmin.ModelShrinkGuard(id, fields.ContextWindow, false, approved)
+	}
+	changed, err := modeladmin.EditGuarded(id, fields, guard)
+	return modelSavedMsg{id: id, changed: changed, err: err}
+}
+
+// applyModelShrinkAsk shows the shrink question over the form that asked
+// for it. Nothing has been written, so the save is no longer in flight; a
+// quit held for it (leave) ends the program now instead of asking.
+func (m *model) applyModelShrinkAsk(msg modelShrinkAskMsg) tea.Cmd {
+	mt := &m.models
+	mt.writing = false
+	if m.quitPending {
+		m.quitPending = false
+		_, cmd := m.quit()
+		return cmd
+	}
+	if mt.form == nil || mt.phase != modelsForm {
+		return nil
+	}
+	mt.form.saving = false
+	mt.ask, mt.phase = &msg, modelsConfirm
+	return nil
+}
+
+// updateModelShrink handles the shrink question: only y writes, with the
+// shrinks it showed as the approved ones; every other key goes back to the
+// form with nothing written.
+func (m *model) updateModelShrink(msg tea.Msg) (tea.Model, tea.Cmd) {
+	key, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return m, nil
+	}
+	mt := &m.models
+	ask := mt.ask
+	switch key.String() {
+	case "ctrl+c":
+		return m.quit()
+	case "y", "Y":
+		if ask != nil && mt.form != nil {
+			mt.ask, mt.phase = nil, modelsForm
+			mt.form.saving, mt.form.err, mt.writing = true, "", true
+			return m, editModelCmd(ask.id, ask.fields, ask.shrinks)
+		}
+	}
+	mt.ask, mt.phase = nil, modelsForm
+	return m, nil
+}
+
+// modelShrinkView is the shrink question with the screen to itself: the
+// alias commands' sentence for each alias, then the ask.
+func (m *model) modelShrinkView() string {
+	ask := m.models.ask
+	if ask == nil {
+		return tabBar(m.theme, TabModels)
+	}
+	q := modeladmin.ModelShrinkQuestion(visible(ask.id), modeladmin.ModelShrinkSentences(ask.shrinks, ask.sessions, visible), "Save it anyway? [y/N]")
+	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	return tuilayout.MessageAlone(tabBar(m.theme, TabModels), editorkit.WrapIndented(q, m.width), editorkit.FitHints(m.width, aliasesPromptHints), m.width, m.height, dim)
 }
 
 // saveErrorText is a refused save as the form words it: the error, and for a
@@ -549,6 +660,12 @@ func (m *model) applyModelSaved(msg modelSavedMsg) tea.Cmd {
 		if field >= 0 && f.editable(field) {
 			f.cursor = field
 			m.focusModelField()
+		}
+		if errors.Is(msg.err, modeladmin.ErrWindowChanged) {
+			// The registry changed under the tab (#808): read it again so
+			// the list behind the form shows it, as the rerun's question,
+			// judged on the file itself, does.
+			return m.probeCmd()
 		}
 		return nil
 	}

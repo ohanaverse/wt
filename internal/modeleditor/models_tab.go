@@ -48,6 +48,7 @@ const (
 	modelsList modelsPhase = iota
 	modelsRemove
 	modelsForm
+	modelsConfirm // the shrink question over a form save (#808)
 )
 
 // modelsTab is the Models tab's state. Its rows come from one probe run in a
@@ -91,6 +92,8 @@ type modelsTab struct {
 	remove modeladmin.Row
 	// form is the add / register / edit form while it is open.
 	form *modelForm
+	// ask is the edit the shrink question is about, while it is asked.
+	ask *modelShrinkAskMsg
 }
 
 // modelsLoadedMsg carries one probe's rows and the config they were built
@@ -468,6 +471,8 @@ func (m *model) modelsView() string {
 		return m.modelsRemoveView()
 	case modelsForm:
 		return m.modelFormView()
+	case modelsConfirm:
+		return m.modelShrinkView()
 	}
 	if m.width <= 0 || m.height <= 0 {
 		// No size yet: the first WindowSizeMsg is still on its way, and
@@ -611,6 +616,8 @@ func (m *model) updateModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateModelsRemove(msg)
 	case modelsForm:
 		return m.updateModelForm(msg)
+	case modelsConfirm:
+		return m.updateModelShrink(msg)
 	}
 	key, isKey := msg.(tea.KeyMsg)
 	if !isKey {

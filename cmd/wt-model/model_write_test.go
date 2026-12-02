@@ -13,6 +13,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 )
 
 // TestModelAddOnAFreshMachine verifies the first `wt-model model add` on a machine
@@ -277,7 +278,7 @@ func TestModelWritesUnderARedirectedRegistry(t *testing.T) {
 			return h.runModelAdd(out, errOut, nil, modeladmin.AddRequest{ProviderID: "openrouter", ModelName: "c/d", Fields: modeladmin.Fields{Family: sp("f")}})
 		}, `id = "openrouter/c--d"`, "", []string{"openrouter/a--b", "openrouter/c--d"}, ""},
 		{"edit", func(h *host, out, errOut *bytes.Buffer) error {
-			return h.runModelEdit(out, errOut, "openrouter/a--b", modeladmin.Fields{Family: sp("renamed")})
+			return h.runModelEdit(t.Context(), out, errOut, servestate.Store{}, "openrouter/a--b", modeladmin.Fields{Family: sp("renamed")}, false)
 		}, `family = "renamed"`, "", []string{"openrouter/a--b"}, "openrouter/c--d"},
 		{"rm", func(h *host, out, errOut *bytes.Buffer) error {
 			return h.runModelRm(out, errOut, nil, []string{"openrouter/a--b"}, true)
@@ -666,7 +667,7 @@ func TestModelEditSourceFlag(t *testing.T) {
 // the flag parsing is part of what is tested.
 func runEditCmd(t *testing.T, h *host, args ...string) (stdout string, err error) {
 	t.Helper()
-	cmd := modelEditCmd(h)
+	cmd := modelEditCmd(h, servestate.Store{})
 	var out bytes.Buffer
 	cmd.SetArgs(args)
 	cmd.SetOut(&out)

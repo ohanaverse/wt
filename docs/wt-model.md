@@ -17,7 +17,7 @@ wt-model model list [--json]      # every registry model, and every local model 
 wt model list --server [--json]   # the model server's catalog, as a client session sees it
 wt-model model init [--json]      # create the registry if it is missing; add the default provider rows
 wt-model model add <provider> <name> --family F [--tags a,b] [--location local|cloud] [price flags] [--id ID]
-wt-model model edit <id> [--family F] [--tags a,b] [--location local|cloud] [--source manual|curated] [price flags]
+wt-model model edit <id> [--family F] [--tags a,b] [--location local|cloud] [--source manual|curated] [--context-window N [--accept-smaller-window]] [price flags]
 wt-model model rm <id>... [--yes]
 wt-model alias list|show|set|target|apply|rename|rm ...   # registry aliases and priority groups; see "wt-model alias" below
 wt-model identity list|resolve|add|suggest   # which registry rows are the same model; see "wt-model identity" below
@@ -384,6 +384,32 @@ cloud model you added by hand before cloud-sync knew the mark, so the next sync
 does not offer to remove it. `--context-window N` sets the window (`0` removes the key). No flag at all is a usage error. It does not
 change `pricing_updated_at`. When nothing changes it says `no change` and
 syncs nothing.
+
+A `--context-window` that makes an alias's window smaller asks first (#808),
+as `wt-model alias set` does for its own window: the model is a target of an
+alias that has no `context_window` of its own, so the alias's window is the
+smallest over its targets, and the new window (or the 262144 default, when `0`
+removes the key) is below it. A redirect to such an alias counts too. The
+question names each alias and the client sessions using it (they keep the
+window they launched with):
+
+```text
+Changing openrouter/small's context window makes 1 alias window(s) smaller:
+  alias/pair's context window would go from 131,072 to 32,768 tokens; 2 client session(s) use it and keep the window they launched with
+Change it anyway? [y/N]
+```
+
+(an illustrative example). `--accept-smaller-window` answers yes. Without a
+terminal it changes nothing, prints each sentence as a `wt-model: note:` line
+and refuses: `approval missing: pass --accept-smaller-window (there is no
+terminal to ask); nothing was changed`, exit 3; a no is exit 3 as well. The
+write checks again under the registry lock: a shrink that is not exactly one
+you approved (another program changed a window since the question) is refused
+with `<alias>'s context window would now go from X to Y tokens (...); the
+window changed since the check; nothing was changed, rerun` (exit 1). An edit
+that raises the window, leaves it as it is, or changes a model no alias targets
+asks nothing. A native model is never asked about (no alias can target one); a
+claude-subscription model is, like any other that an alias targets.
 
 ### A model's context window
 
@@ -1350,6 +1376,18 @@ large) and the cursor on the field. An unfocused empty field reads
 model needs a context window`): that model keeps one. A native model's Context reads `(its agent's
 own)` and the cursor skips it; in the add form that follows the Provider
 choice, and a window typed before switching to a native provider is not written.
+
+An edit whose Context makes an alias's window smaller (the rule of
+[`model edit --context-window`](#wt-model-model-edit-id-flags)) asks before it
+writes, as the Aliases tab's form does for an alias's window: `Ctrl+S` reads
+the registry file as it is then (not the tab's last read of it) and shows one
+sentence per alias, with the client sessions using it when the model server
+answers, and `Save it anyway? [y/N]`. Only `y` writes; any other key goes back
+to the form with nothing written. The write checks again under the registry
+lock and a shrink other than the one shown is refused on the form with the
+command's `... the window changed since the check; nothing was changed, rerun`;
+the tab then reads the registry again, and the rerun is `Ctrl+S` from the same
+form, which asks with the windows as they are now.
 
 | Key | Does |
 |---|---|

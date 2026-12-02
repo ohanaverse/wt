@@ -35,7 +35,7 @@ func modelCmd(h *host, rec servestate.Store) *cobra.Command {
 			return runModelEditor(cmd.OutOrStdout(), cmd.ErrOrStderr(), h, rec, modeleditor.TabModels)
 		},
 	}
-	c.AddCommand(modelInitCmd(h), modelListCmd(h), modelAddCmd(h), modelEditCmd(h), modelRmCmd(h))
+	c.AddCommand(modelInitCmd(h), modelListCmd(h), modelAddCmd(h), modelEditCmd(h, rec), modelRmCmd(h))
 	return c
 }
 

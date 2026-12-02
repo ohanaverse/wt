@@ -426,6 +426,15 @@ func describe(err error, providerID string) error {
 // the edit emptied goes with its last key, so a model whose prices were all
 // cleared reads like one that never had any.
 func Edit(id string, f Fields) (changed bool, err error) {
+	return EditGuarded(id, f, nil)
+}
+
+// EditGuarded is Edit with guard run inside the registry lock, over the
+// document as it stands there (RegistryDoc.RefConfig), before the row is
+// patched: a refusal writes nothing. A nil guard is Edit. The guard must be
+// pure (the apply may run up to three times); ModelShrinkGuard is the one a
+// window edit passes (#808).
+func EditGuarded(id string, f Fields, guard func(*config.Config) error) (changed bool, err error) {
 	given, givenUnset, err := f.patch()
 	if err != nil {
 		return false, err
@@ -498,6 +507,11 @@ func Edit(id string, f Fields) (changed bool, err error) {
 			}
 			if cost.Len() > 0 && after.Len() == 0 && !setsCost() {
 				unset = append(unset, "cost")
+			}
+		}
+		if guard != nil {
+			if err := guard(d.RefConfig()); err != nil {
+				return err
 			}
 		}
 		return d.PatchModel(id, set, unset)

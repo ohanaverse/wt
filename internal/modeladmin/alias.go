@@ -803,7 +803,7 @@ func AliasWindowChange(cfg *config.Config, req AliasRequest) WindowChange {
 		before, _ := windows.Alias(cfg, old)
 		w.Old, w.OldSource = before.Tokens, before.Source
 	}
-	w.Shrinks = w.Had && w.Old > 0 && (w.New <= 0 || w.New < w.Old)
+	w.Shrinks = shrinks(w.Had, w.Old, w.New)
 	return w
 }
 
