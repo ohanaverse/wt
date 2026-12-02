@@ -161,9 +161,10 @@ func checkID(providerID, modelName, id string) error {
 	return nil
 }
 
-// subscriptionWindowRefusal is the one refusal of a subscription model added
-// without a context window (decision 5).
-const subscriptionWindowRefusal = "a claude-subscription model needs --context-window (Claude Code's window for it)"
+// SubscriptionWindowRefusal is the one refusal of a subscription model added
+// without a context window (decision 5). It is exported for the model form,
+// which rewords it: the flag it names is the command's.
+const SubscriptionWindowRefusal = "a claude-subscription model needs --context-window (Claude Code's window for it)"
 
 // subscriptionLocationRefusal is the refusal of --location local on a
 // claude-subscription model (#699): the provider is cloud, its LiteLLM row the
@@ -186,7 +187,7 @@ func checkSubscriptionAdd(req AddRequest) error {
 		return fieldErr(FieldLocation, "%s", subscriptionLocationRefusal)
 	}
 	if req.Fields.ContextWindow == nil || *req.Fields.ContextWindow <= 0 {
-		return fieldErr(FieldContextWindow, subscriptionWindowRefusal)
+		return fieldErr(FieldContextWindow, SubscriptionWindowRefusal)
 	}
 	return nil
 }
@@ -448,7 +449,7 @@ func Edit(id string, f Fields) (changed bool, err error) {
 		// would withdraw the window declaration of every profile it is in,
 		// the add's refusal.
 		if config.IsSubscriptionProvider(providerID) && slices.Contains(unset, "context_window") {
-			return fieldErr(FieldContextWindow, subscriptionWindowRefusal)
+			return fieldErr(FieldContextWindow, SubscriptionWindowRefusal)
 		}
 		// And it stays a cloud model (#699), as the add requires.
 		if loc, given := set["location"].(string); given && config.IsSubscriptionProvider(providerID) && loc == string(config.LocationLocal) {

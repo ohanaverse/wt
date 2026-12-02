@@ -553,7 +553,7 @@ func TestModelsTabFitsTheTerminal(t *testing.T) {
 			return keys(t, filled(mfFamily, "QW")(t, m), "right")
 		}, want: []string{"> Family: qwen3.8"}},
 		{name: "price refused", registry: tabRegistry, bare: true, set: func(t *testing.T, m *model) *model {
-			return keys(t, typeText(t, filled(mfFamily, "qwen3.8")(t, m), ""), "down", "down", "down", "c", "h", "e", "a", "p", "ctrl+s")
+			return keys(t, typeText(t, filled(mfFamily, "qwen3.8")(t, m), ""), "down", "down", "down", "down", "c", "h", "e", "a", "p", "ctrl+s")
 		}, want: []string{`input-price must be a number, got "cheap"`, "> Input $/M: cheap"}},
 		{name: "add form on its last field", registry: tabRegistry, bare: true, set: filled(mfSubPeriod, ""),
 			want: []string{"> Subscription period: < (none) >"}},
@@ -758,29 +758,29 @@ func blankLines(view string) (n int) {
 func TestModelsTabKeepsStatusAndRunning(t *testing.T) {
 	tm := newTabMachine(t, tabRegistry)
 	wide := modelsEditor(t, tm, 120, 24).View()
-	if !strings.Contains(wide, "FAMILY   MODEL                                             LOC    STATUS   RUNNING  SIZE") {
+	if !strings.Contains(wide, "FAMILY   MODEL                                             CTX    LOC    STATUS   RUNNING  SIZE") {
 		t.Errorf("at 120 columns every column should show:\n%s", wide)
 	}
-	// FAMILY, a 48-column MODEL, STATUS and RUNNING are 75 columns with their
-	// gaps; LOC would make it 82.
+	// FAMILY, a 48-column MODEL, CTX, STATUS and RUNNING are 84 columns
+	// with their gaps, so FAMILY goes too at 80.
 	at80 := modelsEditor(t, tm, 80, 24).View()
-	if !strings.Contains(at80, "sonnet   openrouter/anthropic--claude-sonnet-4.5-thinking  ok") || strings.Contains(at80, "SIZE") || strings.Contains(at80, "LOC") {
-		t.Errorf("at 80 columns SIZE and LOC go and the longest id stays whole:\n%s", at80)
+	if !strings.Contains(at80, "openrouter/anthropic--claude-sonnet-4.5-thinking  262k*  ok") || strings.Contains(at80, "SIZE") || strings.Contains(at80, "LOC") {
+		t.Errorf("at 80 columns SIZE, LOC and FAMILY go and the longest id stays whole:\n%s", at80)
 	}
 	narrow := modelsEditor(t, tm, 40, 24).View()
-	for _, want := range []string{"MODEL                STATUS   RUNNING", "omlx/Qwen3.8…X-6bit  ok       run", "omlx/Gone-4bit       missing"} {
+	for _, want := range []string{"MODEL         CTX    STATUS   RUNNING", "omlx/Qwe…bit  262k*  ok       run", "omlx/Gon…bit  262k*  missing"} {
 		if !strings.Contains(narrow, want) {
 			t.Errorf("at 40 columns want %q — FAMILY and LOC gone, a long id cut in the middle, a short one whole:\n%s", want, narrow)
 		}
 	}
 
 	// A 72-column id at 80 columns: FAMILY goes too, and the id gives up its
-	// middle so that STATUS and RUNNING stay.
+	// middle so that CTX, STATUS and RUNNING stay.
 	long := modelsEditor(t, newTabMachine(t, tabLongRegistry), 80, 24).View()
 	for _, want := range []string{
-		"MODEL                                                        STATUS   RUNNING",
-		"omlx/Qwen3.8-35B-A3B-Instruct-abliterat…-dynamic-quant-6bit  missing",
-		"omlx/Qwen3.8-27B-Instruct-MLX-6bit                           ok       run",
+		"MODEL                                                 CTX    STATUS   RUNNING",
+		"omlx/Qwen3.8-35B-A3B-Instruct-abli…ynamic-quant-6bit  262k*  missing",
+		"omlx/Qwen3.8-27B-Instruct-MLX-6bit                    262k*  ok       run",
 	} {
 		if !strings.Contains(long, want) {
 			t.Errorf("with a 72-column id at 80 columns want %q:\n%s", want, long)

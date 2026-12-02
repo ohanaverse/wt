@@ -13,19 +13,21 @@ import (
 )
 
 // modelCmd is `wt-model model`: bare, it opens the Models screen on its
-// Models tab, which needs a terminal (the Aliases tab beside it edits the
+// Models tab, which needs a terminal (`wt-model config` is the same command
+// under a second name, subcommands included; the Aliases tab beside it edits the
 // aliases `wt-model alias` does); init, list, add, edit and rm work without
 // one. rec is the model server's runtime record, which the Aliases tab reads
 // client sessions through.
 func modelCmd(h *host, rec servestate.Store) *cobra.Command {
 	c := &cobra.Command{
 		Use:          "model",
-		Short:        "Manage the model registry (registry.toml)",
+		Aliases:      []string{"config"},
+		Short:        "Manage the model registry (registry.toml); `config` is the same command",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if !h.stdinTTY() {
-				return errors.New("wt-model model needs a terminal to open the Models tab; without one use `wt-model model list`, `wt-model model add`, `wt-model model edit` or `wt-model model rm`")
+				return errors.New("wt-model model needs a terminal to open the Models tab (wt-model config is the same command); without one use `wt-model model list`, `wt-model model add`, `wt-model model edit` or `wt-model model rm`")
 			}
 			return runModelEditor(cmd.OutOrStdout(), cmd.ErrOrStderr(), h, rec, modeleditor.TabModels)
 		},

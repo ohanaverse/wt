@@ -125,7 +125,7 @@ func TestEditSubscriptionModelKeepsItsWindow(t *testing.T) {
 	before := read(t, path)
 	_, err := Edit("claude-haiku-5-5", Fields{ContextWindow: intp(0)})
 	var fe *FieldError
-	if !errors.As(err, &fe) || fe.Field != FieldContextWindow || err.Error() != subscriptionWindowRefusal {
+	if !errors.As(err, &fe) || fe.Field != FieldContextWindow || err.Error() != SubscriptionWindowRefusal {
 		t.Fatalf("edit --context-window 0: err = %v, want the add's refusal", err)
 	}
 	if read(t, path) != before {

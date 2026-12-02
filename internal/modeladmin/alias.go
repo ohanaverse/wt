@@ -835,6 +835,20 @@ func WindowText(w int) string {
 	return strconv.Itoa(w)
 }
 
+// WindowCell is a window as a table cell: abbreviated (windows.Short: 262k,
+// 1M), with a * after one that rests on the default and - when unknown. The
+// two admin tabs' CONTEXT columns draw it; a sentence uses WindowText or
+// WindowMarked, which keep the exact number.
+func WindowCell(w int, src windows.Source) string {
+	if w <= 0 {
+		return "-"
+	}
+	if src == windows.SourceDefault {
+		return windows.Short(w) + "*"
+	}
+	return windows.Short(w)
+}
+
 // WindowMarked is WindowText with a * after a window that rests on the default
 // (windows.SourceDefault), the marker the picker's CTX column uses: the number
 // is a guess, not a stated window.

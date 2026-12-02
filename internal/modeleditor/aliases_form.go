@@ -84,6 +84,15 @@ func (m *model) openAliasForm(v *modeladmin.AliasView) {
 	if f.hadWindow {
 		placeholder = "tokens (empty or 0 clears)"
 	}
+	if v != nil && !f.hadWindow && v.Context > 0 {
+		// No override: the empty field is not "no window", the alias gets
+		// the one its targets give it.
+		placeholder = "derived " + modeladmin.WindowCell(v.Context, v.ContextSource)
+		if v.Limiting != "" {
+			placeholder += " from " + visible(v.Limiting)
+		}
+		placeholder += " (tokens to override)"
+	}
 	f.text[afWindow] = editorkit.NewTextInput(window, placeholder)
 	for i := range f.text {
 		f.text[i].Prompt = ""

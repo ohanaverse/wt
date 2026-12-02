@@ -39,14 +39,14 @@ import (
 // The Aliases tab's columns, left to right.
 const (
 	acAlias = iota
-	acTargets
 	acContext
+	acTargets
 	acRouted
 	acSessions
 )
 
 // aliasesDropOrder is what a narrow terminal gives up, first to go first.
-// ALIAS, TARGETS and CONTEXT are never dropped; the detail block shows the
+// ALIAS, CTX and TARGETS are never dropped; the detail block shows the
 // rest of the selected row.
 var aliasesDropOrder = []int{acSessions, acRouted}
 
@@ -194,21 +194,21 @@ func (m *model) loadAliasesCmd() tea.Cmd {
 }
 
 func buildAliasesList(theme themes.Theme, views []modeladmin.AliasView, cells [][]string, targets []string) (list.Model, *tuilayout.Columns, int) {
-	aW, tW, cW, rW, sW := len("ALIAS"), len("TARGETS"), len("CONTEXT"), len("ROUTED"), len("SESSIONS")
+	aW, tW, cW, rW, sW := len("ALIAS"), len("TARGETS"), len("CTX"), len("ROUTED"), len("SESSIONS")
 	for i := range views {
 		aW = tuilayout.MaxRunes(aW, cells[i][acAlias])
 		tW = tuilayout.MaxRunes(tW, targets[i])
 		cW = tuilayout.MaxRunes(cW, cells[i][acContext])
 	}
 	cols := tuilayout.NewColumns(
-		[]string{tuilayout.PadRunes("ALIAS", aW), tuilayout.PadRunes("TARGETS", tW), tuilayout.PadRunes("CONTEXT", cW), tuilayout.PadRunes("ROUTED", rW), "SESSIONS"},
-		[]int{aW, tW, cW, rW, sW}, 0, aliasesDropOrder,
+		[]string{tuilayout.PadRunes("ALIAS", aW), tuilayout.PadRunes("CTX", cW), tuilayout.PadRunes("TARGETS", tW), tuilayout.PadRunes("ROUTED", rW), "SESSIONS"},
+		[]int{aW, cW, tW, rW, sW}, 0, aliasesDropOrder,
 	)
 	items := make([]list.Item, len(views))
 	for i, v := range views {
 		c := cells[i]
 		items[i] = aliasRow{view: v, targets: targets[i], cols: cols, cells: []string{
-			tuilayout.PadRunes(c[acAlias], aW), "", tuilayout.PadRunes(c[acContext], cW), tuilayout.PadRunes(c[acRouted], rW), c[acSessions],
+			tuilayout.PadRunes(c[acAlias], aW), tuilayout.PadRunes(c[acContext], cW), "", tuilayout.PadRunes(c[acRouted], rW), c[acSessions],
 		}}
 	}
 	delegate := themes.ListDelegate(theme)
@@ -258,7 +258,7 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 	cells := make([][]string, len(al.views))
 	targets := make([]string, len(al.views))
 	for i, v := range al.views {
-		window, sess, route := modeladmin.WindowMarked(v.Context, v.ContextSource), "-", "?"
+		window, sess, route := modeladmin.WindowCell(v.Context, v.ContextSource), "-", "?"
 		switch {
 		case al.sessErr != nil:
 			sess = "?"
@@ -271,7 +271,7 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 				route = "yes"
 			}
 		}
-		cells[i] = []string{visible(v.ID), "", window, route, sess}
+		cells[i] = []string{visible(v.ID), window, "", route, sess}
 		targets[i] = targetsText(v)
 	}
 	al.list, al.cols, al.tgtWidth = buildAliasesList(m.theme, al.views, cells, targets)

@@ -214,3 +214,65 @@ func TestBareWtModelStillPrintsHelp(t *testing.T) {
 		t.Error("bare wt-model opened the Models screen")
 	}
 }
+
+// TestConfigIsAnAliasOfModel verifies `wt-model config` resolves to the very
+// command `wt-model model` is, subcommands included, so the two spellings
+// cannot drift apart; it matters because the user asked for config as a second
+// name for the three-tab screen, not for a second command to keep in sync.
+func TestConfigIsAnAliasOfModel(t *testing.T) {
+	asWTModel(t)
+	root := rootCmdWith(fakeDeps, testHost())
+	model, _, err := root.Find([]string{"model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	viaConfig, _, err := root.Find([]string{"config"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if viaConfig != model {
+		t.Errorf("config resolved to %q, want the model command", viaConfig.CommandPath())
+	}
+	modelList, _, err := root.Find([]string{"model", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	configList, _, err := root.Find([]string{"config", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if configList != modelList {
+		t.Errorf("config list resolved to %q, want model list", configList.CommandPath())
+	}
+}
+
+// TestConfigOpensTheModelsTab verifies bare `wt-model config` on a terminal
+// opens the screen on its Models tab exactly as `wt-model model` does; it
+// matters because an alias that only resolved but ran something else would
+// pass the Find test above.
+func TestConfigOpensTheModelsTab(t *testing.T) {
+	modelHome(t, writeRegistry)
+	h := testHost()
+	h.stdinTTY = func() bool { return true }
+	call := stubModelEditor(h, modeleditor.Result{}, nil)
+	stubRouteSync(h, "")
+	if _, _, err := execWTModel(t, h, "config"); err != nil {
+		t.Fatal(err)
+	}
+	if !call.called || call.opts.StartTab != modeleditor.TabModels {
+		t.Fatalf("called = %v, start tab = %d; want the screen opened on the Models tab", call.called, call.opts.StartTab)
+	}
+}
+
+// TestModelWithoutATerminalNamesBothSpellings verifies the no-terminal refusal
+// tells a user who typed either spelling that both are the same command; it
+// matters because the error is all a script sees.
+func TestModelWithoutATerminalNamesBothSpellings(t *testing.T) {
+	modelHome(t, writeRegistry)
+	h := testHost()
+	h.stdinTTY = func() bool { return false }
+	_, _, err := execWTModel(t, h, "config")
+	if err == nil || !strings.Contains(err.Error(), "wt-model model") || !strings.Contains(err.Error(), "wt-model config") {
+		t.Errorf("err = %v, want it to name both wt-model model and wt-model config", err)
+	}
+}

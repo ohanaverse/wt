@@ -19,6 +19,7 @@ import (
 const (
 	mcFamily = iota
 	mcModel
+	mcContext
 	mcLoc
 	mcStatus
 	mcRunning
@@ -26,7 +27,8 @@ const (
 )
 
 // modelsDropOrder is what a narrow terminal gives up, first to go first.
-// MODEL, STATUS and RUNNING say what a row is and are never dropped; the
+// MODEL, CTX, STATUS and RUNNING say what a row is and what a session gets
+// from it, and are never dropped; the
 // detail block under the table still shows the rest for the selected row.
 var modelsDropOrder = []int{mcSize, mcLoc, mcFamily}
 
@@ -177,10 +179,12 @@ func (m *model) probeCmd() tea.Cmd {
 // item per row, the header as the list's title. It returns the layout and
 // the longest id's width with it.
 func buildModelsList(theme themes.Theme, rows []modeladmin.Row) (list.Model, *tuilayout.Columns, int) {
-	famW, idW, stW := len("FAMILY"), len("MODEL"), len("STATUS")
-	sizes := make([]string, len(rows))
+	famW, idW, ctxW, stW := len("FAMILY"), len("MODEL"), len("CTX"), len("STATUS")
+	sizes, ctxs := make([]string, len(rows)), make([]string, len(rows))
 	for i, r := range rows {
 		sizes[i] = tuilayout.FormatSize(r.Size)
+		ctxs[i] = modeladmin.WindowCell(r.Context.Tokens, r.Context.Source)
+		ctxW = tuilayout.MaxRunes(ctxW, ctxs[i])
 		famW = tuilayout.MaxRunes(famW, dash(r.Family))
 		idW = tuilayout.MaxRunes(idW, r.ID)
 		stW = tuilayout.MaxRunes(stW, string(r.Status))
@@ -188,17 +192,17 @@ func buildModelsList(theme themes.Theme, rows []modeladmin.Row) (list.Model, *tu
 	const locW, runW, sizeW = 5, 7, 8
 	cols := tuilayout.NewColumns(
 		[]string{
-			tuilayout.PadRunes("FAMILY", famW), tuilayout.PadRunes("MODEL", idW), tuilayout.PadRunes("LOC", locW),
+			tuilayout.PadRunes("FAMILY", famW), tuilayout.PadRunes("MODEL", idW), tuilayout.PadRunes("CTX", ctxW), tuilayout.PadRunes("LOC", locW),
 			tuilayout.PadRunes("STATUS", stW), tuilayout.PadRunes("RUNNING", runW), "SIZE",
 		},
-		[]int{famW, idW, locW, stW, runW, sizeW},
+		[]int{famW, idW, ctxW, locW, stW, runW, sizeW},
 		0, modelsDropOrder,
 	)
 	items := make([]list.Item, len(rows))
 	for i, r := range rows {
 		// The MODEL cell is drawn by modelRow.Title, at the column's width.
 		items[i] = modelRow{row: r, cols: cols, cells: []string{
-			tuilayout.PadRunes(dash(r.Family), famW), "", tuilayout.PadRunes(dash(r.Location), locW),
+			tuilayout.PadRunes(dash(r.Family), famW), "", tuilayout.PadRunes(ctxs[i], ctxW), tuilayout.PadRunes(dash(r.Location), locW),
 			tuilayout.PadRunes(string(r.Status), stW), tuilayout.PadRunes(r.Running, runW), sizes[i],
 		}}
 	}
@@ -438,8 +442,8 @@ func (m *model) modelsFrames() []tuilayout.ListFrame {
 // that brings the table back is fitted on its way out of Update.
 //
 // The columns that fit are chosen with MODEL at its full width, the longest
-// id (tuilayout.FitTo). When MODEL, STATUS and RUNNING — the three that are
-// never dropped — are still wider than the list, MODEL is cut to what is
+// id (tuilayout.FitTo). When MODEL, CTX, STATUS and RUNNING — the four that
+// are never dropped — are still wider than the list, MODEL is cut to what is
 // left, and the ids longer than that lose their middle (middleCut); the
 // detail block shows the selected one whole. One long id must not push
 // STATUS and RUNNING off every row.

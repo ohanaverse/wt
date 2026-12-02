@@ -12,7 +12,19 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
+
+// rowWindow is the window a row lists: what a session gets
+// (windows.Effective), and none for a native model, whose window is its
+// agent's own: a launch never applies a registry window to one, so listing a
+// stated one would show a number no session gets.
+func rowWindow(m config.Model) windows.Window {
+	if m.Native {
+		return windows.Window{}
+	}
+	return windows.Effective(m)
+}
 
 // Status says whether a row's model is there to be used.
 type Status string
@@ -74,6 +86,15 @@ type Row struct {
 	// ServeArgsRefused is the part of Malformed that is not read as absent:
 	// serve_args the row keeps and a start refuses (config.Model.ServeArgsRefused).
 	ServeArgsRefused []string
+	// Context is the window a session would get for the model
+	// (windows.Effective): its stated context_window as SourceSet, else the
+	// default as SourceDefault, and the zero Window for a native model that
+	// states none. A discovered model reads the default it will have once
+	// registered.
+	Context windows.Window
+	// Native is true for a model of a native provider, whose window belongs
+	// to its agent.
+	Native bool
 	// Malformed names what the loader tolerated in the registry row
 	// (config.Model.Malformed). In its fetch and draft: each reads as absent,
 	// which is why the row has no path or no pairing side. And each
@@ -126,6 +147,7 @@ func Rows(cfg *config.Config, snap localmodels.Snapshot) []Row {
 			ID: m.ID, Family: m.Family, ProviderID: m.ProviderID, ModelName: m.ModelName,
 			Tags: m.Tags, Registered: true, Cost: m.Cost, Malformed: m.Malformed(), ServeArgs: slices.Clone(m.ServeArgs.Args),
 			ServeArgsRefused: m.ServeArgsRefused(),
+			Context:          rowWindow(m), Native: m.Native,
 		}
 		loc, err := cfg.ResolveLocation(m)
 		switch {
@@ -193,6 +215,7 @@ func Rows(cfg *config.Config, snap localmodels.Snapshot) []Row {
 			ID: e.ModelID, ProviderID: e.ProviderID, ModelName: e.ModelName,
 			Location: string(config.LocationLocal), Status: StatusNew,
 			Running: running(snap, e, true), Path: e.Path, Size: e.Size,
+			Context: windows.Effective(config.Model{}),
 		})
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].ID < found[j].ID })

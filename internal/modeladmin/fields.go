@@ -1,6 +1,7 @@
 package modeladmin
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -181,6 +182,35 @@ func checkServeArgs(providerID string, args []string) error {
 		return fieldErr(FieldServeArg, "%s", problems[0])
 	}
 	return nil
+}
+
+// MaxContextWindow is the largest window the form accepts: 1 Mi tokens, what
+// a "1M" window really is. The registry takes up to math.MaxInt32, but no
+// model serves more than a million tokens, so a larger typed number is a slip
+// and is refused rather than stored.
+const MaxContextWindow = 1 << 20
+
+// ParseContextWindow reads a form's Context text. Empty is not given; 0 is
+// given and clears the window; a whole number of tokens from 1 to
+// MaxContextWindow is the window. Anything else — a suffix (262k), a
+// separator (262,144), a fraction, a negative — is a FieldError on
+// FieldContextWindow, as is a number above MaxContextWindow, which names the
+// ceiling.
+func ParseContextWindow(text string) (tokens int, given bool, err error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return 0, false, nil
+	}
+	// 64 bits: a number that is merely too large must read as one, and not
+	// as "not a number".
+	n, perr := strconv.ParseUint(text, 10, 64)
+	switch {
+	case errors.Is(perr, strconv.ErrRange) || perr == nil && n > MaxContextWindow:
+		return 0, false, fieldErr(FieldContextWindow, "context window must be at most %d tokens here; a larger window is set with `wt-model model edit --context-window`", MaxContextWindow)
+	case perr != nil:
+		return 0, false, fieldErr(FieldContextWindow, "context window must be a whole number of tokens from 1; 0 clears it")
+	}
+	return int(n), true, nil
 }
 
 // ParsePrice reads a price a user typed: empty is "no price" (given false);

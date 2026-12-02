@@ -20,6 +20,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
 )
 
 // The model form's fields, top to bottom.
@@ -29,6 +30,7 @@ const (
 	mfFamily
 	mfTags
 	mfLocation
+	mfContext
 	mfInput
 	mfCache
 	mfOutput
@@ -41,9 +43,9 @@ const (
 // modeladmin.FieldError uses for them, so a refused save puts the cursor on
 // the field at fault.
 var (
-	modelFormLabels = [mfCount]string{"Provider", "Model name", "Family", "Tags", "Location", "Input $/M", "Cache $/M", "Output $/M", "Subscription $", "Subscription period"}
+	modelFormLabels = [mfCount]string{"Provider", "Model name", "Family", "Tags", "Location", "Context", "Input $/M", "Cache $/M", "Output $/M", "Subscription $", "Subscription period"}
 	modelFormFields = [mfCount]string{
-		modeladmin.FieldProvider, modeladmin.FieldName, modeladmin.FieldFamily, modeladmin.FieldTags, modeladmin.FieldLocation,
+		modeladmin.FieldProvider, modeladmin.FieldName, modeladmin.FieldFamily, modeladmin.FieldTags, modeladmin.FieldLocation, modeladmin.FieldContextWindow,
 		modeladmin.FieldInputPrice, modeladmin.FieldCachePrice, modeladmin.FieldOutputPrice, modeladmin.FieldSubscriptionPrice, modeladmin.FieldSubscriptionPeriod,
 	}
 	locationChoices = []string{"", "local", "cloud"}
@@ -80,11 +82,28 @@ type modelForm struct {
 	// malformed is true for an edit of a row whose fetch or draft the loader
 	// read as absent, or which has a cost.time_prices row the validator
 	// refuses (config.Model.Malformed): the registry writer refuses to write
-	// such a row back, and no field of the form can repair it.
+	// such a row back, and no field of the form can repair it (a malformed
+	// context_window is the exception: the Context field does, and
+	// windowMalformed says so).
 	malformed bool
-	cursor    int
-	err       string
-	saving    bool
+	// native is true for an edit of a native model: its window is its
+	// agent's own, so the Context field is shown and not editable.
+	native bool
+	// windowMalformed is true for an edit of a row whose context_window the
+	// loader read as malformed: the Context field repairs it (a number sets
+	// it, 0 removes it), so a refusal about it is no reason to open the file.
+	windowMalformed bool
+	// otherMalformed is true when the row has a fault besides its window (a
+	// malformed fetch, draft, serve_args or cost.time_prices row): setting
+	// Context repairs only the window, so the form does not promise that it
+	// clears the refusal.
+	otherMalformed bool
+	// nativeProviders are the providers whose models are native; an add
+	// decides native from the provider chosen at the moment.
+	nativeProviders map[string]bool
+	cursor          int
+	err             string
+	saving          bool
 }
 
 // modelSavedMsg reports a save of the form.
@@ -116,10 +135,23 @@ func (f *modelForm) value(field int) string {
 	return strings.TrimSpace(f.text[field].Value())
 }
 
+// isNative reports whether the model the form writes is native: the edited
+// model's own flag, or in an add the provider chosen now. Its window is its
+// agent's own, so Context is shown read-only and never sent.
+func (f *modelForm) isNative() bool {
+	if f.mode == modelFormEdit {
+		return f.native
+	}
+	return f.nativeProviders[f.value(mfProvider)]
+}
+
 // editable reports whether the cursor can land on a field. The provider and
 // the model name are fixed once a model exists (or was found on disk): usage
 // history and profiles key on the id they make.
 func (f *modelForm) editable(field int) bool {
+	if field == mfContext && f.isNative() {
+		return false
+	}
 	return f.mode == modelFormAdd || (field != mfProvider && field != mfName)
 }
 
@@ -128,8 +160,9 @@ func (f *modelForm) editable(field int) bool {
 // among them), without mlx_lm_server — its model is a target+draft pairing,
 // which takes two artifacts: `wt-model model add mlx_lm_server <target> --draft
 // <draft>` adds one, and the form has no field for a draft — and without
-// claude-subscription: its model needs a context window and the form has no
-// field for one, so `wt-model model add ... --context-window N` adds it.
+// claude-subscription: its model needs a context window, and an empty Context
+// field means none (the default applies), so `wt-model model add ...
+// --context-window N` adds it.
 func formProviders(cfg *config.Config) []string {
 	ids := []string{}
 	for _, p := range cfg.Providers {
@@ -188,7 +221,10 @@ func (m *model) openModelForm(row *modeladmin.Row) {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
-	f := &modelForm{mode: modelFormAdd, providers: formProviders(cfg)}
+	f := &modelForm{mode: modelFormAdd, providers: formProviders(cfg), nativeProviders: map[string]bool{}}
+	for _, p := range cfg.Providers {
+		f.nativeProviders[p.ID] = p.Auth.Type == "native"
+	}
 	// An add starts on ollama: the provider most models are added to, and
 	// one that is always among the choices.
 	f.choice[mfProvider] = max(0, slices.Index(f.providers, "ollama"))
@@ -210,12 +246,28 @@ func (m *model) openModelForm(row *modeladmin.Row) {
 			f.choice[mfSubPeriod] = max(0, slices.Index(periodChoices, mdl.Cost.SubscriptionPeriod))
 			values[mfInput], values[mfCache], values[mfOutput] = priceText(mdl.Cost.InputPricePerMillion), priceText(mdl.Cost.CachePricePerMillion), priceText(mdl.Cost.OutputPricePerMillion)
 			values[mfSubPrice] = priceText(mdl.Cost.SubscriptionPrice)
+			// The model's own window, not the effective one: an empty field
+			// is "none stated" and the list shows the default.
+			if mdl.ContextWindow > 0 {
+				values[mfContext] = strconv.Itoa(int(mdl.ContextWindow))
+			}
+			f.native = mdl.Native
+			f.windowMalformed = mdl.ContextWindow < 0
+			for _, p := range row.Malformed {
+				if !strings.HasPrefix(p, "context_window ") {
+					f.otherMalformed = true
+				}
+			}
 		}
 	}
 	for field := range f.text {
 		// The value goes in before the suggestions: bubbles v1.0.0 panics on
 		// the accept key when SetValue follows a matched suggestion.
-		f.text[field] = editorkit.NewTextInput(values[field], "")
+		placeholder := ""
+		if field == mfContext {
+			placeholder = "tokens (default " + windows.Short(windows.DefaultFloor) + ")"
+		}
+		f.text[field] = editorkit.NewTextInput(values[field], placeholder)
 		// No "> " prompt: the label is beside it, and editorkit.RenderFormFields marks
 		// the focused row.
 		f.text[field].Prompt = ""
@@ -376,8 +428,23 @@ func (m *model) saveModelFormCmd() tea.Cmd {
 		}
 		return &v
 	}
+	var window *int
+	if f.isNative() {
+		// Its agent's own window: nothing is sent.
+	} else if v := given(mfContext); v != nil {
+		tokens, ok, err := modeladmin.ParseContextWindow(*v)
+		if err != nil {
+			return func() tea.Msg { return modelSavedMsg{err: err} }
+		}
+		// An edit that empties a field that had a value removes the window,
+		// as 0 does.
+		if ok || f.mode == modelFormEdit {
+			window = &tokens
+		}
+	}
 	fields := modeladmin.Fields{
-		Family: given(mfFamily), Tags: given(mfTags), Location: given(mfLocation),
+		ContextWindow: window,
+		Family:        given(mfFamily), Tags: given(mfTags), Location: given(mfLocation),
 		InputPrice: given(mfInput), CachePrice: given(mfCache), OutputPrice: given(mfOutput),
 		SubscriptionPrice: given(mfSubPrice), SubscriptionPeriod: given(mfSubPeriod),
 	}
@@ -437,6 +504,26 @@ func saveErrorText(err error, malformed bool) string {
 	return text
 }
 
+// refusalText words a refused save and names the field the cursor should go
+// to (-1: none). A field's own refusal (modeladmin.FieldError) puts the
+// cursor on that field. Two refusals about the window are reworded for the
+// form, because the command's text sends the user the wrong way: a
+// claude-subscription model's missing window names a flag, and a row whose
+// context_window is malformed names the file, though the Context field
+// repairs it (said only when the window is the row's one fault).
+func (f *modelForm) refusalText(err error) (text string, field int) {
+	var fe *modeladmin.FieldError
+	switch {
+	case f.windowMalformed && !f.otherMalformed && errors.Is(err, config.ErrRegistryInvalid) && strings.Contains(err.Error(), "context_window"):
+		return err.Error() + " (set Context, or enter 0 to remove it)", mfContext
+	case errors.As(err, &fe) && fe.Field == modeladmin.FieldContextWindow && fe.Msg == modeladmin.SubscriptionWindowRefusal:
+		return "a claude-subscription model needs a context window (Claude Code's window for it)", mfContext
+	case errors.As(err, &fe):
+		return saveErrorText(err, f.malformed), slices.Index(modelFormFields[:], fe.Field)
+	}
+	return saveErrorText(err, f.malformed), -1
+}
+
 // applyModelSaved takes a save's outcome. A refusal stays on the form, with
 // the cursor on the field at fault when the refusal names one
 // (modeladmin.FieldError); any other refusal — an id the registry holds
@@ -457,13 +544,11 @@ func (m *model) applyModelSaved(msg modelSavedMsg) tea.Cmd {
 	f.saving = false
 	if msg.err != nil {
 		m.refuseHeldQuit()
-		f.err = saveErrorText(msg.err, f.malformed)
-		var fe *modeladmin.FieldError
-		if errors.As(msg.err, &fe) {
-			if i := slices.Index(modelFormFields[:], fe.Field); i >= 0 && f.editable(i) {
-				f.cursor = i
-				m.focusModelField()
-			}
+		var field int
+		f.err, field = f.refusalText(msg.err)
+		if field >= 0 && f.editable(field) {
+			f.cursor = field
+			m.focusModelField()
 		}
 		return nil
 	}
@@ -667,6 +752,8 @@ func (m *model) modelFormView() string {
 	for field := first; field < first+count; field++ {
 		value := f.value(field)
 		switch {
+		case field == mfContext && f.isNative():
+			value = "(its agent's own)"
 		case !f.editable(field):
 			value = middleCut(value, m.modelFieldRoom(field))
 		case isChoice(field):
@@ -677,6 +764,10 @@ func (m *model) modelFormView() string {
 			value = "< " + shown + " >"
 		case field == f.cursor:
 			value = f.text[field].View()
+		case field == mfContext && value == "":
+			// The list says 262k* for a model that states none; the field
+			// says what empty means, as the choice fields do.
+			value = "(default " + windows.Short(windows.DefaultFloor) + ")"
 		default:
 			value = endCut(value, m.modelFieldRoom(field))
 		}
