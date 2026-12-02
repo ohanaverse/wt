@@ -104,7 +104,7 @@ func (m *model) planSync(src string) {
 	}
 	switch {
 	case err != nil:
-		m.leaveForList(visible(formSaveError(err)))
+		m.leaveForList(visibleLines(formSaveError(err)))
 		return
 	case !diff.Changed:
 		m.leaveForList("no change: " + visible(id) + " already matches " + visible(src))

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/key"
@@ -182,11 +183,15 @@ func formProviders(cfg *config.Config) []string {
 }
 
 // formFamilies are the families the registry already uses, offered as
-// suggestions for the Family field.
+// suggestions for the Family field. A family holding a control character
+// (a hand-edited registry) is left out (#818): bubbles draws the rest of a
+// matched suggestion as it is, so it would reach the terminal, and the text
+// input cannot hold it (SetValue drops the control characters), so accepting
+// it would write a different family than the registry's.
 func formFamilies(cfg *config.Config) []string {
 	var fams []string
 	for _, m := range cfg.Models {
-		if m.Family != "" && !slices.Contains(fams, m.Family) {
+		if m.Family != "" && !strings.ContainsFunc(m.Family, unicode.IsControl) && !slices.Contains(fams, m.Family) {
 			fams = append(fams, m.Family)
 		}
 	}
@@ -657,6 +662,9 @@ func (m *model) applyModelSaved(msg modelSavedMsg) tea.Cmd {
 		m.refuseHeldQuit()
 		var field int
 		f.err, field = f.refusalText(msg.err)
+		// The refusal can name registry text (an id): made printable,
+		// keeping the line breaks of an errors.Join.
+		f.err = visibleLines(f.err)
 		if field >= 0 && f.editable(field) {
 			f.cursor = field
 			m.focusModelField()
@@ -677,7 +685,8 @@ func (m *model) applyModelSaved(msg modelSavedMsg) tea.Cmd {
 		verb = "no change to "
 	}
 	// Each note on a line of its own.
-	mt.status = strings.Join(append([]string{verb + msg.id}, msg.notes...), "\n")
+	// Made printable (visibleLines): the id and the notes are registry text.
+	mt.status = visibleLines(strings.Join(append([]string{verb + msg.id}, msg.notes...), "\n"))
 	mt.phase, mt.form = modelsList, nil
 	m.registryChanged = m.registryChanged || msg.changed
 	if msg.changed {
@@ -779,9 +788,11 @@ func (m *model) modelFormLayout() modelFormLayout {
 	title := "Add a model"
 	switch f.mode {
 	case modelFormRegister:
-		title = "Register " + modeladmin.DeriveID(f.value(mfProvider), f.value(mfName))
+		// The provider id is registry text no text input sanitized: made
+		// printable for the title only (the save sends it as it is).
+		title = "Register " + modeladmin.DeriveID(visible(f.value(mfProvider)), f.value(mfName))
 	case modelFormEdit:
-		title = "Edit " + f.id
+		title = "Edit " + visible(f.id)
 	}
 	switch {
 	case f.saving && m.quitPending:
@@ -872,9 +883,13 @@ func (m *model) modelFormView() string {
 		case field == mfContext && f.isNative():
 			value = "(its agent's own)"
 		case !f.editable(field):
-			value = middleCut(value, m.modelFieldRoom(field))
+			// A fixed value can be the provider id, registry text that is
+			// no text input's value: made printable where it is drawn.
+			value = middleCut(visible(value), m.modelFieldRoom(field))
 		case isChoice(field):
-			shown := value
+			// The add form's providers are the registry's ids: made
+			// printable where they are drawn, sent as they are.
+			shown := visible(value)
 			if shown == "" {
 				shown = map[int]string{mfLocation: "(the provider's)", mfSubPeriod: "(none)"}[field]
 			}

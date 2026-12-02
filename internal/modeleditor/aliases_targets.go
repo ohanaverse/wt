@@ -627,7 +627,7 @@ func (m *model) editTarget(edit modeladmin.AliasEdit, from aliasesPhase) tea.Cmd
 	id := al.targetsID
 	req := modeladmin.AliasRequest{ID: id, Edit: edit}
 	refuse := func(err error) tea.Cmd {
-		text := visible(formSaveError(err))
+		text := visibleLines(formSaveError(err))
 		if from == aliasesPrompt {
 			al.promptErr = text
 		} else {

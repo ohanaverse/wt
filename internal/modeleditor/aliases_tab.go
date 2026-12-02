@@ -798,7 +798,8 @@ func (m *model) startAliasWrite(req modeladmin.AliasRequest, wc modeladmin.Windo
 // the screen the write started from (msg.from):
 //
 //   - a refusal, worded for the tab (formSaveError) and made printable
-//     (visible) after "not saved: ": the form keeps it on its error line, the
+//     (visibleLines, so a multi-line refusal keeps its breaks) after
+//     "not saved: ": the form keeps it on its error line, the
 //     prompt on its own, the targets screen in the status; the sync diff goes
 //     back to the list with it in
 //     the status. A quit held for the write is called off: the refusal has to
@@ -812,7 +813,7 @@ func (m *model) applyAliasSaved(msg aliasSavedMsg) tea.Cmd {
 	if msg.err != nil {
 		// The refusal names registry text (ids another program wrote), so it
 		// is made printable here, once, for every screen that draws it.
-		text := "not saved: " + visible(formSaveError(msg.err))
+		text := "not saved: " + visibleLines(formSaveError(msg.err))
 		switch {
 		case msg.from == aliasesForm && al.form != nil:
 			al.phase = aliasesForm

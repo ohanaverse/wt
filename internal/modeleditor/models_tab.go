@@ -126,10 +126,11 @@ func (r modelRow) TableColumns() *tuilayout.Columns { return r.cols }
 // Title is the row's line. The MODEL cell is drawn at the column's width of
 // the moment (fitModels narrows it when even the columns that are never
 // dropped do not fit), so nothing is rebuilt when the terminal is resized.
+// The id is drawn printable (visible), which keeps its width in runes.
 func (r modelRow) Title() string {
 	cells := slices.Clone(r.cells)
 	w := r.cols.Widths[mcModel]
-	cells[mcModel] = tuilayout.PadRunes(middleCut(r.row.ID, w), w)
+	cells[mcModel] = tuilayout.PadRunes(middleCut(visible(r.row.ID), w), w)
 	return r.cols.Line(cells)
 }
 
@@ -204,8 +205,10 @@ func buildModelsList(theme themes.Theme, rows []modeladmin.Row) (list.Model, *tu
 	items := make([]list.Item, len(rows))
 	for i, r := range rows {
 		// The MODEL cell is drawn by modelRow.Title, at the column's width.
+		// Registry text is drawn printable (visible); the widths above are
+		// the same in runes.
 		items[i] = modelRow{row: r, cols: cols, cells: []string{
-			tuilayout.PadRunes(dash(r.Family), famW), "", tuilayout.PadRunes(ctxs[i], ctxW), tuilayout.PadRunes(dash(r.Location), locW),
+			tuilayout.PadRunes(visible(dash(r.Family)), famW), "", tuilayout.PadRunes(ctxs[i], ctxW), tuilayout.PadRunes(visible(dash(r.Location)), locW),
 			tuilayout.PadRunes(string(r.Status), stW), tuilayout.PadRunes(r.Running, runW), sizes[i],
 		}}
 	}
@@ -375,6 +378,13 @@ func (m *model) modelsDetailLines(sides bool) (id, path []string) {
 	}
 	if r.Path != "" && !r.Pairing() {
 		path = editorkit.Flow([]string{editorkit.TildePath(r.Path, m.home)}, "", m.width)
+	}
+	// Every line is registry or probe text (an id, tags, a path): drawn
+	// printable, rune for rune, so the wrapping above still holds.
+	for _, lines := range [][]string{id, path} {
+		for i, l := range lines {
+			lines[i] = visible(l)
+		}
 	}
 	return id, path
 }
@@ -565,6 +575,9 @@ func (m *model) applyModels(msg modelsLoadedMsg) {
 		if hint := config.RegistryFixHint(msg.err); hint != "" {
 			mt.loadErr += " (" + hint + ")"
 		}
+		// The error can quote registry text (an id): made printable here,
+		// once, keeping the line breaks of an errors.Join.
+		mt.loadErr = visibleLines(mt.loadErr)
 	}
 }
 
@@ -691,12 +704,12 @@ func (m *model) updateModels(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.noteProbeOut()
 		case !ok:
 		case !r.Registered:
-			mt.status = r.ID + " is not in the registry: there is nothing to remove"
+			mt.status = visible(r.ID) + " is not in the registry: there is nothing to remove"
 		case m.cfg != nil && len(m.cfg.AliasesTargeting(r.ID)) > 0:
 			// Decision 11 (#596): no prompt for a removal the writer refuses;
 			// the status says what the writer would (a removal since the
 			// load still meets the same refusal from the write).
-			mt.status = "not removed: " + config.ModelInUseError(r.ID, m.cfg.AliasesTargeting(r.ID)).Error()
+			mt.status = "not removed: " + visibleLines(config.ModelInUseError(r.ID, m.cfg.AliasesTargeting(r.ID)).Error())
 		default:
 			mt.phase, mt.remove = modelsRemove, r
 		}
@@ -718,7 +731,7 @@ func (m *model) updateModelsRemove(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch key.String() {
 	case "y", "Y":
 		row, home := mt.remove, m.home
-		mt.phase, mt.busy, mt.writing, mt.status = modelsList, true, true, "removing "+row.ID+"..."
+		mt.phase, mt.busy, mt.writing, mt.status = modelsList, true, true, "removing "+visible(row.ID)+"..."
 		return m, func() tea.Msg {
 			// A registry write takes a file lock, so it is not for Update.
 			return modelRemovedMsg{id: row.ID, note: strings.Join(weightsLines(row, home), "\n"), err: modeladmin.Remove([]string{row.ID})}
@@ -742,8 +755,8 @@ func (m *model) updateModelsRemove(msg tea.Msg) (tea.Model, tea.Cmd) {
 // removed lines, keeping the path's end (the weights location) visible.
 func (m *model) modelsRemoveView() string {
 	r := m.models.remove
-	question := "Remove " + r.ID + " from the registry? [y/N]"
-	weights := strings.Join(weightsLines(r, m.home), "\n")
+	question := "Remove " + visible(r.ID) + " from the registry? [y/N]"
+	weights := visibleLines(strings.Join(weightsLines(r, m.home), "\n"))
 	const closing = "wt removes the registry entry only; it never deletes weights."
 
 	// Build the core message: question and weights (the path end must be at
@@ -790,16 +803,16 @@ func (m *model) applyModelRemoved(msg modelRemovedMsg) tea.Cmd {
 	mt := &m.models
 	mt.busy, mt.writing = false, false
 	if msg.err != nil {
-		mt.status = "not removed: " + msg.err.Error()
+		mt.status = "not removed: " + visibleLines(msg.err.Error())
 		m.refuseHeldQuit()
 		return m.probeCmd()
 	}
 	m.registryChanged = true
 	m.aliases.asked = false // its snapshot still lists the model
-	mt.status = "removed " + msg.id
+	mt.status = "removed " + visible(msg.id)
 	if msg.note != "" {
 		// The path again: the prompt that showed it is gone.
-		mt.status += "; " + msg.note
+		mt.status += "; " + visibleLines(msg.note)
 	}
 	if m.quitPending {
 		m.quitPending = false

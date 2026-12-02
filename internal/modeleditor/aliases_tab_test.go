@@ -1444,6 +1444,58 @@ func TestAliasesTabOlderStatusesNeverDrawAnEscape(t *testing.T) {
 	}
 }
 
+// TestAliasesTabRefusalsKeepTheirLineBreaks pins #818's second half: a
+// multi-line refusal (an errors.Join of the writer's faults) keeps its line
+// breaks on the two paths that store a refusal from a save or a target edit,
+// as it does on the paths #815 made printable (visibleLines): only the other
+// control characters, an escape in an id, are replaced. visible() alone would
+// draw every break as "?", one unreadable line.
+func TestAliasesTabRefusalsKeepTheirLineBreaks(t *testing.T) {
+	joined := errors.Join(errors.New("first "+evilAlias), errors.New("second"))
+	const want = "first alias/evil?[31m\nsecond"
+
+	// applyAliasSaved: a refused write, from each screen that stores it.
+	for _, from := range []aliasesPhase{aliasesForm, aliasesPrompt, aliasesTargets, aliasesSyncDiff} {
+		tm := newTabMachine(t, escapeAliasRegistry)
+		m := selectAlias(t, aliasEditor(t, tm, defaultAliasMachine(), 80, 24), "alias/pair")
+		al := &m.aliases
+		if from == aliasesForm {
+			v, _ := m.selectedAlias()
+			m.openAliasForm(&v)
+		}
+		al.phase, al.targetsID, al.busy, al.writing = from, "alias/pair", true, true
+		m.applyAliasSaved(aliasSavedMsg{id: "alias/pair", from: from, err: joined})
+		var got string
+		switch from {
+		case aliasesForm:
+			got = al.form.err
+		case aliasesPrompt:
+			got = al.promptErr
+		default:
+			got = al.status
+		}
+		if got != "not saved: "+want {
+			t.Errorf("save refused from phase %d: stored %q, want %q", from, got, "not saved: "+want)
+		}
+	}
+
+	// editTarget's refuse: a target edit refused before the write, on the
+	// targets screen's status and on the prompt's error line.
+	for _, from := range []aliasesPhase{aliasesTargets, aliasesPrompt} {
+		tm := newTabMachine(t, escapeAliasRegistry)
+		m := openTargets(t, aliasEditor(t, tm, defaultAliasMachine(), 80, 24), "alias/pair")
+		refused := func(*config.Config, string, []config.AliasTarget) ([]config.AliasTarget, error) { return nil, joined }
+		m.editTarget(refused, from)
+		got := m.aliases.status
+		if from == aliasesPrompt {
+			got = m.aliases.promptErr
+		}
+		if got != want {
+			t.Errorf("target edit refused from phase %d: stored %q, want %q", from, got, want)
+		}
+	}
+}
+
 // TestAliasesListCutsTargetsBeforeDroppingAColumn pins the list's width rule
 // (#811) at 40/80/120/150 columns by 12/24/50 rows, with an alias whose
 // targets text is longer than the widest terminal and the routes unread:

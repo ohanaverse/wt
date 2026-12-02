@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/list"
@@ -1365,5 +1366,262 @@ func TestModelsTabRefusesToRemoveAnAliasTarget(t *testing.T) {
 	}
 	if tm.text(t) != registry || m.registryChanged {
 		t.Error("the registry changed or a route sync is owed")
+	}
+}
+
+// evilModel and evilHeld are escapeModelRegistry's models whose ids carry a
+// terminal escape (evilHeld is an alias's target), evilTagged its model whose
+// family and tags carry one, and evilFound a model the probe finds on ollama
+// that nobody registered, whose artifact name carries one. evilProvider is a
+// registry provider whose own id carries one, evilOnProvider a model
+// registered on it and evilFoundOnProvider a model the probe finds on it that
+// nobody registered.
+const (
+	evilModel           = "openrouter/evil\x1b[31m"
+	evilHeld            = "openrouter/held\x1b[31m"
+	evilTagged          = "openrouter/tagged"
+	evilFound           = "ollama/found\x1b[31m"
+	evilProvider        = "evp\x1b[31m"
+	evilOnProvider      = evilProvider + "/onp"
+	evilFoundOnProvider = evilProvider + "/loose"
+)
+
+// escapeModelRegistry is tabRegistry plus the rows a hand edit could leave
+// with a control character in them: two ids, a family and a tag, an alias
+// (its own id carrying one too) that targets evilHeld, and a provider whose
+// id carries one, with a model on it.
+const escapeModelRegistry = tabRegistry + `
+[[providers]]
+id = "evp\u001b[31m"
+name = "Escaped"
+location = "cloud"
+
+[providers.auth]
+type = "api_key"
+secret_ref = "EVP_API_KEY"
+base_url = "https://example.invalid/v1"
+
+[[models]]
+id = "evp\u001b[31m/onp"
+family = "sonnet"
+provider_id = "evp\u001b[31m"
+model_name = "onp"
+tags = []
+
+[[models]]
+id = "openrouter/evil\u001b[31m"
+family = "sonnet"
+provider_id = "openrouter"
+model_name = "evil"
+tags = []
+
+[[models]]
+id = "openrouter/held\u001b[31m"
+family = "sonnet"
+provider_id = "openrouter"
+model_name = "held"
+tags = []
+
+[[models]]
+id = "openrouter/tagged"
+family = "fam\u001b[31m"
+provider_id = "openrouter"
+model_name = "tagged"
+tags = ["t\u001b[31m"]
+
+[[aliases]]
+id = "alias/held\u001b[31m"
+targets = [{ model = "openrouter/held\u001b[31m" }]
+`
+
+// escapeModelsEditor is modelsEditor over escapeModelRegistry, with a probe
+// that also finds evilFound and evilFoundOnProvider.
+func escapeModelsEditor(t *testing.T, width, height int) (*tabMachine, *model) {
+	t.Helper()
+	tm := newTabMachine(t, escapeModelRegistry)
+	deps := tm.deps()
+	probe := deps.Probe
+	deps.Probe = func(cfg *config.Config) localmodels.Snapshot {
+		snap := probe(cfg)
+		snap.Entries = append(snap.Entries,
+			localmodels.Entry{ProviderID: "ollama", ModelID: evilFound, ModelName: "found\x1b[31m", Artifact: "found\x1b[31m", ArtifactKnown: true},
+			localmodels.Entry{ProviderID: evilProvider, ModelID: evilFoundOnProvider, ModelName: "loose", Artifact: "loose", ArtifactKnown: true})
+		return snap
+	}
+	cfg, _ := deps.Load()
+	m := newModel(testTheme(), cfg, nil)
+	m.home = testUserHome
+	m.opts = Options{StartTab: TabModels, Models: deps}
+	m.tab = TabModels
+	m = send(t, m, tea.WindowSizeMsg{Width: width, Height: height})
+	next, _ := m.Update(loadedMsg{cfg: cfg})
+	m = next.(*model)
+	return tm, send(t, m, m.probeCmd()())
+}
+
+// TestModelsTabStatusesNeverDrawAnEscape pins #818, the Models tab's half of
+// #813: every line the tab draws from registry text — a table row, the
+// detail block, the load error, the remove prompt and its refusals and
+// outcomes, the form's title, refusal and saved status, and the form's
+// Provider row and choice — is made printable (visible) where it is stored
+// or drawn, and a family holding a control character is never offered as
+// the Family field's suggestion, so an id, a provider id, a family, a tag or
+// a writer's refusal carrying a terminal escape from a hand-edited registry
+// never reaches the terminal, where it could recolour or rewrite the screen.
+// Each path is driven through Update and checked in View at 80x24 and 40x12.
+func TestModelsTabStatusesNeverDrawAnEscape(t *testing.T) {
+	for _, sz := range [][2]int{{80, 24}, {40, 12}} {
+		w, h := sz[0], sz[1]
+
+		// The table and the detail block, for each row with an escape.
+		_, m := escapeModelsEditor(t, w, h)
+		for _, id := range []string{evilModel, evilHeld, evilTagged, evilFound} {
+			m = selectModel(t, m, id)
+			assertNoEscape(t, "row "+visible(id), "", m, w, h)
+		}
+
+		// d on a row the registry does not hold.
+		m = keys(t, selectModel(t, m, evilFound), "d")
+		if !strings.Contains(m.models.status, "is not in the registry") {
+			t.Fatalf("%dx%d: want the not-registered refusal, status %q", w, h, m.models.status)
+		}
+		assertNoEscape(t, "not registered", m.models.status, m, w, h)
+
+		// d on an alias's target: refused without a prompt.
+		m = keys(t, selectModel(t, m, evilHeld), "d")
+		if m.models.phase != modelsList || !strings.HasPrefix(m.models.status, "not removed: ") {
+			t.Fatalf("%dx%d: want the alias-target refusal, phase %d, status %q", w, h, m.models.phase, m.models.status)
+		}
+		assertNoEscape(t, "alias target", m.models.status, m, w, h)
+
+		// d: the prompt; y: removing, then removed.
+		tm, m := escapeModelsEditor(t, w, h)
+		m = keys(t, selectModel(t, m, evilModel), "d")
+		if m.models.phase != modelsRemove {
+			t.Fatalf("%dx%d: d should open the remove prompt, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "remove prompt", "", m, w, h)
+		next, write := m.Update(keyMsg("y"))
+		m = next.(*model)
+		if write == nil || !strings.HasPrefix(m.models.status, "removing ") {
+			t.Fatalf("%dx%d: y should start the removal, status %q", w, h, m.models.status)
+		}
+		assertNoEscape(t, "removing", m.models.status, m, w, h)
+		m = send(t, m, write())
+		if !strings.HasPrefix(m.models.status, "removed ") || strings.Contains(tm.text(t), "openrouter/evil") {
+			t.Fatalf("%dx%d: want the model removed, status %q", w, h, m.models.status)
+		}
+		assertNoEscape(t, "removed", m.models.status, m, w, h)
+
+		// A removal the writer refused, and one whose note names the id.
+		m.models.busy, m.models.writing = true, true
+		m = send(t, m, modelRemovedMsg{id: evilModel, err: errors.New("model " + evilModel + " is gone")})
+		if !strings.HasPrefix(m.models.status, "not removed: ") {
+			t.Fatalf("%dx%d: want the writer's refusal, status %q", w, h, m.models.status)
+		}
+		assertNoEscape(t, "not removed", m.models.status, m, w, h)
+		m.models.busy, m.models.writing = true, true
+		m = send(t, m, modelRemovedMsg{id: evilModel, note: "weights for " + evilModel})
+		assertNoEscape(t, "removed, with a note", m.models.status, m, w, h)
+
+		// A probe whose config did not load.
+		_, m = escapeModelsEditor(t, w, h)
+		m = send(t, m, modelsLoadedMsg{gen: m.models.gen, cfg: m.models.cfg, rows: m.models.rows, err: errors.New("bad model " + evilModel)})
+		if !strings.HasPrefix(m.models.loadErr, "config load error: ") {
+			t.Fatalf("%dx%d: want the load error, loadErr %q", w, h, m.models.loadErr)
+		}
+		assertNoEscape(t, "load error", m.models.loadErr, m, w, h)
+
+		// The edit form: its title, a refused save, and a save's status.
+		_, m = escapeModelsEditor(t, w, h)
+		m = keys(t, selectModel(t, m, evilModel), "enter")
+		if m.models.phase != modelsForm || m.models.form.mode != modelFormEdit {
+			t.Fatalf("%dx%d: enter should open the edit form, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "edit form", "", m, w, h)
+		m.models.form.saving, m.models.writing = true, true
+		m = send(t, m, modelSavedMsg{err: errors.New("refused " + evilModel)})
+		if m.models.phase != modelsForm || m.models.form.err == "" {
+			t.Fatalf("%dx%d: want a refusal on the form, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "form refusal", m.models.form.err, m, w, h)
+		m.models.form.saving, m.models.writing = true, true
+		m = send(t, m, modelSavedMsg{id: evilModel, notes: []string{"note on " + evilModel}})
+		if m.models.phase != modelsList || !strings.HasPrefix(m.models.status, "no change to ") {
+			t.Fatalf("%dx%d: want the saved status, phase %d, status %q", w, h, m.models.phase, m.models.status)
+		}
+		assertNoEscape(t, "saved", m.models.status, m, w, h)
+
+		// The edit form of a row whose family and tags carry an escape, and
+		// the register form, whose title derives the id from the artifact's
+		// name. (The fields' own values are made printable by bubbles'
+		// text input, which drops control characters from what it is given.)
+		_, m = escapeModelsEditor(t, w, h)
+		m = keys(t, selectModel(t, m, evilTagged), "enter")
+		if m.models.phase != modelsForm || m.models.form.mode != modelFormEdit {
+			t.Fatalf("%dx%d: enter should open the edit form, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "edit form, family and tags", "", m, w, h)
+		_, m = escapeModelsEditor(t, w, h)
+		m = keys(t, selectModel(t, m, evilFound), "enter")
+		if m.models.phase != modelsForm || m.models.form.mode != modelFormRegister {
+			t.Fatalf("%dx%d: enter should open the register form, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "register form", "", m, w, h)
+
+		// A provider whose own id carries an escape: the edit form's
+		// read-only Provider row, the register form's title (the id it
+		// derives) and Provider row, and the add form's Provider choice. The
+		// provider id is no text input's value, so nothing else sanitizes it.
+		_, m = escapeModelsEditor(t, w, h)
+		m = keys(t, selectModel(t, m, evilOnProvider), "enter")
+		if m.models.phase != modelsForm || m.models.form.mode != modelFormEdit {
+			t.Fatalf("%dx%d: enter should open the edit form, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "edit form, escaped provider", "", m, w, h)
+		_, m = escapeModelsEditor(t, w, h)
+		m = keys(t, selectModel(t, m, evilFoundOnProvider), "enter")
+		if m.models.phase != modelsForm || m.models.form.mode != modelFormRegister {
+			t.Fatalf("%dx%d: enter should open the register form, phase %d", w, h, m.models.phase)
+		}
+		assertNoEscape(t, "register form, escaped provider", "", m, w, h)
+		_, m = escapeModelsEditor(t, w, h)
+		m = keys(t, m, "n")
+		if m.models.phase != modelsForm || m.models.form.mode != modelFormAdd || m.models.form.cursor != mfProvider {
+			t.Fatalf("%dx%d: n should open the add form on Provider, phase %d", w, h, m.models.phase)
+		}
+		for range m.models.form.providers {
+			if m.models.form.value(mfProvider) == evilProvider {
+				break
+			}
+			m = keys(t, m, "right")
+		}
+		if got := m.models.form.value(mfProvider); got != evilProvider {
+			t.Fatalf("%dx%d: the add form offers no provider %q (on %q)", w, h, evilProvider, got)
+		}
+		assertNoEscape(t, "add form, escaped provider", "", m, w, h)
+
+		// The add form's Family field with a prefix of a family that
+		// carries an escape typed: the field offers no such suggestion, so
+		// its completion never draws one (bubbles draws a suggestion's
+		// rest as it is) and accepting one never writes a different family.
+		_, m = escapeModelsEditor(t, w, h)
+		m = moveTo(t, keys(t, m, "n"), mfFamily)
+		m = typeText(t, m, "fa")
+		if got := m.models.form.text[mfFamily].AvailableSuggestions(); slices.ContainsFunc(got, func(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }) {
+			t.Errorf("%dx%d: the Family field offers a family with a control character: %q", w, h, got)
+		}
+		assertNoEscape(t, "add form, family suggestion", "", m, w, h)
+		m = keys(t, m, "right")
+		if got := m.models.form.value(mfFamily); got != "fa" {
+			t.Errorf("%dx%d: right on Family = %q, want the typed %q kept", w, h, got, "fa")
+		}
+	}
+	// A load error that is an errors.Join of several faults keeps its line
+	// breaks: only the other control characters are replaced.
+	_, m := escapeModelsEditor(t, 80, 24)
+	m = send(t, m, modelsLoadedMsg{gen: m.models.gen, cfg: m.models.cfg, rows: m.models.rows, err: errors.Join(errors.New("first "+evilModel), errors.New("second"))})
+	if want := "config load error: first openrouter/evil?[31m\nsecond"; m.models.loadErr != want {
+		t.Errorf("loadErr = %q, want %q", m.models.loadErr, want)
 	}
 }
