@@ -3,5 +3,5 @@ restart wt-model in 3 steps:
   2. load the LaunchAgent from /Users/user_name/Library/LaunchAgents/local.wt-model.serve.plist (launchctl bootstrap)
   3. wait for the new wt-model to answer
 left alone and notes:
-  - run this from a plain terminal; the server is unloaded for a moment
+  - warning: run this from a plain terminal; the server is unloaded for a moment
   - the running server refuses the token in /Users/user_name/.config/wt-model/server.token - it was started before the file changed; restarting makes it read the new one

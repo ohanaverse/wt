@@ -7,7 +7,9 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
@@ -50,10 +52,11 @@ func (q quietWriter) Write(p []byte) (int, error) {
 //	refusal (nothing changed) 1; approval missing or declined 3;
 //	a failure before any change 1; a failure after a change was issued 2.
 //
-// Advice goes to stderr as "wt-model: warning:" or "wt-model: note:" lines,
-// the plan to stdout. A token value is in none of it: the engine reads the
-// token file into a local for the ping and the plan, the result and the
-// errors hold paths and fingerprints at most.
+// The plan's advice is printed once, inside the plan on stdout (Format lists
+// it, a warning labeled), never again on stderr (#820); stderr carries the
+// progress lines and the apply's own warnings and notes. A token value is in
+// none of it: the engine reads the token file into a local for the ping and
+// the plan, the result and the errors hold paths and fingerprints at most.
 func (h *host) runServicePlan(cmd *cobra.Command, rec servestate.Store, run serviceRun) error {
 	out := quietWriter{cmd.OutOrStdout()}
 	errOut := quietWriter{cmd.ErrOrStderr()}
@@ -66,18 +69,22 @@ func (h *host) runServicePlan(cmd *cobra.Command, rec servestate.Store, run serv
 	if err != nil {
 		return exitcode.New(1, err, false)
 	}
-	for _, a := range plan.Advice {
-		kind := "note"
-		if a.Warning {
-			kind = "warning"
-		}
-		fmt.Fprintf(errOut, "wt-model: %s: %s\n", kind, a.Text)
-	}
 	fmt.Fprint(out, plan.Format())
 	if run.DryRun {
 		return nil
 	}
 	if !run.Yes {
+		// The question is asked on the terminal, whatever stdout is. With
+		// stdout redirected the plan, and so the warnings in it, goes to the
+		// file, so a person at the terminal would be asked without them: the
+		// warnings are said on stderr then (and only then, #820).
+		if f, ok := cmd.OutOrStdout().(*os.File); ok && !term.IsTerminal(f.Fd()) {
+			for _, a := range plan.Advice {
+				if a.Warning {
+					fmt.Fprintf(errOut, "wt-model: warning: %s\n", a.Text)
+				}
+			}
+		}
 		ok, err := h.confirmChange(plan.Question)
 		if err != nil {
 			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")

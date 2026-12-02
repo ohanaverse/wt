@@ -1117,8 +1117,9 @@ client copies on this machine
 
 - The token file: path, mode (a loose mode is flagged with the `chmod 600`
   fix, and the file is then not read, so there is no fingerprint), modified
-  time and fingerprint. A token shorter than 32 characters adds a warning
-  (also on stderr) that `wt-model token rotate` replaces it.
+  time and fingerprint. A token shorter than 32 characters adds a `warning`
+  row that `wt-model token rotate` replaces it (in the block only; nothing
+  goes to stderr).
 - The server: the running server's runtime record (pid, listen address,
   start time), or `no runtime record`.
 - `server holds this token`: answered by pinging the server with the file's
@@ -1228,8 +1229,9 @@ claiming no file holds it, and no file is scanned.
 fingerprint XXXXXXXX (server not restarted)`, that the running server still
 holds the old token, and prints the `wt-model serve --listen ...` command to
 restart by hand (`wt-model restart` does it). Run from inside a session that
-uses this server, any rotate warns on stderr (`wt-model: warning: ...`) that
-the restart cuts that session's own model; it never refuses for that.
+uses this server, any rotate warns in the plan on stdout (a `warning: ` line
+under `left alone and notes:`, not repeated on stderr) that the restart cuts
+that session's own model; it never refuses for that.
 
 | Exit | Meaning |
 |---|---|

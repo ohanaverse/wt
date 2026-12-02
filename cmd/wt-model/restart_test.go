@@ -205,35 +205,52 @@ func TestRestartExit1OnRefusal(t *testing.T) {
 }
 
 // TestRestartWarnsInsideASession pins the warning for a command run inside a
-// session of the server, and that a warning never refuses (even a dry run
-// returns nil). It matters because the restart cuts that session's own model.
+// session of the server: once, labeled, in the plan on stdout and not again on
+// stderr (#820), and that a warning never refuses (even a dry run returns
+// nil). It matters because the restart cuts that session's own model.
 func TestRestartWarnsInsideASession(t *testing.T) {
 	f, h := restartRig(t)
 	f.env["WT_MODEL_URL"] = "http://127.0.0.1:8787"
-	_, stderr, err := f.exec(t, h, "restart", "--dry-run")
+	stdout, stderr, err := f.exec(t, h, "restart", "--dry-run")
 	if err != nil {
 		t.Fatalf("restart --dry-run: %v", err)
 	}
-	if want := "wt-model: warning: this command is running inside a session that uses this server"; !strings.Contains(stderr, want) {
-		t.Errorf("stderr = %q, want it to contain %q", stderr, want)
+	if want := "  - warning: this command is running inside a session that uses this server"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+	}
+	assertAdviceOnce(t, stdout, stderr, "this command is running inside a session that uses this server")
+}
+
+// assertAdviceOnce fails unless text appears exactly once across stdout and
+// stderr together, on stdout. It holds #820: a plan's advice is read in the
+// plan, not a second time as a stderr line.
+func assertAdviceOnce(t *testing.T, stdout, stderr, text string) {
+	t.Helper()
+	if n := strings.Count(stdout, text) + strings.Count(stderr, text); n != 1 {
+		t.Errorf("%q printed %d times, want once:\nstdout:\n%s\nstderr:\n%s", text, n, stdout, stderr)
+	}
+	if !strings.Contains(stdout, text) {
+		t.Errorf("%q is not in the plan on stdout:\n%s", text, stdout)
 	}
 }
 
 // TestRestartRefusedTokenIsANoteNotAnError pins that a running server that
 // refuses the token file's content (started before the file changed) is a
-// note and the restart goes on. It matters because restarting is the cure.
+// note in the plan, printed once (#820), and the restart goes on. It matters
+// because restarting is the cure.
 func TestRestartRefusedTokenIsANoteNotAnError(t *testing.T) {
 	f, h := restartRig(t)
 	f.sessionsErr = &modelping.UnauthorizedError{Addr: "127.0.0.1:8787"}
-	_, stderr, err := f.exec(t, h, "restart", "--yes")
+	stdout, stderr, err := f.exec(t, h, "restart", "--yes")
 	if err != nil {
 		t.Fatalf("restart --yes: %v", err)
 	}
-	want := "wt-model: note: the running server refuses the token in " + f.tokenFile +
-		" \u2014 it was started before the file changed; restarting makes it read the new one"
-	if !strings.Contains(stderr, want) {
-		t.Errorf("stderr = %q, want it to contain %q", stderr, want)
+	want := "  - the running server refuses the token in " + f.tokenFile +
+		" - it was started before the file changed; restarting makes it read the new one\n"
+	if !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want it to contain %q", stdout, want)
 	}
+	assertAdviceOnce(t, stdout, stderr, "the running server refuses the token in "+f.tokenFile)
 }
 
 // TestRestartStopsAtAClosedStderr pins that a stderr whose every write fails
@@ -425,5 +442,46 @@ func TestRestartHelp(t *testing.T) {
 	}
 	if hits := staleHelpHits(stdout); len(hits) != 0 {
 		t.Errorf("restart --help names an old command: %q", hits)
+	}
+}
+
+// TestRestartRedirectedStdoutStillWarnsBeforeTheQuestion pins the one case
+// #820's "advice once, in the plan on stdout" would otherwise lose: with stdout
+// a file (not a terminal) the plan, and the warnings in it, go to the file,
+// while the y/N question is asked on the terminal. A person at the terminal
+// would be asked to restart a server their own session depends on without the
+// warning that says so, so a warning is said on stderr then, once, and the
+// plan in the file still holds it too. A buffer as stdout (every other test)
+// is not a file, so those tests keep exactly one copy.
+func TestRestartRedirectedStdoutStillWarnsBeforeTheQuestion(t *testing.T) {
+	f, h := restartRig(t)
+	f.env["WT_MODEL_URL"] = "http://127.0.0.1:8787"
+	f.answer = false
+	asWTModel(t)
+	cmd := rootCmdOver(fakeDeps, h, serveRuntime{Record: f.store})
+	file, err := os.Create(t.TempDir() + "/plan.out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	var errOut bytes.Buffer
+	cmd.SetOut(file)
+	cmd.SetErr(&errOut)
+	cmd.SetArgs([]string{"restart"})
+	_ = cmd.ExecuteContext(t.Context())
+
+	const text = "this command is running inside a session that uses this server"
+	if n := strings.Count(errOut.String(), text); n != 1 {
+		t.Errorf("stderr has the warning %d times, want once before the question:\n%s", n, errOut.String())
+	}
+	plan, rerr := os.ReadFile(file.Name())
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	if !strings.Contains(string(plan), text) {
+		t.Errorf("the plan in the redirected stdout lacks the warning:\n%s", plan)
+	}
+	if len(f.questions) != 1 {
+		t.Errorf("questions = %q, want the one question asked", f.questions)
 	}
 }

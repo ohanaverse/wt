@@ -63,10 +63,9 @@ func tokenStatusCmd(h *host, rec servestate.Store) *cobra.Command {
 			env := h.serviceEnv()
 			env.Record = rec
 			s := modelsetup.ObserveTokenStatus(cmd.Context(), env, modelsetup.TokenStatusWant{ScanTranscripts: scan})
+			// A short token is a "warning" row of the block, printed once
+			// there and not again on stderr (#820).
 			fmt.Fprint(cmd.OutOrStdout(), s.Format())
-			if s.File.Short && s.File.Fingerprint != "" {
-				fmt.Fprintln(cmd.ErrOrStderr(), "wt-model: warning: the token is shorter than 32 characters; run 'wt-model token rotate' to replace it with a generated one")
-			}
 			if reason := tokenFileProblem(s.File); reason != "" {
 				return exitcode.New(1, fmt.Errorf("no readable token file at %s: %s", s.File.Path, reason), false)
 			}

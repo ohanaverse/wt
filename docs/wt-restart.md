@@ -18,8 +18,11 @@ wt-model restart             # print the plan, ask, restart, wait for the new se
 wt-model restart --yes       # no question (a script, or a terminal-less run)
 ```
 
-The plan is printed on stdout; advice and progress go to stderr as
-`wt-model: note:` and `wt-model: warning:` lines. On success one line on stdout
+The plan is printed on stdout, and its advice with it: each warning or note
+is a line under `left alone and notes:` (a warning starts `warning: `), printed
+once and not repeated on stderr (with stdout redirected to a file, and a question to ask on the terminal, its warnings are also said on stderr before the question). Progress, and the warnings and notes of the
+restart itself, go to stderr as `wt-model: note:` and `wt-model: warning:`
+lines. On success one line on stdout
 says `wt-model: restarted: pid N, listening ADDR`. No token value appears in
 any output: the command reads the token file into the expected bearer for the
 ping and never formats it.

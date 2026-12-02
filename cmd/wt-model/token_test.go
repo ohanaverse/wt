@@ -353,18 +353,35 @@ func TestTokenRotateNoRestartPrintsTheServeCommandAndRestartsNothing(t *testing.
 }
 
 // TestTokenRotateWarnsInsideASession pins the warning for a rotate run inside
-// a session of the server, and that it never refuses. It matters because the
-// restart cuts that session's own model.
+// a session of the server: once, labeled, in the plan on stdout (#820, as
+// restart), and that it never refuses. It matters because the restart cuts
+// that session's own model.
 func TestTokenRotateWarnsInsideASession(t *testing.T) {
 	f, h := tokenRig(t)
 	f.env["WT_MODEL_URL"] = "http://127.0.0.1:8787"
-	_, stderr, err := f.exec(t, h, "token", "rotate", "--dry-run")
+	stdout, stderr, err := f.exec(t, h, "token", "rotate", "--dry-run")
 	if err != nil {
 		t.Fatalf("token rotate --dry-run: %v", err)
 	}
-	if want := "wt-model: warning: this command is running inside a session that uses this server"; !strings.Contains(stderr, want) {
-		t.Errorf("stderr = %q, want %q", stderr, want)
+	if want := "  - warning: this command is running inside a session that uses this server"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want %q", stdout, want)
 	}
+	assertAdviceOnce(t, stdout, stderr, "this command is running inside a session that uses this server")
+}
+
+// TestTokenRotateShortTokenNoteOnce pins that rotate's short-token note is in
+// the plan once and not repeated on stderr (#820). It matters because a
+// doubled line reads as two problems when both streams reach a terminal.
+func TestTokenRotateShortTokenNoteOnce(t *testing.T) {
+	f, h := tokenRig(t)
+	if err := os.WriteFile(f.tokenFile, []byte("short\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err := f.exec(t, h, "token", "rotate", "--dry-run")
+	if err != nil {
+		t.Fatalf("token rotate --dry-run: %v", err)
+	}
+	assertAdviceOnce(t, stdout, stderr, "the current token is shorter than 32 characters")
 }
 
 // TestTokenRotateScanTranscriptsFlagReachesTheScan pins that the transcript
@@ -542,22 +559,27 @@ func TestTokenStatusLooseFileIsExit0WithFingerprintNotRead(t *testing.T) {
 	}
 }
 
-// TestTokenStatusShortTokenWarnsOnStderr pins the short-token warning on
-// stderr as a wt-model: warning: line. It matters because rotate is the way
-// out and scripts read stderr for advice.
-func TestTokenStatusShortTokenWarnsOnStderr(t *testing.T) {
+// TestTokenStatusShortTokenWarnsOnce pins the short-token warning: one
+// "warning" row in the block on stdout, and nothing on stderr (#820: the
+// block is the one place it is read, as a plan's advice is). It matters
+// because rotate is the way out and a doubled line reads as two problems.
+func TestTokenStatusShortTokenWarnsOnce(t *testing.T) {
 	f, h := tokenRig(t)
 	if err := os.WriteFile(f.tokenFile, []byte("short\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, stderr, err := f.exec(t, h, "token", "status")
+	stdout, stderr, err := f.exec(t, h, "token", "status")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "wt-model: warning: the token is shorter than 32 characters; run 'wt-model token rotate' to replace it with a generated one\n"
-	if stderr != want {
-		t.Errorf("stderr = %q, want %q", stderr, want)
+	want := "warning     the token is shorter than 32 characters; wt-model token rotate replaces it with a generated one\n"
+	if !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want it to contain %q", stdout, want)
 	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want nothing", stderr)
+	}
+	assertAdviceOnce(t, stdout, stderr, "the token is shorter than 32 characters")
 }
 
 // TestTokenCommandsNeverPrintTheToken runs status and rotate (success, dry

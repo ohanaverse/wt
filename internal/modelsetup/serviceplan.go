@@ -32,7 +32,9 @@ const (
 // disproved, this one constant flips to RestartReload.
 const defaultRestartKind = RestartKickstart
 
-// Advice is one line the command prints before the plan: a warning or a note.
+// Advice is one line of the plan's advice: a warning or a note. Format lists
+// it under "left alone and notes:", a warning labeled "warning: "; that is the
+// one place the CLI prints it (#820).
 type Advice struct {
 	Warning bool
 	Text    string
@@ -412,9 +414,13 @@ func (p ServicePlan) Format() string {
 			b.WriteString("  - " + n + "\n")
 		}
 		for _, a := range p.Advice {
-			// The advice text keeps the spec's em dash for the command's
-			// stderr line; the confirm text is ASCII.
-			b.WriteString("  - " + strings.ReplaceAll(a.Text, "—", "-") + "\n")
+			// The advice text keeps the spec's em dash; the confirm text is
+			// ASCII. A warning says so: this is the only place it is printed.
+			label := ""
+			if a.Warning {
+				label = "warning: "
+			}
+			b.WriteString("  - " + label + strings.ReplaceAll(a.Text, "—", "-") + "\n")
 		}
 	}
 	return b.String()
