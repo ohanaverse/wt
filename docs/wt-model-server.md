@@ -916,7 +916,21 @@ scratch file name would load the real job. The setup and restart plans refuse
 it (`... has the Label "local.wt-model.serve", not local.wt-model.scratch, so
 launchd would load that job instead of this agent`), and `s` (start) refuses
 it too (it reads the plist then; under the default label it loads the plist as
-found, unread, as it always did).
+found, unread, as it always did). A plist rewritten after the plan was made is
+caught at the step itself: under a scratch label every bootstrap of the agent
+(the setup plan's, a restart's when the job is not loaded, and a reload's)
+re-reads the plist right before `launchctl bootstrap` and refuses one that
+cannot be read or whose own `Label` is another (`... (it changed since the
+plan), so wt does not load it; nothing was loaded: check again`); no later
+step of the plan runs. A reload reads it before its bootout too, so a plist
+changed before the reload began leaves the running server alone (`nothing was
+changed`); one changed between the bootout and the bootstrap leaves the server
+unloaded, and the recovery says to start it by hand only once the plist
+carries the scratch `Label` again. A setup plan refused after it set the
+LiteLLM pair (a key rotation or a create whose agent bootstrap comes later)
+words its recovery the same way: the by-hand `launchctl bootstrap` of the
+agent's plist is given only once that plist carries the scratch `Label`
+again. The default label's bootstraps do not re-read the plist.
 
 A scratch label still lives in this user's `gui/<uid>` domain and, unless told
 otherwise, listens on the default port: give its setup a listen address of

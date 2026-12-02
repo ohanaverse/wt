@@ -381,6 +381,200 @@ func TestAForeignLabelPlistRefusesEveryPlanThatWouldLoadIt(t *testing.T) {
 	}
 }
 
+// swapOnStep returns a progress func that, when the line for the given step
+// is printed (the moment after the plan was built and confirmed, right before
+// that step runs), rewrites the scratch plist as a managed copy of the real
+// agent's plist: its own Label is local.wt-model.serve.
+func swapOnStep(f *fakeEnv, step string) func(string) {
+	return func(line string) {
+		if line == step || strings.HasSuffix(line, ": "+step) {
+			f.putFile(lbScratchPlist, string(RenderAgentPlist(plSpec())), 0o644)
+		}
+	}
+}
+
+// bootstrapped reports whether any Launchd.Bootstrap call was made.
+func bootstrapped(f *fakeEnv) bool { return f.called("Launchd.Bootstrap") }
+
+// TestABootstrapRechecksThePlistsOwnLabel pins #822: under a scratch label,
+// every bootstrap of the agent (the setup plan's, the restart's when the job
+// is not loaded, and the reload's) re-reads the plist right before launchctl
+// bootstrap and refuses a plist whose own Label is not the scratch label,
+// calling no Bootstrap and running no later step. The plist is swapped after
+// the plan was built (at the progress line of the step), so only this
+// apply-time check can catch it. A reload checks before its bootout too, so a
+// plist swapped before the reload began leaves the running server alone;
+// swapped between the bootout and the bootstrap, the server is left unloaded
+// and the recovery says to check the plist before starting it by hand. A
+// setup plan refused after its pair step was set (a key rotation with a plist
+// change) likewise gives the by-hand bootstrap only once the plist carries the
+// scratch Label again, never a bare bootstrap of the refused file. Under
+// the default label the plist is not re-read: the bootstrap goes ahead as it
+// always did. It matters because launchd names the job from the plist's own
+// Label, so a scratch run would otherwise load the real local.wt-model.serve.
+func TestABootstrapRechecksThePlistsOwnLabel(t *testing.T) {
+	ctx := context.Background()
+
+	// Setup: a listen change on a loaded scratch agent writes the plist,
+	// boots the job out and bootstraps it; the swap lands after the write.
+	f := apEnv(t)
+	f.label = lbScratch
+	f.env["PATH"] = plPATH
+	f.files[plBinary], f.modes[plBinary] = []byte("bin"), 0o755
+	f.plistInfo = litellm.ProxyPlistInfo{Path: plLiteLLM, Port: 4000, EnvNames: []string{"LITELLM_MASTER_KEY"}}
+	f.bootstrapPID = 4123
+	f.listenerFromJob = true
+	p, err := BuildPlan(Observe(ctx, scratchEnv(f), ObserveOptions{}), Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}})
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	if r := Apply(ctx, scratchEnv(f), p, nil); r.Err != nil {
+		t.Fatalf("Apply: %v", r.Err)
+	}
+	p, err = BuildPlan(Observe(ctx, scratchEnv(f), ObserveOptions{ListenPort: 8788}),
+		Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{Listen: "127.0.0.1:8788"}})
+	if err != nil {
+		t.Fatalf("BuildPlan (listen change): %v", err)
+	}
+	f.calls = nil
+	r := Apply(ctx, scratchEnv(f), p, swapOnStep(f, "load the LaunchAgent"))
+	if r.Err == nil || !strings.Contains(r.Err.Error(), "not "+lbScratch) || !strings.Contains(r.Err.Error(), "nothing was loaded") {
+		t.Errorf("setup: err %v, want the label refusal", r.Err)
+	}
+	if r.Failed == nil || r.Failed.Kind != StepBootstrap {
+		t.Errorf("setup: failed step %+v, want the bootstrap", r.Failed)
+	}
+	if bootstrapped(f) {
+		t.Errorf("setup: bootstrapped anyway: %q", launchdCalls(f))
+	}
+	for _, s := range r.Done {
+		if s.Kind == StepWait || s.Kind == StepConfig {
+			t.Errorf("setup: a later step ran: %+v", s)
+		}
+	}
+
+	// Setup, pair already set: a key rotation with a plist change sets the
+	// pair before the agent's bootstrap, so the refusal leaves the pair ahead
+	// of the server and Recovery speaks. It must not hand the user a bare
+	// bootstrap of the plist just refused (that loads the real job): the
+	// bootstrap is given only once the plist carries the scratch Label again.
+	f = rotEnv(t)
+	f.label = lbScratch
+	p = mustPlan(t, rotateState(), Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{LiteLLM: LiteLLMRotateKey}})
+	spec := plSpec()
+	spec.Label = lbScratch
+	p.Agent = &spec
+	var steps []Step
+	for _, s := range p.Steps {
+		if s.Kind == StepKickstart {
+			steps = append(steps,
+				Step{Kind: StepPlist, Path: lbScratchPlist},
+				Step{Kind: StepBootout, Path: lbScratchPlist},
+				Step{Kind: StepBootstrap, Path: lbScratchPlist})
+			continue
+		}
+		steps = append(steps, s)
+	}
+	p.Steps = steps
+	r = Apply(ctx, scratchEnv(f), p, swapOnStep(f, "load the LaunchAgent"))
+	if r.Failed == nil || r.Failed.Kind != StepBootstrap || !f.called("Config.SetPair") {
+		t.Fatalf("setup (pair set): failed %+v err %v, want the bootstrap refused after the pair was set", r.Failed, r.Err)
+	}
+	if r.Err == nil || !strings.Contains(r.Err.Error(), "not "+lbScratch) {
+		t.Errorf("setup (pair set): err %v, want the label refusal", r.Err)
+	}
+	if f.called("Launchd.Bootstrap " + lbScratchPlist) {
+		t.Errorf("setup (pair set): bootstrapped anyway: %q", launchdCalls(f))
+	}
+	bare := "`launchctl bootstrap gui/501 " + lbScratchPlist + "`"
+	gate := "once " + lbScratchPlist + " carries the Label " + lbScratch + " again"
+	if i := strings.Index(r.Recovery, bare); i >= 0 && !strings.Contains(r.Recovery[:i], gate) {
+		t.Errorf("setup (pair set): Recovery %q gives a bare bootstrap of the refused plist", r.Recovery)
+	}
+	if !strings.Contains(r.Recovery, gate) || !strings.Contains(r.Recovery, bare) {
+		t.Errorf("setup (pair set): Recovery %q, want the bootstrap only %s", r.Recovery, gate)
+	}
+
+	// scratchService is a loaded (or not) scratch agent with its own plist.
+	scratchService := func(loaded bool) *fakeEnv {
+		f := applyServiceFake(t)
+		f.label = lbScratch
+		delete(f.files, plAgentPath)
+		job := f.jobs[AgentLabel]
+		delete(f.jobs, AgentLabel)
+		if loaded {
+			f.jobs[lbScratch] = job
+		}
+		f.putFile(lbScratchPlist, string(RenderAgentPlist(AgentSpec{Label: lbScratch, Binary: plBinary, Listen: DefaultListen, TokenFile: plLocalTok, Path: plPATH, Home: plHome})), 0o600)
+		return f
+	}
+	servicePlan := func(f *fakeEnv, reload bool, want RestartKind) ServicePlan {
+		t.Helper()
+		plan, err := BuildServicePlan(ObserveService(ctx, scratchEnv(f), ServiceObserve{}), ServiceWant{Op: OpRestart, Reload: reload})
+		if err != nil {
+			t.Fatalf("BuildServicePlan: %v", err)
+		}
+		if plan.Restart != want {
+			t.Fatalf("restart kind %s, want %s", plan.Restart, want)
+		}
+		return plan
+	}
+
+	// Restart of a job that is not loaded: a bootstrap.
+	f = scratchService(false)
+	res := ApplyService(ctx, scratchEnv(f), servicePlan(f, false, RestartBootstrap), swapOnStep(f, "load the LaunchAgent"))
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "not "+lbScratch) {
+		t.Errorf("restart (bootstrap): err %v, want the label refusal", res.Err)
+	}
+	if bootstrapped(f) || len(res.Done) != 0 {
+		t.Errorf("restart (bootstrap): calls %q, done %+v, want no bootstrap and no step done", launchdCalls(f), res.Done)
+	}
+
+	// Reload, swapped before the bootout: nothing is unloaded.
+	f = scratchService(true)
+	res = ApplyService(ctx, scratchEnv(f), servicePlan(f, true, RestartReload), swapOnStep(f, "unload the LaunchAgent"))
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "not "+lbScratch) || !strings.Contains(res.Err.Error(), "nothing was changed") {
+		t.Errorf("reload (before the bootout): err %v, want the label refusal", res.Err)
+	}
+	if bootstrapped(f) || f.called("Launchd.Bootout") || res.Changed {
+		t.Errorf("reload (before the bootout): calls %q changed %t, want no bootout and no bootstrap", launchdCalls(f), res.Changed)
+	}
+
+	// Reload, swapped after the bootout: the server stays unloaded.
+	f = scratchService(true)
+	res = ApplyService(ctx, scratchEnv(f), servicePlan(f, true, RestartReload), swapOnStep(f, "load the LaunchAgent"))
+	if res.Err == nil || !strings.Contains(res.Err.Error(), "not "+lbScratch) || !strings.Contains(res.Err.Error(), "nothing was loaded") {
+		t.Errorf("reload (after the bootout): err %v, want the label refusal", res.Err)
+	}
+	if bootstrapped(f) || !f.called("Launchd.Bootout "+lbScratch) {
+		t.Errorf("reload (after the bootout): calls %q, want the bootout and no bootstrap", launchdCalls(f))
+	}
+	if res.Failed == nil || res.Failed.Kind != StepBootstrap || !strings.Contains(res.Recovery, lbScratch) {
+		t.Errorf("reload (after the bootout): failed %+v recovery %q, want the bootstrap and a recovery naming the label", res.Failed, res.Recovery)
+	}
+	if f.releaseCalls != f.shieldCalls {
+		t.Errorf("reload (after the bootout): shield taken %d, lifted %d", f.shieldCalls, f.releaseCalls)
+	}
+
+	// The default label does not re-read: a plist with another Label inside
+	// is bootstrapped as found.
+	f = applyServiceFake(t)
+	f.jobs[AgentLabel] = LaunchdJob{}
+	plan, err := BuildServicePlan(ObserveService(ctx, f.Env(), ServiceObserve{}), ServiceWant{Op: OpRestart})
+	if err != nil || plan.Restart != RestartBootstrap {
+		t.Fatalf("default label: plan %s, err %v, want a bootstrap", plan.Restart, err)
+	}
+	other := string(RenderAgentPlist(AgentSpec{Label: lbScratch, Binary: plBinary, Listen: DefaultListen, TokenFile: plLocalTok, Path: plPATH, Home: plHome}))
+	res = ApplyService(ctx, f.Env(), plan, func(line string) {
+		if line == "load the LaunchAgent" {
+			f.putFile(plAgentPath, other, 0o600)
+		}
+	})
+	if res.Err != nil || !f.called("Launchd.Bootstrap "+plAgentPath) {
+		t.Errorf("default label: err %v calls %q, want the bootstrap", res.Err, launchdCalls(f))
+	}
+}
+
 // TestABadLabelReachesNoLaunchdJob pins that a WT_MODEL_LABEL DefaultEnv
 // refused stops everything before launchctl: Observe reports the platform
 // unusable with the variable named, the local and restart plans are refused,

@@ -167,6 +167,12 @@ func applyServiceSteps(ctx context.Context, env Env, p ServicePlan, progress fun
 				return fail(s, err)
 			}
 		case s.Kind == StepBootstrap && p.Restart == RestartBootstrap:
+			if why := agentLabelChanged(env, s.Path); why != "" {
+				// No by-hand recovery: it would load the plist just refused.
+				r.Failed = &s
+				r.Err = fmt.Errorf("%s: %w", stepLabel(s), labelChangedError(why, "nothing was loaded"))
+				return r
+			}
 			r.Changed = true
 			if err := env.Launchd.Bootstrap(ctx, s.Path); err != nil {
 				return fail(s, err)
@@ -254,6 +260,14 @@ func applyReload(ctx context.Context, env Env, p ServicePlan, progress func(stri
 	}
 
 	progress(stepLabel(outStep))
+	// The bootstrap re-reads the plist's own Label (#822); reading it before
+	// the bootout too means a plist changed since the plan leaves the running
+	// server alone instead of unloaded.
+	if why := agentLabelChanged(env, p.PlistPath); why != "" {
+		r.Err = fmt.Errorf("%s: %w", stepLabel(inStep), labelChangedError(why, "nothing was changed"))
+		lift()
+		return r
+	}
 	last("bootout starting", "if the server is gone: "+byHandStart)
 	check := "check with: launchctl print gui/" + uid + "/" + env.ServeLabel() + "; if it is gone, start it by hand: " + byHandStart
 	warning, issued, err := reloadBootout(ctx2, env)
@@ -285,6 +299,15 @@ func applyReload(ctx context.Context, env Env, p ServicePlan, progress func(stri
 	r.Done = append(r.Done, outStep)
 
 	progress(stepLabel(inStep))
+	if why := agentLabelChanged(env, p.PlistPath); why != "" {
+		r.Failed = &inStep
+		r.Err = fmt.Errorf("%s: %w", stepLabel(inStep), labelChangedError(why, "nothing was loaded"))
+		r.Recovery = "the server is unloaded: once " + p.PlistPath + " carries the Label " + env.ServeLabel() + " again, start it by hand: " + byHandStart
+		last("bootstrap refused, the plist's Label changed, the server is unloaded", r.Recovery)
+		progress(r.Recovery)
+		lift()
+		return r
+	}
 	deadline := env.Host.Now().Add(BootstrapRetryWindow)
 	var berr error
 	for {
