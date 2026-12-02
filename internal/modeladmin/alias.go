@@ -287,16 +287,26 @@ func AliasTargetsEqual(cfg *config.Config, id string, targets []config.AliasTarg
 	return slices.Equal(have, want)
 }
 
-// effectiveTargets is ts with every omitted order filled in with the 1-based
-// position, sorted by (order, model) so that the list order among equal
-// orders is gone.
-func effectiveTargets(ts []config.AliasTarget) []config.AliasTarget {
+// filledOrders is ts with every omitted order filled with its 1-based
+// position, in a new slice in ts's own order: the one reading of an omitted
+// order for the edits (ResolveRequest), the sync (SyncFrom, syncSource,
+// SyncPlan), the review rows (TargetReviews) and the comparisons
+// (effectiveTargets).
+func filledOrders(ts []config.AliasTarget) []config.AliasTarget {
 	out := slices.Clone(ts)
 	for i := range out {
 		if out[i].Order < 1 {
 			out[i].Order = i + 1
 		}
 	}
+	return out
+}
+
+// effectiveTargets is ts with every omitted order filled in with the 1-based
+// position, sorted by (order, model) so that the list order among equal
+// orders is gone.
+func effectiveTargets(ts []config.AliasTarget) []config.AliasTarget {
+	out := filledOrders(ts)
 	slices.SortFunc(out, func(a, b config.AliasTarget) int {
 		if c := cmp.Compare(a.Order, b.Order); c != 0 {
 			return c
@@ -816,8 +826,11 @@ func AliasOverrideNote(cfg *config.Config, r AliasRequest) string {
 	if derived.Source == windows.SourceDefault {
 		// The limiting target states no window: its 262,144 is a guess, so the
 		// note says so and points at the fix instead of calling it the target's.
-		return fmt.Sprintf("%s: %s is above the default %s that target %s rests on (it states no window); if it holds more, set it with `wt-model model edit %s --context-window N`",
-			r.ID, groupDigits(a.ContextWindow), groupDigits(derived.Tokens), limiting, limiting)
+		// The Aliases tab shows the same note and has no flags, so the fix
+		// names both places a model's window is set, neither as a command line
+		// to type.
+		return fmt.Sprintf("%s: %s is above the default %s that target %s rests on (it states no window); if it holds more, set that model's context window in the Models tab form or with `wt-model model edit`",
+			r.ID, groupDigits(a.ContextWindow), groupDigits(derived.Tokens), limiting)
 	}
 	return fmt.Sprintf("%s: %s is above target %s at %s; a session may compact too late on it",
 		r.ID, groupDigits(a.ContextWindow), limiting, groupDigits(derived.Tokens))

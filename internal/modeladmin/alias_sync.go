@@ -15,18 +15,6 @@ import (
 // show a diff and to build the request whose Approved and ApprovedFrom lists
 // bind the write.
 
-// filledOrders is ts with every omitted order filled with its 1-based
-// position, in a new slice.
-func filledOrders(ts []config.AliasTarget) []config.AliasTarget {
-	out := slices.Clone(ts)
-	for i := range out {
-		if out[i].Order < 1 {
-			out[i].Order = i + 1
-		}
-	}
-	return out
-}
-
 // lowestGroup is the targets of cur (orders filled) that share the lowest
 // order, in list order, and that order. ok is false for an empty list.
 func lowestGroup(cur []config.AliasTarget) (group []config.AliasTarget, order int, ok bool) {

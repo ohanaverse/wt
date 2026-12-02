@@ -939,6 +939,51 @@ func TestAliasesTabReadsScoresOnceInACommand(t *testing.T) {
 	}
 }
 
+// TestAliasesTabUpdateNeverReadsScores pins that Update itself never calls
+// the Scores dep, whatever the keys: a tab switch away and back, opening the
+// targets screen, moving on it, leaving it and r only return commands, and
+// the scores are read when the read command runs, once. A scores read in
+// Update would block the screen on a file and the catalog at every key.
+func TestAliasesTabUpdateNeverReadsScores(t *testing.T) {
+	tm := newTabMachine(t, aliasReviewRegistry)
+	am := reviewMachine()
+	m := aliasEditor(t, tm, am, 120, 24)
+	if am.scoreReads != 1 {
+		t.Fatalf("scoreReads after the first load = %d, want 1", am.scoreReads)
+	}
+	m = selectAlias(t, m, "alias/review")
+	update := func(k string) tea.Cmd {
+		t.Helper()
+		next, cmd := m.Update(keyMsg(k))
+		m = next.(*model)
+		return cmd
+	}
+	update("tab")
+	for i := 0; i < 3 && m.tab != TabAliases; i++ {
+		update("tab")
+	}
+	if m.tab != TabAliases {
+		t.Fatalf("tab did not come back to the Aliases tab: tab = %d", m.tab)
+	}
+	update("t")
+	if m.aliases.phase != aliasesTargets {
+		t.Fatalf("t should open the targets screen: phase = %d", m.aliases.phase)
+	}
+	update("down")
+	update("esc")
+	refresh := update("r")
+	if am.scoreReads != 1 {
+		t.Errorf("scoreReads after the keys = %d, want 1: Update read the scores", am.scoreReads)
+	}
+	if refresh == nil {
+		t.Fatal("r returned no read command")
+	}
+	m = runCmd(t, m, refresh)
+	if am.scoreReads != 2 {
+		t.Errorf("scoreReads after r's command = %d, want 2", am.scoreReads)
+	}
+}
+
 // TestAliasFormSaveSetsTheShrinkGuard pins the in-lock shrink re-check on a
 // tab write: the shrink question approves 262144 to 131072, another program
 // then lowers openrouter/small to 65536, and y must be refused under the lock
@@ -1015,7 +1060,10 @@ func plainAliasRequest(id string, targets ...string) modeladmin.AliasRequest {
 // name the command's flags (KeepStoredTargets' for an alias that vanished or
 // is malformed, stillMalformed's after a rewrite, the target parser's) through
 // formSaveError: the tab has no flags, so the text must name the tab's keys
-// instead, and never --target, --context-window or --force.
+// instead, and never --target, --context-window or --force. Each remedy is
+// pinned whole (a fault outside the targets says restating them cannot
+// repair it and to remove it with d; a rewrite still malformed says to remove
+// it with d and add it again), so a remedy reworded only in part fails here.
 func TestFormSaveErrorSpeaksTheTabsWords(t *testing.T) {
 	const reg = aliasTabRegistry + `
 [[aliases]]
@@ -1054,14 +1102,14 @@ context_window = "big"
 	_, parseErr := modeladmin.ParseAliasTargets(cfg, []string{"openrouter/nope:3"})
 	for name, c := range map[string]struct {
 		err  error
-		want string
+		want []string
 	}{
-		"vanished":                {keep("alias/gone"), "add it with n"},
-		"malformed targets":       {keep("alias/badtarget"), "open it with enter to repair it"},
-		"malformed elsewhere":     {keep("alias/badkey"), "remove it with d"},
-		"still malformed":         {set("alias/badkey"), "remove it with d"},
-		"still malformed, window": {set("alias/badwindow"), "set the window field"},
-		"the parser":              {parseErr, "target openrouter/nope:3"},
+		"vanished":                {keep("alias/gone"), []string{"add it with n"}},
+		"malformed targets":       {keep("alias/badtarget"), []string{"open it with enter to repair it"}},
+		"malformed elsewhere":     {keep("alias/badkey"), []string{"which restating its targets cannot repair: edit the alias in ", ", or remove it with d"}},
+		"still malformed":         {set("alias/badkey"), []string{"remove it with d and add it again"}},
+		"still malformed, window": {set("alias/badwindow"), []string{"set the window field"}},
+		"the parser":              {parseErr, []string{"target openrouter/nope:3"}},
 	} {
 		if c.err == nil {
 			t.Fatalf("%s: no error to map", name)
@@ -1072,8 +1120,10 @@ context_window = "big"
 				t.Errorf("%s: %q names %q, which the tab has not got (from %q)", name, got, flag, c.err)
 			}
 		}
-		if !strings.Contains(got, c.want) {
-			t.Errorf("%s: %q, want %q in it (from %q)", name, got, c.want, c.err)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q, want %q in it (from %q)", name, got, w, c.err)
+			}
 		}
 	}
 	if tm.text(t) != reg {

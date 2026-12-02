@@ -51,12 +51,7 @@ func ResolveRequest(cfg *config.Config, r AliasRequest) (AliasRequest, error) {
 	if err != nil {
 		return r, err
 	}
-	cur := slices.Clone(kept.Targets)
-	for i := range cur {
-		if cur[i].Order < 1 {
-			cur[i].Order = i + 1
-		}
-	}
+	cur := filledOrders(kept.Targets)
 	changed := fmt.Errorf("alias %s changed since the diff was made; nothing was changed", r.ID)
 	if r.ApprovedFrom != nil && !slices.Equal(effectiveTargets(cur), effectiveTargets(r.ApprovedFrom)) {
 		return r, changed
@@ -164,9 +159,10 @@ func AddTarget(spec string) AliasEdit {
 	}
 }
 
-// RemoveTarget is the edit that drops model from the alias. It refuses a model
-// the alias does not hold. Removing the only target is not its refusal: it
-// returns the empty list and CheckAlias refuses it in the writer's words.
+// RemoveTarget is the edit that drops model from the alias, returning the rest
+// in (order, position) order (byOrder). It refuses a model the alias does not
+// hold. Removing the only target is not its refusal: it returns the empty list
+// and CheckAlias refuses it in the writer's words.
 func RemoveTarget(model string) AliasEdit {
 	return func(_ *config.Config, id string, cur []config.AliasTarget) ([]config.AliasTarget, error) {
 		i := targetIndex(cur, model)
@@ -174,7 +170,7 @@ func RemoveTarget(model string) AliasEdit {
 			return nil, fmt.Errorf("target %s is not in %s", model, id)
 		}
 		out := slices.Clone(cur)
-		return slices.Delete(out, i, i+1), nil
+		return byOrder(slices.Delete(out, i, i+1)), nil
 	}
 }
 

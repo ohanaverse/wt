@@ -106,8 +106,10 @@ func TestAliasOverrideNote(t *testing.T) {
 				t.Errorf("%s: a default target is a window at 262,144 and 262,145 is above it", name)
 			}
 			// The default is a guess, so the note says the target states no
-			// window and names the fix, never "above target X at 262,144".
-			if w := "alias/x: 262,145 is above the default 262,144 that target openrouter/unknown rests on (it states no window); if it holds more, set it with `wt-model model edit openrouter/unknown --context-window N`"; got != w {
+			// window and names the fix, never "above target X at 262,144". The
+			// fix is worded for both the CLI and the Aliases tab, which shows
+			// the same note and has no flags to pass.
+			if w := "alias/x: 262,145 is above the default 262,144 that target openrouter/unknown rests on (it states no window); if it holds more, set that model's context window in the Models tab form or with `wt-model model edit`"; got != w {
 				t.Errorf("%s: note = %q, want %q", name, got, w)
 			}
 			continue

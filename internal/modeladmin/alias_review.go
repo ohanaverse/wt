@@ -1,7 +1,6 @@
 package modeladmin
 
 import (
-	"slices"
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
@@ -65,13 +64,7 @@ func TargetReviews(cfg *config.Config, aliasID string, j scores.Joiner) []Target
 	if !ok {
 		return nil
 	}
-	targets := slices.Clone(cfg.AliasTargets(a))
-	for i := range targets {
-		if targets[i].Order < 1 {
-			targets[i].Order = i + 1
-		}
-	}
-	slices.SortStableFunc(targets, func(x, y config.AliasTarget) int { return x.Order - y.Order })
+	targets := byOrder(filledOrders(cfg.AliasTargets(a)))
 	aliasWindow, _ := windows.Alias(cfg, a)
 
 	out := make([]TargetReview, 0, len(targets))

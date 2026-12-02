@@ -258,3 +258,48 @@ func TestTargetReviewsResolvesARedirect(t *testing.T) {
 		}
 	}
 }
+
+// TestTargetReviewsGatesTheAssessmentOnAMatchedScoredRow pins the other two
+// halves of the Label/Confidence gate (the listed-only entry is the third):
+// a row the catalog did not match and a matched row the file did not score
+// carry no label and no confidence even when the joiner hands back an entry
+// that has them, so the review never puts an assessment beside a "-" tier.
+func TestTargetReviewsGatesTheAssessmentOnAMatchedScoredRow(t *testing.T) {
+	scratchRegistry(t, reviewRegistry)
+	cfg := loadCfg(t)
+	entry := scores.Entry{Display: "S44", Label: "standard", Confidence: "high"}
+	for name, joined := range map[string]scores.Joined{
+		"unmatched":           {Scored: true, Entry: entry},
+		"matched, not scored": {Matched: true, Entry: entry},
+	} {
+		j := func(string, string) scores.Joined { return joined }
+		rows := TargetReviews(cfg, "alias/main", j)
+		if len(rows) == 0 {
+			t.Fatalf("%s: no rows", name)
+		}
+		for _, r := range rows {
+			if r.Score != "-" || r.Label != "" || r.Confidence != "" {
+				t.Errorf("%s: %s: score %q label %q confidence %q, want a bare \"-\"", name, r.Model, r.Score, r.Label, r.Confidence)
+			}
+		}
+	}
+}
+
+// TestTargetReviewsOfARedirectToAMissingAlias pins that a redirect whose
+// target alias is gone gives no rows and does not panic: the screen draws
+// this on every frame of a registry the operator may be repairing, and there
+// are no targets to review.
+func TestTargetReviewsOfARedirectToAMissingAlias(t *testing.T) {
+	scratchRegistry(t, reviewRegistry+`
+[[aliases]]
+id = "alias/dangling"
+redirect_to = "alias/gone"
+`)
+	cfg := loadCfg(t)
+	if _, ok := cfg.AliasByID("alias/dangling"); !ok {
+		t.Fatal("the registry did not load alias/dangling; the case proves nothing")
+	}
+	if rows := TargetReviews(cfg, "alias/dangling", stubJoiner); len(rows) != 0 {
+		t.Errorf("rows = %+v, want none", rows)
+	}
+}

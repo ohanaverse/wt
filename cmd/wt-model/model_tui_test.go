@@ -222,7 +222,9 @@ func TestBareWtModelStillPrintsHelp(t *testing.T) {
 // `wt-model model list` cannot disagree) and says why in one line that never
 // starts with "scores: ": the scores problem first, else the first identity
 // note, else the first scores note, else nothing. The host leaves the clock
-// to the tab's default (time.Now).
+// to the tab's default (time.Now): Now stays nil. Building the deps reads
+// nothing; each Scores call reads the catalog and the scores file once, so
+// the tab's one call per read command is one read of each.
 func TestAliasDepsScoresComeFromTheHostLoaders(t *testing.T) {
 	cat, problems, err := identity.ParseShipped([]byte(identityShipped))
 	if err != nil || len(problems) != 0 {
@@ -242,10 +244,20 @@ func TestAliasDepsScoresComeFromTheHostLoaders(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			h := testHost()
-			h.identityLoad = func() identity.Loaded { return c.loaded }
-			h.scoresLoad = func(*identity.Catalog) scores.Result { return c.res }
+			var idReads, scoreReads int
+			h.identityLoad = func() identity.Loaded { idReads++; return c.loaded }
+			h.scoresLoad = func(*identity.Catalog) scores.Result { scoreReads++; return c.res }
 			d := h.aliasDeps(servestate.Store{})
+			if d.Now != nil {
+				t.Error("the host set AliasDeps.Now; it leaves the clock to the tab's default")
+			}
+			if idReads != 0 || scoreReads != 0 {
+				t.Errorf("building the deps read the catalog %d and the scores %d times, want 0", idReads, scoreReads)
+			}
 			join, note := d.Scores(context.Background())
+			if idReads != 1 || scoreReads != 1 {
+				t.Errorf("one Scores call read the catalog %d and the scores %d times, want 1 each", idReads, scoreReads)
+			}
 			if note != c.want {
 				t.Errorf("note = %q, want %q", note, c.want)
 			}

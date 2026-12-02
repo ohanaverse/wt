@@ -435,6 +435,36 @@ func TestSyncRefusesWhenTheDestinationVanishedAfterTheDiff(t *testing.T) {
 	}
 }
 
+// TestSyncRefusesWhenTheSourceVanishedAfterTheDiff pins the lock-time
+// refusal for a source another program removed, or turned into a redirect,
+// between the diff and y: SyncFrom reads the source again under the lock and
+// refuses it in its own words, which the tab shows on the list after "not
+// saved: ", and the registry keeps what that program left. Writing the
+// approved list anyway would sync from an alias that no longer holds it.
+func TestSyncRefusesWhenTheSourceVanishedAfterTheDiff(t *testing.T) {
+	proBlock := "[[aliases]]\nid = \"alias/open-pro\"\ntargets = [\n    { model = \"ollama/b\", order = 1 },\n    { model = \"ollama/c\", order = 1 },\n    { model = \"openrouter/y\", order = 2 },\n]\n"
+	for name, c := range map[string]struct{ old, new, want string }{
+		"removed":    {`id = "alias/open-pro"`, `id = "alias/elsewhere"`, "alias alias/open-pro cannot be a sync source: it does not exist"},
+		"a redirect": {proBlock, "[[aliases]]\nid = \"alias/open-pro\"\nredirect_to = \"alias/open-flash\"\n", "alias alias/open-pro cannot be a sync source: it is a redirect to alias/open-flash"},
+	} {
+		tm := newTabMachine(t, syncTabRegistry)
+		m := aliasEditor(t, tm, defaultAliasMachine(), 120, 24)
+		m = openDiff(t, m, "alias/claude-opus", "alias/open-pro")
+		changed := strings.Replace(syncTabRegistry, c.old, c.new, 1)
+		if changed == syncTabRegistry {
+			t.Fatalf("%s: fixture text not found", name)
+		}
+		writeFileT(t, tm.registry, changed)
+		m = press(t, m, "y")
+		if st := m.aliases.status; m.aliases.phase != aliasesList || st != "not saved: "+c.want {
+			t.Errorf("%s: phase = %d, status = %q; want the list with %q", name, m.aliases.phase, st, "not saved: "+c.want)
+		}
+		if tm.text(t) != changed || m.registryChanged {
+			t.Errorf("%s: the refused sync must leave the other program's registry as it was", name)
+		}
+	}
+}
+
 // TestSyncShrinkAddsTheSentence pins the window question for a sync: a source
 // whose target has a smaller window puts the command's shrink sentence on the
 // diff screen itself, nothing is written until y, and y writes it (the shrink

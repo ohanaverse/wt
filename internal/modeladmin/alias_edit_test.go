@@ -2,6 +2,7 @@ package modeladmin
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -382,6 +383,23 @@ func TestRemoveTarget(t *testing.T) {
 	}
 }
 
+// TestRemoveTargetReturnsOrderOrder pins that RemoveTarget returns its list in
+// (order, position) order, as AddTarget and MoveTarget do (byOrder): the
+// stored list it is handed need not be sorted (KeepStoredTargets keeps the
+// file's row order), and the three per-target edits must agree on the order
+// they hand the writer.
+func TestRemoveTargetReturnsOrderOrder(t *testing.T) {
+	cur := targets("openrouter/small", 2, "openrouter/big", 1, "openrouter/spare", 3, "openrouter/unknown", 1)
+	got, err := RemoveTarget("openrouter/spare")(nil, "alias/x", cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := targets("openrouter/big", 1, "openrouter/unknown", 1, "openrouter/small", 2)
+	if !slices.Equal(got, want) {
+		t.Errorf("Targets = %v, want %v", got, want)
+	}
+}
+
 // TestMoveTargetAllowsGapsAndMerges pins that a move changes one target's
 // order and nothing else: a gap (small to 3) and a merge into an existing
 // group (small to 1) are both sound, an order below 1 is refused in words the
@@ -472,5 +490,86 @@ func TestResolveRequestApprovedFrom(t *testing.T) {
 	}
 	if _, err := ResolveRequest(cfg, AliasRequest{ID: "alias/pair", Edit: appendUnknown(nil, nil)}); err != nil {
 		t.Errorf("an unset ApprovedFrom was checked: %v", err)
+	}
+}
+
+// spellingRegistry is editRegistry plus two aliases whose rows mix the two
+// spellings: alias/t stores big and small bare (orders 1 and 2 by position)
+// and spare with order = 3; alias/eq stores a group of order 1 (big bare,
+// small with its order) and spare bare at position 3.
+const spellingRegistry = editRegistry + `
+[[aliases]]
+id = "alias/t"
+targets = [
+    { model = "openrouter/big" },
+    { model = "openrouter/small" },
+    { model = "openrouter/spare", order = 3 },
+]
+
+[[aliases]]
+id = "alias/eq"
+targets = [
+    { model = "openrouter/big" },
+    { model = "openrouter/small", order = 1 },
+    { model = "openrouter/spare" },
+]
+`
+
+// rowSpelling is a target row as the file will spell it: the model, then
+// ":order" when the row carries an order key.
+func rowSpelling(rows []map[string]any) []string {
+	var out []string
+	for _, row := range rows {
+		s := row["model"].(string)
+		if o, ok := row["order"]; ok {
+			s += ":" + strconv.Itoa(o.(int))
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// TestWriteRowsSpelling pins the order-spelling rule of an Edit request's
+// rows: a row whose stored row has no order key stays bare exactly when its
+// position in the new list still equals its order (what an omitted order
+// reads as), every other row gets its order written, and a plain request
+// writes its targets as given. Over inserts, removals, reorders and
+// equal-order groups: a bare row that moved off its position without an
+// order key would silently take a different order on the next read, and one
+// that gained a key the edit never touched would churn the file.
+func TestWriteRowsSpelling(t *testing.T) {
+	scratchRegistry(t, spellingRegistry)
+	cfg := loadCfg(t)
+	d, err := config.ReadRegistryDoc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		id   string
+		edit AliasEdit
+		want []string
+	}{
+		"insert at the front":         {"alias/t", AddTarget("openrouter/unknown:1"), []string{"openrouter/big", "openrouter/unknown:1", "openrouter/small:2", "openrouter/spare:3"}},
+		"insert at the end":           {"alias/t", AddTarget("openrouter/unknown"), []string{"openrouter/big", "openrouter/small", "openrouter/spare:3", "openrouter/unknown:3"}},
+		"remove the first":            {"alias/t", RemoveTarget("openrouter/big"), []string{"openrouter/small:2", "openrouter/spare:3"}},
+		"remove the last":             {"alias/t", RemoveTarget("openrouter/spare"), []string{"openrouter/big", "openrouter/small"}},
+		"reorder to the end":          {"alias/t", MoveTarget("openrouter/big", 4), []string{"openrouter/small:2", "openrouter/spare:3", "openrouter/big:4"}},
+		"reorder, bare rows stay put": {"alias/t", MoveTarget("openrouter/spare", 2), []string{"openrouter/big", "openrouter/small", "openrouter/spare:2"}},
+		"group: join it":              {"alias/eq", MoveTarget("openrouter/spare", 1), []string{"openrouter/big", "openrouter/small:1", "openrouter/spare:1"}},
+		"group: bare at its position": {"alias/eq", AddTarget("openrouter/unknown:3"), []string{"openrouter/big", "openrouter/small:1", "openrouter/spare", "openrouter/unknown:3"}},
+		"group: remove a member":      {"alias/eq", RemoveTarget("openrouter/small"), []string{"openrouter/big", "openrouter/spare:3"}},
+	} {
+		r, err := ResolveRequest(cfg, AliasRequest{ID: tc.id, Edit: tc.edit})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got := rowSpelling(r.writeRows(d)); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: rows = %v, want %v", name, got, tc.want)
+		}
+	}
+	plain := AliasRequest{ID: "alias/t", Targets: targets("openrouter/big", 1, "openrouter/small", 2)}
+	if got, want := rowSpelling(plain.writeRows(d)), []string{"openrouter/big:1", "openrouter/small:2"}; !slices.Equal(got, want) {
+		t.Errorf("plain request: rows = %v, want %v (written as given)", got, want)
 	}
 }

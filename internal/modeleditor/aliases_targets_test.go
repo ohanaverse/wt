@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
@@ -451,13 +452,17 @@ func TestTargetsScreenKeysMoveEscAndQuit(t *testing.T) {
 
 // TestTargetsScreenFallsBackWhenTheAliasVanishes pins the re-read while the
 // screen is open: the table is built again from al.targetsID, and when
-// another program has removed the alias, or made it a redirect, the screen
-// goes back to the list and says why, instead of reviewing targets that are
-// no longer there.
+// another program has removed the alias, made it a redirect or malformed it,
+// or the re-read could not load the registry at all, the screen goes back to
+// the list and says why, instead of reviewing targets that are no longer
+// there (or that nobody could read).
 func TestTargetsScreenFallsBackWhenTheAliasVanishes(t *testing.T) {
+	reviewBlock := "[[aliases]]\nid = \"alias/review\"\ntargets = [\n    { model = \"openrouter/big\", order = 1 },\n"
 	for name, c := range map[string]struct{ old, new, want string }{
-		"removed":    {`id = "alias/review"`, `id = "alias/elsewhere"`, "alias/review was removed"},
-		"a redirect": {"[[aliases]]\nid = \"alias/review\"\ntargets = [\n    { model = \"openrouter/big\", order = 1 },\n    { model = \"openrouter/small\", order = 2 },\n    { model = \"openrouter/unknown\", order = 3 },\n]\ncontext_window = 262144\n", "[[aliases]]\nid = \"alias/review\"\nredirect_to = \"alias/main\"\n", "alias/review is now a redirect"},
+		"removed":           {`id = "alias/review"`, `id = "alias/elsewhere"`, "alias/review was removed"},
+		"malformed":         {reviewBlock, strings.Replace(reviewBlock, "order = 1 }", "weight = 1 }", 1), "alias/review is malformed ("},
+		"could not be read": {reviewBlock, "this is not = = toml\n" + reviewBlock, "alias/review could not be read"},
+		"a redirect":        {"[[aliases]]\nid = \"alias/review\"\ntargets = [\n    { model = \"openrouter/big\", order = 1 },\n    { model = \"openrouter/small\", order = 2 },\n    { model = \"openrouter/unknown\", order = 3 },\n]\ncontext_window = 262144\n", "[[aliases]]\nid = \"alias/review\"\nredirect_to = \"alias/main\"\n", "alias/review is now a redirect"},
 	} {
 		tm := newTabMachine(t, aliasReviewRegistry)
 		m := aliasEditor(t, tm, reviewMachine(), 120, 24)
@@ -1292,5 +1297,76 @@ func TestTargetsShrinkQuestionFollowsARead(t *testing.T) {
 	}
 	if tm.text(t) != changed {
 		t.Error("n must write nothing")
+	}
+}
+
+// TestTargetsRefusalOfAnAliasWithNoTargets pins the last of targetsRefusal's
+// reasons, on both of its paths: t on an alias with no targets does not open
+// the screen, and a re-read that finds the open alias without targets goes
+// back to the list, each saying "<id> has no targets". The registry reader
+// marks an empty targets list malformed, so the tab's read is replaced by an
+// in-memory one here; the check stays so that an empty table is never drawn
+// as a review.
+func TestTargetsRefusalOfAnAliasWithNoTargets(t *testing.T) {
+	tm := newTabMachine(t, aliasReviewRegistry)
+	m := aliasEditor(t, tm, reviewMachine(), 120, 24)
+	m = openTargets(t, m, "alias/review")
+	empty := &config.Config{Aliases: []config.Alias{{ID: "alias/review"}}}
+	saved := m.aliases.cfg
+	m.aliases.cfg = empty
+	if got := m.targetsRefusal("alias/review", false); got != "alias/review has no targets" {
+		t.Errorf("targetsRefusal = %q, want %q", got, "alias/review has no targets")
+	}
+	m.refreshTargets()
+	if m.aliases.phase != aliasesList || m.aliases.targetsID != "" || m.aliases.status != "alias/review has no targets" {
+		t.Errorf("re-read: phase = %d, targetsID = %q, status = %q; want the list saying it has no targets", m.aliases.phase, m.aliases.targetsID, m.aliases.status)
+	}
+	// t from the list: the same refusal, and the screen stays shut.
+	m.aliases.cfg, m.aliases.status = saved, ""
+	m = selectAlias(t, m, "alias/review")
+	m.aliases.cfg = empty
+	m = press(t, m, "t")
+	if m.aliases.phase != aliasesList || m.aliases.status != "alias/review has no targets" {
+		t.Errorf("t: phase = %d, status = %q", m.aliases.phase, m.aliases.status)
+	}
+}
+
+// TestTargetsDetailFirstLineAndAnUnknownTarget pins two lines of the detail
+// block under the targets table: the first names the alias and its window
+// with where the window came from ("set" for the alias's own override), and a
+// selected target the registry has no model for says "names no registry
+// model" in place of the window, price and stamp lines, which it has none of.
+// The loader accepts such a target (CheckAlias refuses it only on a write), so
+// the screen must say why the row is empty.
+func TestTargetsDetailFirstLineAndAnUnknownTarget(t *testing.T) {
+	reg := strings.Replace(aliasReviewRegistry, `    { model = "openrouter/unknown", order = 3 },
+]
+context_window = 262144`, `    { model = "openrouter/unknown", order = 3 },
+    { model = "openrouter/gone", order = 4 },
+]
+context_window = 262144`, 1)
+	if reg == aliasReviewRegistry {
+		t.Fatal("fixture: alias/review's last target not found")
+	}
+	tm := newTabMachine(t, reg)
+	m := aliasEditor(t, tm, reviewMachine(), 120, 30)
+	if m.aliases.loadErr != "" {
+		t.Fatalf("fixture: %s", m.aliases.loadErr)
+	}
+	m = openTargets(t, m, "alias/review")
+	if v := flatView(m.View()); !strings.Contains(v, "alias/review · window 262144 (set)") {
+		t.Errorf("the detail's first line should name the alias and its window with its source:\n%s", m.View())
+	}
+	m = selectTarget(t, m, "openrouter/gone")
+	v := flatView(m.View())
+	if !strings.Contains(v, "names no registry model") {
+		t.Errorf("an unknown target should say it names no registry model:\n%s", m.View())
+	}
+	if strings.Contains(v, "no flat price") {
+		t.Errorf("an unknown target has no price line to draw:\n%s", m.View())
+	}
+	m = selectTarget(t, press(t, m, "up", "up", "up", "up"), "openrouter/big")
+	if v := flatView(m.View()); strings.Contains(v, "names no registry model") {
+		t.Errorf("a known target must not say it names no registry model:\n%s", m.View())
 	}
 }

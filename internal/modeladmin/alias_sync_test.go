@@ -131,7 +131,11 @@ func TestSyncPlanKeepsFirstGroupAndAppendsSourceShifted(t *testing.T) {
 // source's groups are compressed to consecutive orders after it (a source gap
 // does not survive and a group skipped in full leaves no gap), and a source
 // target already in the kept group is skipped. SyncFrom is called directly,
-// over an in-memory config, as the writer calls it.
+// over an in-memory config, as the writer calls it. An unsorted source and
+// lists with omitted orders (read as their positions) are among the cases, so
+// the purity check also sees inputs the edit has to sort or fill: an edit that
+// sorted or filled them in place would change the caller's lists, which the
+// writer may hand it again (it runs up to three times).
 func TestSyncFromOrdering(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cur, src []config.AliasTarget
@@ -143,6 +147,9 @@ func TestSyncFromOrdering(t *testing.T) {
 		"whole group skipped": {targets("k", 1), targets("k", 1, "a", 2, "b", 3), targets("k", 1, "a", 2, "b", 3)},
 		"partly skipped":      {targets("k", 1), targets("k", 1, "a", 1, "b", 2), targets("k", 1, "a", 2, "b", 3)},
 		"kept after others":   {targets("z", 4, "k", 1, "w", 2), targets("a", 7), targets("k", 1, "a", 2)},
+		"unsorted source":     {targets("k", 1), targets("b", 3, "a", 1, "c", 3), targets("k", 1, "a", 2, "b", 3, "c", 3)},
+		"cur omits orders":    {targets("k", 0, "m", 0), targets("a", 1), targets("k", 1, "a", 2)},
+		"source omits orders": {targets("k", 1), targets("b", 0, "a", 0), targets("k", 1, "b", 2, "a", 3)},
 	} {
 		cfg := &config.Config{Aliases: []config.Alias{{ID: "alias/src", Targets: tc.src}}}
 		curBefore, srcBefore := slices.Clone(tc.cur), slices.Clone(tc.src)
