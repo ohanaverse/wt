@@ -1,9 +1,11 @@
-.PHONY: help build install uninstall check lint format format-check go-format-check single-p print-single-p-pkgs test test-agents clean
+.PHONY: help build build-client install install-client uninstall check lint format format-check go-format-check single-p print-single-p-pkgs test test-agents clean
 
 help:                   # Show available targets
 	@echo "Available targets:"
 	@echo "  build     - Build bin/wt-session, bin/wt (the same binary, a copy) and bin/wt-model"
 	@echo "  install   - Copy bin/* (wt, wt-session, wt-model and the shims) to ~/.local/bin/"
+	@echo "  build-client   - Build bin/wt-session and bin/wt only (no wt-model)"
+	@echo "  install-client - Build the client, then copy wt, wt-session and the shims to BINDIR (default ~/.local/bin/); never wt-model"
 	@echo "  uninstall - Remove installed scripts from ~/.local/bin/"
 	@echo "  lint      - Run shellcheck on bin/*-wt and scripts/agents-smoke.sh"
 	@echo "  format    - Run shfmt on bin/*-wt and scripts/agents-smoke.sh, and gofmt on the Go tree"
@@ -49,6 +51,34 @@ ifeq ($(shell uname -s),Darwin)
 	@codesign --force --sign - $(BINDIR)/wt-model
 endif
 	@echo "Installed wt scripts to $(BINDIR)"
+
+build-client:           # Build wt-session and wt (a copy of it); never wt-model
+	@echo "Building wt-session and wt..."
+	go build -o bin/wt-session ./cmd/wt-session
+	cp bin/wt-session bin/wt
+ifeq ($(shell uname -s),Darwin)
+	@# Same re-seal as `build`: AMFI rejects a stale linker signature.
+	@codesign --force --sign - bin/wt-session
+	@codesign --force --sign - bin/wt
+endif
+	@echo "Built bin/wt-session and bin/wt (the same binary)"
+
+install-client: build-client # Install wt, wt-session and the *-wt shims to BINDIR (never wt-model)
+	mkdir -p "$(BINDIR)"
+	@# Removing before copying is deliberate: cp over a running executable fails on
+	@# Linux (Text file busy), and a read-only installed copy also refuses an overwrite.
+	@for f in wt wt-session $(SRCDIR)/*-wt; do \
+		f=$$(basename "$$f"); \
+		rm -f "$(BINDIR)/$$f" || exit 1; \
+		cp "$(SRCDIR)/$$f" "$(BINDIR)/$$f" || exit 1; \
+	done
+	chmod +x "$(BINDIR)"/*-wt
+ifeq ($(shell uname -s),Darwin)
+	@# Re-seal the copies, as `install` does: a copied signature can be rejected by AMFI.
+	@codesign --force --sign - "$(BINDIR)/wt-session"
+	@codesign --force --sign - "$(BINDIR)/wt"
+endif
+	@echo "Installed the wt client to $(BINDIR)"
 
 uninstall:              # Remove installed scripts from ~/.local/bin/
 	rm -f $(BINDIR)/*-wt $(BINDIR)/wt-session $(BINDIR)/wt $(BINDIR)/wt-model

@@ -1,0 +1,188 @@
+#!/bin/bash
+# test-install-client — `make install-client` installs the client only: wt, wt-session, the seven
+# *-wt shims and the wt-repo-cleanup skill, never wt-model.
+#
+# Runs the target in a SCRATCH COPY of the tree (build-client would otherwise overwrite the real,
+# git-ignored wt/bin/wt and wt/bin/wt-session with stubs), in a scratch HOME, with a scratch PATH
+# that holds only symlinks to the tools the recipes use, a stub go, a stub codesign, a stub uname
+# and fake agent commands. It never touches the real ~/.claude, ~/.agents, ~/.codex or ~/.local.
+# Cases: fresh install, codesign on Darwin only, a rerun over a read-only installed binary, AGENTS.
+#
+# Usage:
+#   test-install-client        # exit 0 all cases pass, 1 a case failed, 2 a tool is missing
+
+# When run from `make test-all`, make's own variables would otherwise reach the inner make.
+unset MAKEFLAGS MFLAGS MAKELEVEL GNUMAKEFLAGS PREFIX AGENTS
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+make_bin=$(command -v make) || { echo "test-install-client: make not on PATH" >&2; exit 2; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-install-client.XXXXXX") || exit 1
+trap 'chmod -R u+w "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT
+failed=0
+
+fail() { echo "FAIL: $*" >&2; failed=1; }
+
+# A tools directory with only what make and the recipes run besides shell builtins.
+tools="$scratch/tools"
+mkdir -p "$tools"
+for t in sh cp rm mkdir chmod mv cmp tr sed awk grep head sort cat dirname basename find ls ln env; do
+    p=$(command -v "$t") || { echo "test-install-client: $t not found" >&2; exit 2; }
+    ln -s "$p" "$tools/$t"
+done
+# make itself is run by absolute path; $(MAKE) inside recipes is that same path.
+
+# Stub go: `build -o X ...` writes a stub program to X; `version` prints a version line.
+cat > "$tools/go" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$GO_LOG"
+case $1 in
+    version) echo "go version go1.26.7 linux/arm64" ;;
+    build)
+        out=""
+        while [ $# -gt 0 ]; do
+            if [ "$1" = "-o" ]; then out=$2; shift; fi
+            shift
+        done
+        [ -n "$out" ] || exit 1
+        printf '#!/bin/sh\necho stub-wt\n' > "$out"
+        chmod +x "$out"
+        ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tools/go"
+
+# Stub codesign: record argv.
+cat > "$tools/codesign" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$CODESIGN_LOG"
+STUB
+chmod +x "$tools/codesign"
+
+# Stub uname: -s and -m answer from the environment.
+cat > "$tools/uname" <<'STUB'
+#!/bin/sh
+case $1 in
+    -m) echo "${FAKE_UNAME_M:-arm64}" ;;
+    *) echo "${FAKE_UNAME_S:-Linux}" ;;
+esac
+STUB
+chmod +x "$tools/uname"
+
+shims="agy-wt claude-wt codex-wt copilot-wt opencode-wt pi-wt shell-wt"
+
+# make_tree DIR -> the minimal copy of the repo the client install reads.
+make_tree() {
+    local t=$1
+    mkdir -p "$t/wt/bin" "$t/.claude/skills/wt-repo-cleanup"
+    cp "$root/Makefile" "$t/Makefile"
+    cp "$root/wt/Makefile" "$t/wt/Makefile"
+    cp "$root/wt/go.mod" "$t/wt/go.mod"
+    cp "$root"/wt/bin/*-wt "$t/wt/bin/"
+    cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
+}
+
+skill_path() {
+    case $1 in
+        claude) echo "$2/.claude/skills/wt-repo-cleanup/SKILL.md" ;;
+        pi) echo "$2/.agents/skills/wt-repo-cleanup/SKILL.md" ;;
+        codex) echo "$2/.codex/skills/wt-repo-cleanup/SKILL.md" ;;
+    esac
+}
+
+# setup_case NAME "agents on PATH" -> creates <scratch>/NAME/{tree,home,bin}.
+setup_case() {
+    local name=$1 present=$2
+    mkdir -p "$scratch/$name/home" "$scratch/$name/bin"
+    make_tree "$scratch/$name/tree"
+    for a in $present; do printf '#!/bin/sh\nexit 0\n' > "$scratch/$name/bin/$a"; chmod +x "$scratch/$name/bin/$a"; done
+    : > "$scratch/$name/go.log"
+    : > "$scratch/$name/codesign.log"
+}
+
+# run_install NAME UNAME_S [make args...] -> runs make install-client; leaves rc/out in the case dir.
+run_install() {
+    local name=$1 uname_s=$2; shift 2
+    local d="$scratch/$name" out rc
+    out=$(cd "$d/tree" && HOME="$d/home" PATH="$d/bin:$tools" FAKE_UNAME_S="$uname_s" \
+        GO_LOG="$d/go.log" CODESIGN_LOG="$d/codesign.log" \
+        "$make_bin" install-client PREFIX="$d/prefix" "$@" 2>&1 < /dev/null)
+    rc=$?
+    echo "$rc" > "$d/rc"
+    echo "$out" > "$d/out"
+}
+
+src="$root/.claude/skills/wt-repo-cleanup/SKILL.md"
+
+# --- fresh: prefix absent, claude and codex on PATH.
+setup_case fresh "claude codex"
+run_install fresh Linux
+d="$scratch/fresh"
+rc=$(cat "$d/rc"); out=$(cat "$d/out")
+[ "$rc" = 0 ] || fail "fresh: make install-client exited $rc: $out"
+for f in wt wt-session $shims; do
+    [ -f "$d/prefix/$f" ] || fail "fresh: $f missing from the prefix"
+    [ -x "$d/prefix/$f" ] || fail "fresh: $f is not executable"
+done
+cmp -s "$d/prefix/wt" "$d/prefix/wt-session" || fail "fresh: wt and wt-session differ"
+[ ! -e "$d/prefix/wt-model" ] || fail "fresh: wt-model was installed"
+grep -q 'cmd/wt-session' "$d/go.log" || fail "fresh: go was never asked to build ./cmd/wt-session"
+if grep -q 'wt-model' "$d/go.log"; then fail "fresh: go was asked to build wt-model: $(cat "$d/go.log")"; fi
+for a in claude codex; do
+    cmp -s "$src" "$(skill_path "$a" "$d/home")" || fail "fresh: $a skill missing or different"
+done
+[ ! -e "$(skill_path pi "$d/home")" ] || fail "fresh: pi is not on PATH but got the skill"
+# The prefix holds exactly the client files.
+want=$(printf '%s\n' wt wt-session $shims | sort | tr '\n' ' ')
+have=$(ls "$d/prefix" | sort | tr '\n' ' ')
+[ "$want" = "$have" ] || fail "fresh: prefix holds '$have', want '$want'"
+# Nothing under the scratch home but the two skill directories.
+have=$(cd "$d/home" && find . -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')
+[ "$have" = "./.claude ./.codex " ] || fail "fresh: scratch home holds '$have'"
+# The build ran in the scratch tree, not in the repo root.
+[ -f "$d/tree/wt/bin/wt-session" ] || fail "fresh: build-client did not write the scratch tree's bin/wt-session"
+[ -f "$d/tree/wt/bin/wt" ] || fail "fresh: build-client did not write the scratch tree's bin/wt"
+
+# --- darwin: codesign runs four times (two in build-client, two after the copy).
+setup_case darwin "claude"
+run_install darwin Darwin
+d="$scratch/darwin"
+rc=$(cat "$d/rc"); out=$(cat "$d/out")
+[ "$rc" = 0 ] || fail "darwin: make install-client exited $rc: $out"
+n=$(grep -c . "$d/codesign.log")
+[ "$n" = 4 ] || fail "darwin: codesign ran $n times, want 4: $(cat "$d/codesign.log")"
+if grep -q 'wt-model' "$d/codesign.log"; then fail "darwin: codesign touched wt-model"; fi
+
+# --- linux: codesign never runs.
+setup_case linux "claude"
+run_install linux Linux
+d="$scratch/linux"
+rc=$(cat "$d/rc"); out=$(cat "$d/out")
+[ "$rc" = 0 ] || fail "linux: make install-client exited $rc: $out"
+[ ! -s "$d/codesign.log" ] || fail "linux: codesign ran: $(cat "$d/codesign.log")"
+
+# --- rerun: a read-only installed wt is replaced; an existing wt-model is left alone.
+setup_case rerun "claude"
+run_install rerun Linux
+d="$scratch/rerun"
+[ "$(cat "$d/rc")" = 0 ] || fail "rerun: first run exited $(cat "$d/rc"): $(cat "$d/out")"
+printf 'old-wt\n' > "$d/prefix/wt"
+chmod 555 "$d/prefix/wt"
+printf 'old' > "$d/prefix/wt-model"
+run_install rerun Linux
+rc=$(cat "$d/rc"); out=$(cat "$d/out")
+[ "$rc" = 0 ] || fail "rerun: second run exited $rc: $out"
+[ "$(cat "$d/prefix/wt")" = "$(printf '#!/bin/sh\necho stub-wt')" ] || fail "rerun: wt is not the freshly built stub: $(cat "$d/prefix/wt")"
+[ "$(cat "$d/prefix/wt-model")" = "old" ] || fail "rerun: wt-model was changed"
+
+# --- agents: AGENTS="claude" installs the claude skill only, though codex is on PATH.
+setup_case agents "claude codex"
+run_install agents Linux AGENTS="claude"
+d="$scratch/agents"
+rc=$(cat "$d/rc"); out=$(cat "$d/out")
+[ "$rc" = 0 ] || fail "agents: make install-client exited $rc: $out"
+cmp -s "$src" "$(skill_path claude "$d/home")" || fail "agents: claude skill missing"
+[ ! -e "$(skill_path codex "$d/home")" ] || fail "agents: codex got the skill though AGENTS=claude"
+[ ! -e "$(skill_path pi "$d/home")" ] || fail "agents: pi got the skill though AGENTS=claude"
+
+if [ "$failed" = 0 ]; then echo "test-install-client: ok"; else exit 1; fi

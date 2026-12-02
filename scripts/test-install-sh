@@ -1,0 +1,647 @@
+#!/bin/bash
+# test-install-sh — install.sh end to end against a fixture tarball.
+#
+# The script is always run the way users run it, as `cat install.sh | env -i … /bin/bash` (stdin is
+# the script; /bin/bash is macOS's 3.2 there), with LOCAL_AI_TARBALL_URL=file://<fixture tarball>.
+# The fixture tree holds the real Makefile, wt/Makefile, wt/go.mod, the *-wt shims and the skill, so
+# `go build` is only ever the stub. Scratch HOME, scratch PATH of symlinks to the tools the script and
+# the Makefile use, stub go/uname/codesign, fake agents. It never touches the real ~/.local, ~/.claude,
+# ~/.agents or ~/.codex.
+#
+# Cases: happy (Linux aarch64), amd64, darwin, xcode (Command Line Tools), platform, prereq, badref,
+# notree, upgrade, flags, agents, path, truncated (every prefix of the last line), srcguard, tmpenv,
+# gocache (Go's caches beside the source tree), wtmodel, the Go toolchain download (oldgo, nogo, badsum, reuse, stale, ...), and
+# go_version_ge on its own. The Go download is a fixture tarball + .sha256 under file:// (LOCAL_AI_GO_BASE).
+#
+# Usage:
+#   test-install-sh        # exit 0 all cases pass, 1 a case failed, 2 a tool is missing
+
+# When run from `make test-all`, make's own variables would otherwise reach the inner make; a caller's
+# exported PREFIX/AGENTS would leak into the Makefile's `?=` defaults.
+unset MAKEFLAGS MFLAGS MAKELEVEL GNUMAKEFLAGS PREFIX AGENTS
+unset LOCAL_AI_REF LOCAL_AI_PREFIX LOCAL_AI_SRC LOCAL_AI_AGENTS LOCAL_AI_TARBALL_URL LOCAL_AI_GO_BASE
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+real_tar=$(command -v tar) || { echo "test-install-sh: tar not on PATH" >&2; exit 2; }
+env_bin=$(command -v env) || { echo "test-install-sh: env not on PATH" >&2; exit 2; }
+bash_bin=/bin/bash
+[ -x "$bash_bin" ] || bash_bin=$(command -v bash) || { echo "test-install-sh: bash not found" >&2; exit 2; }
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-install-sh.XXXXXX") || exit 1
+trap 'chmod -R u+w "$scratch" 2>/dev/null; rm -rf "$scratch"' EXIT
+failed=0
+
+fail() { echo "FAIL: $*" >&2; failed=1; }
+
+go_req=$(awk '/^go[ \t]/ {print $2; exit}' "$root/wt/go.mod")
+[ -n "$go_req" ] || { echo "test-install-sh: no go line in wt/go.mod" >&2; exit 2; }
+
+[ -f "$root/install.sh" ] || { fail "install.sh does not exist"; echo "test-install-sh: FAILED" >&2; exit 1; }
+
+# A tools directory: symlinks to what install.sh, make and the Makefile recipes run besides builtins.
+# Optional arguments name tools to leave out.
+make_tools() {
+    local dir=$1; shift
+    local t skip s
+    mkdir -p "$dir"
+    for t in sh cp rm mkdir chmod mv cmp tr sed awk grep head sort cat dirname basename find ls ln env \
+        curl tar gzip gunzip mktemp wc make rmdir sha256sum shasum; do
+        skip=0
+        for s in "$@"; do [ "$s" = "$t" ] && skip=1; done
+        [ "$skip" = 1 ] && continue
+        # A machine has one of the two checksum tools, not necessarily both.
+        case $t in (sha256sum|shasum) command -v "$t" > /dev/null 2>&1 || continue ;; esac
+        p=$(command -v "$t") || { echo "test-install-sh: $t not found" >&2; exit 2; }
+        ln -s "$p" "$dir/$t"
+    done
+    # Stub go: `build -o X ...` writes a stub program to X; `version` prints a version line.
+    cat > "$dir/go" <<'STUB'
+#!/bin/sh
+echo "$* GOROOT=${GOROOT:-unset} GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$GO_LOG"
+case $1 in
+    version) echo "go version go${GO_VERSION} linux/arm64" ;;
+    build)
+        echo "buildenv GOMODCACHE=${GOMODCACHE:-unset} GOCACHE=${GOCACHE:-unset} GOFLAGS=${GOFLAGS:-unset}" >> "$GO_LOG"
+        out=""
+        while [ $# -gt 0 ]; do
+            if [ "$1" = "-o" ]; then out=$2; shift; fi
+            shift
+        done
+        [ -n "$out" ] || exit 1
+        printf '#!/bin/sh\necho stub-wt\n' > "$out"
+        chmod +x "$out"
+        ;;
+    *) exit 1 ;;
+esac
+STUB
+    chmod +x "$dir/go"
+    for s in "$@"; do [ "$s" = go ] && rm -f "$dir/go"; done
+    cat > "$dir/codesign" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$CODESIGN_LOG"
+STUB
+    chmod +x "$dir/codesign"
+    cat > "$dir/uname" <<'STUB'
+#!/bin/sh
+case $1 in
+    -m) echo "${FAKE_UNAME_M:-arm64}" ;;
+    *) echo "${FAKE_UNAME_S:-Linux}" ;;
+esac
+STUB
+    chmod +x "$dir/uname"
+    # Stub xcode-select: records that it ran; its exit status is XCODE_SELECT_STATUS (default 0).
+    cat > "$dir/xcode-select" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$GO_LOG.xcode"
+exit "${XCODE_SELECT_STATUS:-0}"
+STUB
+    chmod +x "$dir/xcode-select"
+}
+
+tools="$scratch/tools"
+make_tools "$tools"
+tools_notarmake="$scratch/tools-no-tar-make"
+make_tools "$tools_notarmake" tar make
+tools_nogo="$scratch/tools-no-go"
+make_tools "$tools_nogo" go
+tools_nosha="$scratch/tools-no-sha"
+make_tools "$tools_nosha" sha256sum shasum
+
+shims="agy-wt claude-wt codex-wt copilot-wt opencode-wt pi-wt shell-wt"
+
+# make_tarball OUT MARKER -> a fixture tarball with top directory local-ai-setup-HEAD, as codeload makes.
+make_tarball() {
+    local out=$1 marker=$2 stage
+    stage=$(mktemp -d "$scratch/stage.XXXXXX") || exit 1
+    local t="$stage/local-ai-setup-HEAD"
+    mkdir -p "$t/wt/bin" "$t/.claude/skills/wt-repo-cleanup"
+    cp "$root/Makefile" "$t/Makefile"
+    cp "$root/wt/Makefile" "$t/wt/Makefile"
+    cp "$root/wt/go.mod" "$t/wt/go.mod"
+    cp "$root"/wt/bin/*-wt "$t/wt/bin/"
+    cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
+    echo "$marker" > "$t/$marker"
+    "$real_tar" -czf "$out" -C "$stage" local-ai-setup-HEAD
+}
+
+tarball_a="$scratch/a.tar.gz"
+tarball_b="$scratch/b.tar.gz"
+make_tarball "$tarball_a" marker-a
+make_tarball "$tarball_b" marker-b
+
+# A tarball with no source tree in it.
+stage=$(mktemp -d "$scratch/stage.XXXXXX")
+mkdir -p "$stage/something-else"
+echo hello > "$stage/something-else/README"
+"$real_tar" -czf "$scratch/notree.tar.gz" -C "$stage" something-else
+echo "404: Not Found" > "$scratch/notfound.txt"
+
+# sha256 of a file with whichever tool this machine has (the test's own, not install.sh's).
+sha_of() {
+    if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+# make_gobase DIR KIND -> DIR holds go<req>.linux-arm64.tar.gz and its .sha256, the way dl.google.com
+# serves them. KIND: good (a go that reports the required version and builds a "toolchain-wt"), badsum
+# (the .sha256 holds a wrong digest), nogobin (no go/bin/go in the tarball), oldgo (its go reports
+# 1.20.1), textsum (the .sha256 is not a digest).
+make_gobase() {
+    local dir=$1 kind=$2 stage ver=$go_req f
+    stage=$(mktemp -d "$scratch/gostage.XXXXXX") || exit 1
+    mkdir -p "$dir" "$stage/go/bin"
+    [ "$kind" = oldgo ] && ver=1.20.1
+    if [ "$kind" = nogobin ]; then
+        echo "no binary here" > "$stage/go/README"
+    else
+        cat > "$stage/go/bin/go" <<STUB
+#!/bin/sh
+echo "toolchain-go \$* GOROOT=\${GOROOT:-unset} GOTOOLCHAIN=\${GOTOOLCHAIN:-unset}" >> "\$GO_LOG"
+case \$1 in
+    version) echo "go version go$ver linux/arm64" ;;
+    build)
+        echo "buildenv GOMODCACHE=\${GOMODCACHE:-unset} GOCACHE=\${GOCACHE:-unset} GOFLAGS=\${GOFLAGS:-unset}" >> "\$GO_LOG"
+        out=""
+        while [ \$# -gt 0 ]; do
+            if [ "\$1" = "-o" ]; then out=\$2; shift; fi
+            shift
+        done
+        [ -n "\$out" ] || exit 1
+        printf '#!/bin/sh\necho toolchain-wt\n' > "\$out"
+        chmod +x "\$out"
+        ;;
+    *) exit 1 ;;
+esac
+STUB
+        chmod +x "$stage/go/bin/go"
+    fi
+    f="$dir/go$go_req.linux-arm64.tar.gz"
+    "$real_tar" -czf "$f" -C "$stage" go
+    case $kind in
+        (badsum) echo "0000000000000000000000000000000000000000000000000000000000000000" > "$f.sha256" ;;
+        (textsum) echo "not a digest" > "$f.sha256" ;;
+        (*) printf '%s' "$(sha_of "$f")" > "$f.sha256" ;;   # go.dev serves the bare digest, no newline
+    esac
+}
+gobase="$scratch/gobase"
+make_gobase "$gobase" good
+make_gobase "$scratch/gobase-badsum" badsum
+make_gobase "$scratch/gobase-nogobin" nogobin
+make_gobase "$scratch/gobase-oldgo" oldgo
+make_gobase "$scratch/gobase-textsum" textsum
+
+skill_src="$root/.claude/skills/wt-repo-cleanup/SKILL.md"
+skill_path() {
+    case $1 in
+        claude) echo "$2/.claude/skills/wt-repo-cleanup/SKILL.md" ;;
+        pi) echo "$2/.agents/skills/wt-repo-cleanup/SKILL.md" ;;
+        codex) echo "$2/.codex/skills/wt-repo-cleanup/SKILL.md" ;;
+    esac
+}
+
+# setup_case NAME "agents on PATH" -> <scratch>/NAME/{home,bin}
+setup_case() {
+    local name=$1 present=$2 a
+    mkdir -p "$scratch/$name/home" "$scratch/$name/bin"
+    for a in $present; do printf '#!/bin/sh\nexit 0\n' > "$scratch/$name/bin/$a"; chmod +x "$scratch/$name/bin/$a"; done
+    : > "$scratch/$name/go.log"
+    : > "$scratch/$name/codesign.log"
+}
+
+# run_sh NAME SCRIPT TOOLSDIR PATHEXTRA [VAR=VALUE ...] -- [install.sh args...]
+# Runs `cat SCRIPT | env -i … bash -s -- args`; leaves rc and out in the case dir.
+run_sh() {
+    local name=$1 script=$2 tdir=$3 pextra=$4; shift 4
+    local d="$scratch/$name" vars=() out rc
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do vars+=("$1"); shift; done
+    [ "$1" = "--" ] && shift
+    out=$(cat "$script" | "$env_bin" -i HOME="$d/home" PATH="$d/bin:$tdir${pextra:+:$pextra}" \
+        GO_LOG="$d/go.log" CODESIGN_LOG="$d/codesign.log" GO_VERSION="$go_req" \
+        ${vars[@]+"${vars[@]}"} "$bash_bin" -s -- "$@" 2>&1)
+    rc=$?
+    echo "$rc" > "$d/rc"
+    echo "$out" > "$d/out"
+}
+
+rc_of() { cat "$scratch/$1/rc"; }
+out_of() { cat "$scratch/$1/out"; }
+home_listing() { (cd "$scratch/$1/home" && find . -mindepth 1 -maxdepth 1 | sort | tr '\n' ' '); }
+
+# --- happy: Linux aarch64, claude on PATH, prefix on PATH, every default.
+setup_case happy "claude"
+run_sh happy "$root/install.sh" "$tools" "$scratch/happy/home/.local/bin" \
+    FAKE_UNAME_S=Linux FAKE_UNAME_M=aarch64 LOCAL_AI_TARBALL_URL="file://$tarball_a" GOROOT=/some/user/goroot
+d="$scratch/happy"
+rc=$(rc_of happy); out=$(out_of happy)
+[ "$rc" = 0 ] || fail "happy: exit $rc: $out"
+p="$d/home/.local/bin"
+for f in wt wt-session $shims; do
+    [ -x "$p/$f" ] || fail "happy: $f missing or not executable in $p"
+done
+[ ! -e "$p/wt-model" ] || fail "happy: wt-model was installed"
+cmp -s "$skill_src" "$(skill_path claude "$d/home")" || fail "happy: claude skill missing"
+[ -e "$(skill_path codex "$d/home")" ] && fail "happy: codex is not on PATH but got the skill"
+[ -f "$d/home/.local/share/local-ai-setup/Makefile" ] || fail "happy: source tree missing at the default LOCAL_AI_SRC"
+[ -f "$d/home/.local/share/local-ai-setup/marker-a" ] || fail "happy: source tree is not the fixture"
+[ "$(home_listing happy)" = "./.claude ./.local " ] || fail "happy: HOME holds '$(home_listing happy)'"
+[ "$(ls -A "$d/home/.local/share" | tr '\n' ' ')" = "local-ai-setup local-ai-setup-cache " ] || fail "happy: .local/share holds '$(ls -A "$d/home/.local/share" | tr '\n' ' ')'"
+case $out in (*"$p"*) ;; (*) fail "happy: output does not name the prefix $p: $out" ;; esac
+case $out in (*"wt config"*) ;; (*) fail "happy: output does not mention wt config: $out" ;; esac
+case $out in (*"linux/arm64"*) ;; (*) fail "happy: output does not name linux/arm64 (aarch64 maps to arm64): $out" ;; esac
+case $out in (*"not on your PATH"*) fail "happy: warned about PATH though the prefix is on it: $out" ;; esac
+[ ! -s "$d/codesign.log" ] || fail "happy: codesign ran on Linux: $(cat "$d/codesign.log")"
+if grep -q 'wt-model' "$d/go.log"; then fail "happy: go was asked to build wt-model"; fi
+# The exported GOTOOLCHAIN=local reaches go through make: the stub logs it on every call.
+grep -q '^build .* GOTOOLCHAIN=local$' "$d/go.log" || fail "happy: go build did not run with GOTOOLCHAIN=local: $(cat "$d/go.log")"
+[ -f "$d/home/.local/share/local-ai-setup/.local-ai-install" ] || fail "happy: install marker missing from the source tree"
+# A good go already on PATH: the user's GOROOT reaches it untouched.
+grep -q '^build .* GOROOT=/some/user/goroot GOTOOLCHAIN=local$' "$d/go.log" || fail "happy: GOROOT did not reach go unchanged: $(cat "$d/go.log")"
+[ ! -e "$d/home/.local/share/local-ai-setup-toolchain" ] || fail "happy: a toolchain was downloaded though go on PATH was new enough"
+# Go's caches live in <src>-cache and the module cache is writable (-modcacherw), so rm -rf can delete it.
+grep -q "^buildenv GOMODCACHE=$d/home/.local/share/local-ai-setup-cache/mod GOCACHE=$d/home/.local/share/local-ai-setup-cache/build GOFLAGS=-modcacherw\$" "$d/go.log" \
+    || fail "happy: go build did not get the cache variables and -modcacherw: $(grep '^buildenv' "$d/go.log")"
+[ -d "$d/home/.local/share/local-ai-setup-cache/mod" ] && [ -d "$d/home/.local/share/local-ai-setup-cache/build" ] || fail "happy: the cache directories were not created"
+[ ! -e "$d/go.log.xcode" ] || fail "happy: xcode-select ran on Linux"
+case $out in (*"wt-model was not updated"*) fail "happy: the wt-model note printed though there is no wt-model in the prefix: $out" ;; esac
+case $out in (*"wt-model token copy-to"*) ;; (*) fail "happy: next steps do not name wt-model token copy-to: $out" ;; esac
+case $out in (*"remote-model-server.token"*) ;; (*) fail "happy: next steps do not name the token file: $out" ;; esac
+
+# --- amd64: x86_64 maps to amd64.
+setup_case amd64 "claude"
+run_sh amd64 "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=x86_64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of amd64)" = 0 ] || fail "amd64: exit $(rc_of amd64): $(out_of amd64)"
+case $(out_of amd64) in (*"linux/amd64"*) ;; (*) fail "amd64: output does not name linux/amd64: $(out_of amd64)" ;; esac
+
+# --- darwin: codesign runs.
+setup_case darwin "claude"
+run_sh darwin "$root/install.sh" "$tools" "" FAKE_UNAME_S=Darwin FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of darwin)" = 0 ] || fail "darwin: exit $(rc_of darwin): $(out_of darwin)"
+[ -s "$scratch/darwin/codesign.log" ] || fail "darwin: codesign never ran"
+grep -q '^-p$' "$scratch/darwin/go.log.xcode" 2> /dev/null || fail "darwin: xcode-select -p was never asked"
+case $(out_of darwin) in (*"darwin/arm64"*) ;; (*) fail "darwin: output does not name darwin/arm64" ;; esac
+
+# --- platform: an unsupported OS exits 1 naming it, and touches nothing.
+setup_case platform "claude"
+run_sh platform "$root/install.sh" "$tools" "" FAKE_UNAME_S=FreeBSD FAKE_UNAME_M=amd64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of platform)" = 1 ] || fail "platform: exit $(rc_of platform), want 1"
+case $(out_of platform) in (*FreeBSD*) ;; (*) fail "platform: message does not name FreeBSD: $(out_of platform)" ;; esac
+[ -z "$(ls -A "$scratch/platform/home")" ] || fail "platform: HOME is not empty: $(home_listing platform)"
+setup_case platformarch "claude"
+run_sh platformarch "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=riscv64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of platformarch)" = 1 ] || fail "platformarch: exit $(rc_of platformarch), want 1"
+case $(out_of platformarch) in (*riscv64*) ;; (*) fail "platformarch: message does not name riscv64: $(out_of platformarch)" ;; esac
+[ -z "$(ls -A "$scratch/platformarch/home")" ] || fail "platformarch: HOME is not empty"
+
+# --- xcode: macOS without the Command Line Tools (make is a stub) -> one message naming xcode-select --install.
+setup_case xcode "claude"
+run_sh xcode "$root/install.sh" "$tools" "" FAKE_UNAME_S=Darwin FAKE_UNAME_M=arm64 XCODE_SELECT_STATUS=1 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of xcode)" = 1 ] || fail "xcode: exit $(rc_of xcode), want 1: $(out_of xcode)"
+[ "$(grep -c . "$scratch/xcode/out")" = 1 ] || fail "xcode: want one message line: $(out_of xcode)"
+case $(out_of xcode) in (*"xcode-select --install"*) ;; (*) fail "xcode: message does not name xcode-select --install: $(out_of xcode)" ;; esac
+[ -z "$(ls -A "$scratch/xcode/home")" ] || fail "xcode: HOME is not empty: $(home_listing xcode)"
+# Missing make as well: still one message, naming both.
+setup_case xcode2 "claude"
+run_sh xcode2 "$root/install.sh" "$tools_notarmake" "" FAKE_UNAME_S=Darwin FAKE_UNAME_M=arm64 XCODE_SELECT_STATUS=1 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of xcode2)" = 1 ] && [ "$(grep -c . "$scratch/xcode2/out")" = 1 ] || fail "xcode2: want exit 1 and one line: $(out_of xcode2)"
+case $(out_of xcode2) in (*tar*make*xcode-select*) ;; (*) fail "xcode2: message does not name tar, make and xcode-select: $(out_of xcode2)" ;; esac
+# Linux never asks xcode-select, whatever it would answer.
+setup_case xcodelinux "claude"
+run_sh xcodelinux "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 XCODE_SELECT_STATUS=1 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of xcodelinux)" = 0 ] || fail "xcodelinux: exit $(rc_of xcodelinux): $(out_of xcodelinux)"
+[ ! -e "$scratch/xcodelinux/go.log.xcode" ] || fail "xcodelinux: xcode-select was called on Linux"
+
+# --- prereq: tar and make missing -> one message naming both.
+setup_case prereq "claude"
+run_sh prereq "$root/install.sh" "$tools_notarmake" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of prereq)" = 1 ] || fail "prereq: exit $(rc_of prereq), want 1"
+n=$(grep -c . "$scratch/prereq/out")
+[ "$n" = 1 ] || fail "prereq: want one message line, got $n: $(out_of prereq)"
+case $(out_of prereq) in (*tar*make*|*make*tar*) ;; (*) fail "prereq: message does not name tar and make: $(out_of prereq)" ;; esac
+case $(out_of prereq) in (*curl*) fail "prereq: names curl, which is present: $(out_of prereq)" ;; esac
+[ -z "$(ls -A "$scratch/prereq/home")" ] || fail "prereq: HOME is not empty"
+
+# --- badref (Review Focus 3): a failed download or a non-tarball leaves the previous install intact.
+setup_case badref "claude"
+run_sh badref "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+d="$scratch/badref"
+[ "$(rc_of badref)" = 0 ] || fail "badref: first run exit $(rc_of badref): $(out_of badref)"
+cp "$d/home/.local/share/local-ai-setup/Makefile" "$d/Makefile.before"
+printf 'installed-before\n' >> "$d/home/.local/bin/wt"
+cp "$d/home/.local/bin/wt" "$d/wt.before"
+for bad in "file://$scratch/missing.tar.gz" "file://$scratch/notfound.txt" "file://$scratch/notree.tar.gz"; do
+    run_sh badref "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="$bad"
+    [ "$(rc_of badref)" = 1 ] || fail "badref $bad: exit $(rc_of badref), want 1: $(out_of badref)"
+    [ -n "$(out_of badref)" ] || fail "badref $bad: no message"
+    cmp -s "$d/Makefile.before" "$d/home/.local/share/local-ai-setup/Makefile" || fail "badref $bad: previous source tree changed or gone"
+    [ -f "$d/home/.local/share/local-ai-setup/marker-a" ] || fail "badref $bad: previous source tree lost its marker"
+    cmp -s "$d/wt.before" "$d/home/.local/bin/wt" || fail "badref $bad: installed wt changed or gone"
+    [ "$(ls -A "$d/home/.local/share" | tr '\n' ' ')" = "local-ai-setup local-ai-setup-cache " ] || fail "badref $bad: leftovers in .local/share: $(ls -A "$d/home/.local/share" | tr '\n' ' ')"
+done
+
+# --- upgrade: a rerun with a new tarball replaces the tree in place and the binaries.
+run_sh badref "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_b"
+[ "$(rc_of badref)" = 0 ] || fail "upgrade: exit $(rc_of badref): $(out_of badref)"
+[ -f "$d/home/.local/share/local-ai-setup/marker-b" ] || fail "upgrade: new tree missing"
+[ ! -e "$d/home/.local/share/local-ai-setup/marker-a" ] || fail "upgrade: old tree files remain"
+[ "$(cat "$d/home/.local/bin/wt")" = "$(printf '#!/bin/sh\necho stub-wt')" ] || fail "upgrade: wt is not the freshly built stub"
+
+# --- flags: flags override env; the agents flag limits the skill install.
+setup_case flags "claude codex"
+f="$scratch/flags"
+run_sh flags "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 \
+    LOCAL_AI_TARBALL_URL="file://$tarball_a" LOCAL_AI_PREFIX="$f/wrong-prefix" LOCAL_AI_SRC="$f/wrong-src" \
+    -- --prefix "$f/prefix" --src "$f/src" --agents claude
+[ "$(rc_of flags)" = 0 ] || fail "flags: exit $(rc_of flags): $(out_of flags)"
+[ -x "$f/prefix/wt" ] || fail "flags: wt not in --prefix"
+[ -f "$f/src/Makefile" ] || fail "flags: tree not in --src"
+[ ! -e "$f/wrong-prefix" ] && [ ! -e "$f/wrong-src" ] || fail "flags: the env values were used over the flags"
+cmp -s "$skill_src" "$(skill_path claude "$f/home")" || fail "flags: claude skill missing"
+[ ! -e "$(skill_path codex "$f/home")" ] || fail "flags: codex got the skill though --agents claude"
+# Env alone (no flags) works the same.
+setup_case envonly "claude"
+f="$scratch/envonly"
+run_sh envonly "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 \
+    LOCAL_AI_TARBALL_URL="file://$tarball_a" LOCAL_AI_PREFIX="$f/prefix" LOCAL_AI_SRC="$f/src" LOCAL_AI_AGENTS="claude"
+[ "$(rc_of envonly)" = 0 ] || fail "envonly: exit $(rc_of envonly): $(out_of envonly)"
+[ -x "$f/prefix/wt" ] && [ -f "$f/src/Makefile" ] || fail "envonly: env values not used"
+# A bad flag exits 1 and --help exits 0.
+run_sh envonly "$root/install.sh" "$tools" "" -- --bogus
+[ "$(rc_of envonly)" = 1 ] || fail "badflag: exit $(rc_of envonly), want 1"
+run_sh envonly "$root/install.sh" "$tools" "" -- --help
+[ "$(rc_of envonly)" = 0 ] || fail "help: exit $(rc_of envonly), want 0"
+case $(out_of envonly) in (*LOCAL_AI_REF*) ;; (*) fail "help: output does not describe LOCAL_AI_REF" ;; esac
+
+# --- agents: an unknown agent name exits 1 naming it and the allowed names, before anything is written.
+setup_case badagent "claude"
+run_sh badagent "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --agents "claude ls"
+[ "$(rc_of badagent)" = 1 ] || fail "badagent: exit $(rc_of badagent), want 1: $(out_of badagent)"
+case $(out_of badagent) in (*"'ls'"*"claude pi codex"*) ;; (*) fail "badagent: message does not name ls and the allowed agents: $(out_of badagent)" ;; esac
+[ -z "$(ls -A "$scratch/badagent/home")" ] || fail "badagent: HOME is not empty: $(home_listing badagent)"
+run_sh badagent "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" LOCAL_AI_AGENTS="pi,codex"
+[ "$(rc_of badagent)" = 1 ] || fail "badagent env: exit $(rc_of badagent), want 1: $(out_of badagent)"
+case $(out_of badagent) in (*"'pi,codex'"*) ;; (*) fail "badagent env: message does not name the entry: $(out_of badagent)" ;; esac
+[ -z "$(ls -A "$scratch/badagent/home")" ] || fail "badagent env: HOME is not empty"
+
+# --- wtmodel: a wt-model already in the prefix is reported as not updated, and left alone.
+setup_case wtmodel "claude"
+mkdir -p "$scratch/wtmodel/home/.local/bin"
+printf 'old-wt-model\n' > "$scratch/wtmodel/home/.local/bin/wt-model"
+run_sh wtmodel "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of wtmodel)" = 0 ] || fail "wtmodel: exit $(rc_of wtmodel): $(out_of wtmodel)"
+[ "$(cat "$scratch/wtmodel/home/.local/bin/wt-model")" = old-wt-model ] || fail "wtmodel: wt-model was changed"
+[ "$(grep -c 'wt-model was not updated by this installer' "$scratch/wtmodel/out")" = 1 ] || fail "wtmodel: the note is missing or printed twice: $(out_of wtmodel)"
+case $(out_of wtmodel) in (*"make install in a checkout"*) ;; (*) fail "wtmodel: the note does not say how to rebuild: $(out_of wtmodel)" ;; esac
+
+# --- gocache: Go's caches are <src>-cache, a sibling of the source tree; the user's GOFLAGS is kept; a
+# rerun replaces the source tree and leaves the cache alone.
+setup_case gocache "claude"
+gc="$scratch/gocache"
+run_sh gocache "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GOFLAGS=-v -- --src "$gc/srcdir" --prefix "$gc/prefix"
+[ "$(rc_of gocache)" = 0 ] || fail "gocache: exit $(rc_of gocache): $(out_of gocache)"
+grep -q "^buildenv GOMODCACHE=$gc/srcdir-cache/mod GOCACHE=$gc/srcdir-cache/build GOFLAGS=-v -modcacherw\$" "$gc/go.log" \
+    || fail "gocache: wrong build environment: $(grep '^buildenv' "$gc/go.log")"
+[ "$(dirname "$gc/srcdir-cache")" = "$(dirname "$gc/srcdir")" ] && [ ! -e "$gc/srcdir/mod" ] && [ ! -e "$gc/srcdir-cache/marker-a" ] || fail "gocache: the cache is not a sibling of the source tree"
+touch "$gc/srcdir-cache/mod/kept-across-runs"
+run_sh gocache "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_b" \
+    -- --src "$gc/srcdir" --prefix "$gc/prefix"
+[ "$(rc_of gocache)" = 0 ] || fail "gocache rerun: exit $(rc_of gocache): $(out_of gocache)"
+[ -f "$gc/srcdir/marker-b" ] || fail "gocache rerun: the source tree was not replaced"
+[ -f "$gc/srcdir-cache/mod/kept-across-runs" ] || fail "gocache rerun: the cache was deleted with the source tree"
+grep -q "GOFLAGS=-modcacherw\$" "$gc/go.log" || fail "gocache rerun: GOFLAGS is not just -modcacherw when the user set none: $(grep '^buildenv' "$gc/go.log")"
+# A toolchain download builds with the same caches.
+setup_case gocache2 "claude"
+run_sh gocache2 "$root/install.sh" "$tools_nogo" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" LOCAL_AI_GO_BASE="file://$gobase"
+[ "$(rc_of gocache2)" = 0 ] || fail "gocache2: exit $(rc_of gocache2): $(out_of gocache2)"
+grep -q "^buildenv GOMODCACHE=$scratch/gocache2/home/.local/share/local-ai-setup-cache/mod GOCACHE=.*GOFLAGS=-modcacherw\$" "$scratch/gocache2/go.log" \
+    || fail "gocache2: the toolchain's go did not get the cache variables: $(cat "$scratch/gocache2/go.log")"
+
+# --- path (Review Focus 5): prefix not on PATH -> warning, exit 0, no shell profile written.
+setup_case path "claude"
+run_sh path "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+d="$scratch/path"
+[ "$(rc_of path)" = 0 ] || fail "path: exit $(rc_of path): $(out_of path)"
+case $(out_of path) in (*"not on your PATH"*) ;; (*) fail "path: no PATH warning: $(out_of path)" ;; esac
+for prof in .bashrc .zshrc .profile .bash_profile .zprofile .zshenv .bash_login; do
+    [ ! -e "$d/home/$prof" ] || fail "path: $prof was created"
+done
+[ "$(home_listing path)" = "./.claude ./.local " ] || fail "path: HOME holds '$(home_listing path)'"
+
+# --- truncated (Review Focus 4): a cut copy of the script, piped to bash, runs nothing.
+for pct in 50 90; do
+    setup_case "trunc$pct" "claude"
+    size=$(wc -c < "$root/install.sh" | tr -d ' ')
+    head -c $((size * pct / 100)) "$root/install.sh" > "$scratch/install-$pct.sh"
+    run_sh "trunc$pct" "$scratch/install-$pct.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+    [ -z "$(ls -A "$scratch/trunc$pct/home")" ] || fail "truncated $pct%: something ran, HOME holds '$(home_listing "trunc$pct")'"
+    [ ! -s "$scratch/trunc$pct/go.log" ] || fail "truncated $pct%: go ran"
+done
+# The last line is the call that starts everything, and nothing else is outside a function. It is a
+# brace group, so a download cut off inside it is a syntax error instead of a bare `main` that would run
+# with the user's flags dropped.
+last=$(tail -n 1 "$root/install.sh")
+[ "$last" = '{ main "$@"; }' ] || fail "install.sh: the last line is not { main \"\$@\"; }"
+# Every proper prefix of that last line, with the rest of the script before it, runs nothing.
+sed '$d' "$root/install.sh" > "$scratch/body.sh"
+n=0
+while [ "$n" -lt "${#last}" ]; do
+    setup_case "cut$n" "claude"
+    { cat "$scratch/body.sh"; printf '%s' "${last:0:$n}"; } > "$scratch/cut-$n.sh"
+    run_sh "cut$n" "$scratch/cut-$n.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --src "$scratch/cut$n/src"
+    [ -z "$(ls -A "$scratch/cut$n/home")" ] && [ ! -e "$scratch/cut$n/src" ] || fail "truncated last line at $n chars (${last:0:$n}): something ran, HOME holds '$(home_listing "cut$n")'"
+    [ ! -s "$scratch/cut$n/go.log" ] || fail "truncated last line at $n chars: go ran"
+    n=$((n + 1))
+done
+
+# --- srcguard: --src is replaced only when empty/absent or an earlier install of ours (marker, no .git).
+setup_case srcguard "claude"
+sg="$scratch/srcguard"
+seed_src() { # DIR [marker] [git] -> a tree that looks like a checkout of the repo
+    mkdir -p "$1/wt"
+    echo "module x" > "$1/wt/go.mod"
+    echo "precious" > "$1/notes.txt"
+    if [ "$2" = marker ]; then echo "HEAD" > "$1/.local-ai-install"; fi
+    if [ "$3" = git ]; then mkdir -p "$1/.git"; echo "ref: refs/heads/main" > "$1/.git/HEAD"; fi
+    return 0
+}
+guard_case() { # NAME MARKER GIT -> run with --src pointing at a seeded tree; must be refused and untouched
+    local n=$1 s="$sg/src-$1"
+    rm -rf "$s" "$s.before"
+    seed_src "$s" "$2" "$3"
+    cp -R "$s" "$s.before"
+    run_sh srcguard "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 \
+        LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --src "$s" --prefix "$sg/prefix-$n"
+    [ "$(rc_of srcguard)" = 1 ] || fail "srcguard $n: exit $(rc_of srcguard), want 1: $(out_of srcguard)"
+    case $(out_of srcguard) in (*"$s"*) ;; (*) fail "srcguard $n: message does not name $s: $(out_of srcguard)" ;; esac
+    diff -r "$s.before" "$s" > /dev/null 2>&1 || fail "srcguard $n: the directory was changed"
+    [ ! -e "$sg/prefix-$n/wt" ] || fail "srcguard $n: wt was installed"
+}
+guard_case checkout nomarker git      # (a) a checkout: .git and wt/go.mod, no marker
+guard_case markergit marker git       # (b) marker and .git: still refused
+guard_case foreign nomarker nogit     # a non-empty directory that is not ours
+# (c) a real previous install (marker, no .git) is replaced; (d) an empty directory is fine.
+s="$sg/src-prev"
+seed_src "$s" marker nogit
+run_sh srcguard "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 \
+    LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --src "$s" --prefix "$sg/prefix-prev"
+[ "$(rc_of srcguard)" = 0 ] || fail "srcguard prev: exit $(rc_of srcguard): $(out_of srcguard)"
+[ -f "$s/marker-a" ] && [ ! -e "$s/notes.txt" ] || fail "srcguard prev: the previous install was not replaced"
+[ -f "$s/.local-ai-install" ] || fail "srcguard prev: the marker is missing from the new tree"
+mkdir -p "$sg/src-empty"
+run_sh srcguard "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 \
+    LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --src "$sg/src-empty" --prefix "$sg/prefix-empty"
+[ "$(rc_of srcguard)" = 0 ] || fail "srcguard empty: exit $(rc_of srcguard): $(out_of srcguard)"
+[ -f "$sg/src-empty/marker-a" ] || fail "srcguard empty: tree not installed into the empty directory"
+
+# --- tmpenv: an inherited TMP_DIR (or LOCAL_AI_TMP) is never deleted, whatever way the script exits.
+setup_case tmpenv "claude"
+keep="$scratch/tmpenv/keep"
+mkdir -p "$keep"
+echo "precious" > "$keep/file"
+tmp_case() { # LABEL TOOLSDIR VAR=VALUE... -- args
+    local label=$1 tdir=$2; shift 2
+    run_sh tmpenv "$root/install.sh" "$tdir" "" TMP_DIR="$keep" LOCAL_AI_TMP="$keep" "$@"
+    [ "$(cat "$keep/file" 2> /dev/null)" = precious ] || { fail "tmpenv $label: the inherited TMP_DIR was deleted"; mkdir -p "$keep"; echo precious > "$keep/file"; }
+}
+tmp_case help "$tools" -- --help
+tmp_case badflag "$tools" -- --bogus
+tmp_case platform "$tools" FAKE_UNAME_S=FreeBSD FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+tmp_case prereq "$tools_notarmake" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+tmp_case srcrefused "$tools" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" -- --src /
+tmp_case badurl "$tools" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$scratch/missing.tar.gz"
+tmp_case oldgo "$tools" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$gobase" LOCAL_AI_GOTMP="$keep"
+tmp_case badsum "$tools" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-badsum" LOCAL_AI_GOTMP="$keep"
+tmp_case happy "$tools" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a"
+[ "$(rc_of tmpenv)" = 0 ] || fail "tmpenv happy: exit $(rc_of tmpenv): $(out_of tmpenv)"
+
+# --- oldgo: go on PATH too old -> the toolchain is downloaded, verified, and builds wt for this run.
+setup_case oldgo "claude"
+run_sh oldgo "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$gobase"
+d="$scratch/oldgo"
+tc="$d/home/.local/share/local-ai-setup-toolchain"
+[ "$(rc_of oldgo)" = 0 ] || fail "oldgo: exit $(rc_of oldgo), want 0: $(out_of oldgo)"
+[ -x "$tc/go/bin/go" ] || fail "oldgo: no toolchain at $tc/go/bin/go"
+[ "$(sed -n 2p "$d/home/.local/bin/wt")" = "echo toolchain-wt" ] || fail "oldgo: the installed wt did not come from the toolchain's go"
+grep -q '^toolchain-go build .* GOTOOLCHAIN=local$' "$d/go.log" || fail "oldgo: the toolchain go did not build with GOTOOLCHAIN=local: $(cat "$d/go.log")"
+if grep -q '^build ' "$d/go.log"; then fail "oldgo: the old go on PATH built something"; fi
+[ "$(ls -A "$d/home/.local/share" | tr '\n' ' ')" = "local-ai-setup local-ai-setup-cache local-ai-setup-toolchain " ] || fail "oldgo: .local/share holds '$(ls -A "$d/home/.local/share" | tr '\n' ' ')' (temp directories left?)"
+[ "$(home_listing oldgo)" = "./.claude ./.local " ] || fail "oldgo: HOME holds '$(home_listing oldgo)'"
+for prof in .bashrc .zshrc .profile .bash_profile .zprofile .zshenv; do
+    [ ! -e "$d/home/$prof" ] || fail "oldgo: $prof was created"
+done
+[ ! -e "$d/home/.local/share/local-ai-setup/go" ] || fail "oldgo: the toolchain landed inside the source tree"
+
+# --- goroot: an inherited GOROOT (an older Go's tree) must not reach the downloaded toolchain, nor skew
+# the version probes. The toolchain's go sees its own tree as GOROOT, every probe sees none.
+setup_case goroot "claude"
+run_sh goroot "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$gobase" GOROOT=/nonexistent
+d="$scratch/goroot"
+[ "$(rc_of goroot)" = 0 ] || fail "goroot: exit $(rc_of goroot), want 0: $(out_of goroot)"
+grep -q "^toolchain-go build .* GOROOT=$d/home/.local/share/local-ai-setup-toolchain/go GOTOOLCHAIN=local\$" "$d/go.log" \
+    || fail "goroot: the toolchain go did not build with its own GOROOT: $(cat "$d/go.log")"
+if grep -q 'GOROOT=/nonexistent' "$d/go.log"; then fail "goroot: the inherited GOROOT reached a go: $(cat "$d/go.log")"; fi
+grep -q '^toolchain-go version GOROOT=unset ' "$d/go.log" || fail "goroot: the version probe ran with a GOROOT: $(cat "$d/go.log")"
+if grep '^toolchain-go version ' "$d/go.log" | grep -qv 'GOROOT=unset '; then fail "goroot: a version probe ran with a GOROOT: $(cat "$d/go.log")"; fi
+
+# --- nogo: no go at all behaves the same.
+setup_case nogo "claude"
+run_sh nogo "$root/install.sh" "$tools_nogo" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    LOCAL_AI_GO_BASE="file://$gobase"
+[ "$(rc_of nogo)" = 0 ] || fail "nogo: exit $(rc_of nogo), want 0: $(out_of nogo)"
+[ -x "$scratch/nogo/home/.local/share/local-ai-setup-toolchain/go/bin/go" ] || fail "nogo: no toolchain"
+[ "$(sed -n 2p "$scratch/nogo/home/.local/bin/wt")" = "echo toolchain-wt" ] || fail "nogo: the installed wt did not come from the toolchain's go"
+
+# --- reuse: a second run uses the toolchain it already has; the served tarball is gone and it still works.
+mkdir -p "$scratch/gobase-reuse"
+cp "$gobase"/* "$scratch/gobase-reuse/"
+setup_case reuse "claude"
+run_sh reuse "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-reuse"
+[ "$(rc_of reuse)" = 0 ] || fail "reuse: first run exit $(rc_of reuse): $(out_of reuse)"
+touch "$scratch/reuse/home/.local/share/local-ai-setup-toolchain/kept-from-first-run"
+rm -rf "$scratch/gobase-reuse"
+run_sh reuse "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_b" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-reuse"
+[ "$(rc_of reuse)" = 0 ] || fail "reuse: second run exit $(rc_of reuse), want 0 with no download: $(out_of reuse)"
+[ -f "$scratch/reuse/home/.local/share/local-ai-setup-toolchain/kept-from-first-run" ] || fail "reuse: the toolchain was replaced, not reused"
+case $(out_of reuse) in (*"Downloading Go"*) fail "reuse: the second run downloaded Go: $(out_of reuse)" ;; esac
+[ -f "$scratch/reuse/home/.local/share/local-ai-setup/marker-b" ] || fail "reuse: the second run did not install the new tree"
+[ "$(ls -A "$scratch/reuse/home/.local/share" | tr '\n' ' ')" = "local-ai-setup local-ai-setup-cache local-ai-setup-toolchain " ] || fail "reuse: stray entries in .local/share"
+
+# --- stale: a toolchain that is too old is replaced by a fresh download.
+setup_case stale "claude"
+st="$scratch/stale/home/.local/share/local-ai-setup-toolchain"
+mkdir -p "$st/go/bin"
+printf '#!/bin/sh\necho "go version go1.20.1 linux/arm64"\n' > "$st/go/bin/go"
+chmod +x "$st/go/bin/go"
+touch "$st/old-file"
+run_sh stale "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$gobase"
+[ "$(rc_of stale)" = 0 ] || fail "stale: exit $(rc_of stale): $(out_of stale)"
+if [ -e "$st/old-file" ] || [ "$(sed -n 2p "$scratch/stale/home/.local/bin/wt")" != "echo toolchain-wt" ]; then
+    fail "stale: the old toolchain was not replaced"
+fi
+
+# --- foreigntc: <src>-toolchain exists and is not a Go toolchain of ours -> refused, untouched.
+setup_case foreigntc "claude"
+ft="$scratch/foreigntc/home/.local/share/local-ai-setup-toolchain"
+mkdir -p "$ft"
+echo precious > "$ft/notes.txt"
+run_sh foreigntc "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$gobase"
+[ "$(rc_of foreigntc)" = 1 ] || fail "foreigntc: exit $(rc_of foreigntc), want 1: $(out_of foreigntc)"
+[ "$(ls -A "$ft")" = "notes.txt" ] && [ "$(cat "$ft/notes.txt")" = precious ] || fail "foreigntc: the directory was changed"
+[ ! -e "$scratch/foreigntc/home/.local/bin/wt" ] || fail "foreigntc: wt was installed"
+
+# --- badsum: a wrong published digest -> exit 1 naming the checksum, no toolchain, no installed wt, no leftovers.
+setup_case badsum "claude"
+run_sh badsum "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-badsum"
+d="$scratch/badsum"
+[ "$(rc_of badsum)" = 1 ] || fail "badsum: exit $(rc_of badsum), want 1: $(out_of badsum)"
+case $(out_of badsum) in (*checksum*) ;; (*) fail "badsum: message does not say checksum: $(out_of badsum)" ;; esac
+[ ! -e "$d/home/.local/share/local-ai-setup-toolchain" ] || fail "badsum: a toolchain directory was left behind"
+[ "$(ls -A "$d/home/.local/share")" = "local-ai-setup" ] || fail "badsum: .local/share holds '$(ls -A "$d/home/.local/share" | tr '\n' ' ')'"
+[ ! -e "$d/home/.local/bin/wt" ] || fail "badsum: wt was installed"
+if grep -q 'toolchain-go' "$d/go.log"; then fail "badsum: the unverified go was run"; fi
+
+# --- other Go download failures: all exit 1, no toolchain directory, no leftovers.
+go_fail_case() { # NAME GOBASE-URL TOOLSDIR WORD
+    setup_case "$1" "claude"
+    run_sh "$1" "$root/install.sh" "$3" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+        GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="$2"
+    [ "$(rc_of "$1")" = 1 ] || fail "$1: exit $(rc_of "$1"), want 1: $(out_of "$1")"
+    case $(out_of "$1") in (*"$4"*) ;; (*) fail "$1: message does not mention '$4': $(out_of "$1")" ;; esac
+    [ ! -e "$scratch/$1/home/.local/share/local-ai-setup-toolchain" ] || fail "$1: a toolchain directory was left behind"
+    [ "$(ls -A "$scratch/$1/home/.local/share")" = "local-ai-setup" ] || fail "$1: .local/share holds '$(ls -A "$scratch/$1/home/.local/share" | tr '\n' ' ')'"
+    [ ! -e "$scratch/$1/home/.local/bin/wt" ] || fail "$1: wt was installed"
+}
+go_fail_case gomissing "file://$scratch/no-such-gobase" "$tools" "download failed"
+go_fail_case gotextsum "file://$scratch/gobase-textsum" "$tools" "digest"
+go_fail_case gonobin "file://$scratch/gobase-nogobin" "$tools" "go/bin/go"
+go_fail_case gooldver "file://$scratch/gobase-oldgo" "$tools" "1.20.1"
+go_fail_case gonosha "file://$gobase" "$tools_nosha" "sha256"
+
+# --- go_version_ge: numeric dotted compare, source the functions (everything but the last line).
+sed '$d' "$root/install.sh" > "$scratch/functions.sh"
+# shellcheck disable=SC2016 # $1..$3 expand in the inner bash
+ge() { "$bash_bin" -c '. "$1"; go_version_ge "$2" "$3"' _ "$scratch/functions.sh" "$1" "$2" > /dev/null 2>&1 < /dev/null; }
+expect_ge() { ge "$1" "$2" || fail "go_version_ge $1 $2: want true"; }
+expect_lt() { ge "$1" "$2" && fail "go_version_ge $1 $2: want false"; }
+expect_ge 1.26.7 1.26.7
+expect_ge 1.26.8 1.26.7
+expect_ge 1.27 1.26.7
+expect_ge 1.100.0 1.26.7
+expect_ge 2.0 1.26.7
+expect_ge 1.26 1.26
+expect_ge 1.26.0 1.26
+expect_lt 1.26.6 1.26.7
+expect_lt 1.26 1.26.7
+expect_lt 1.9 1.26
+expect_lt 1.20.1 1.26.7
+expect_lt 1.26rc1 1.20
+expect_lt devel 1.20
+expect_lt "" 1.20
+expect_lt 1.26. 1.20
+
+if [ "$failed" = 0 ]; then echo "test-install-sh: ok"; else echo "test-install-sh: FAILED" >&2; exit 1; fi

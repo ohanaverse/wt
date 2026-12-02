@@ -128,7 +128,7 @@ fast_gate() {
     # launches cannot leave a half running with its scratch HOME deleted.
     py_pid="" go_pid=""
     trap 'kill_tree "$py_pid"; kill_tree "$go_pid"; exit 130' INT TERM
-    async "$logs/python.log" bash -c 'make lint && make test-install-skills && make test-go-sharded && make test-python'
+    async "$logs/python.log" bash -c 'make lint && make test-install-skills && make test-install-client && make test-install-sh && make test-go-sharded && make test-python'
     py_pid=$async_pid
     async "$logs/go.log" bash -c 'make test-wt-static && bin/go-test-sharded'
     go_pid=$async_pid
