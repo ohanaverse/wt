@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1440,5 +1441,147 @@ func TestAliasesTabOlderStatusesNeverDrawAnEscape(t *testing.T) {
 	m = send(t, m, aliasesLoadedMsg{gen: m.aliases.gen, cfg: m.aliases.cfg, err: errors.Join(errors.New("first "+evilAlias), errors.New("second"))})
 	if want := "config load error: first alias/evil?[31m\nsecond"; m.aliases.loadErr != want {
 		t.Errorf("loadErr = %q, want %q", m.aliases.loadErr, want)
+	}
+}
+
+// TestAliasesListCutsTargetsBeforeDroppingAColumn pins the list's width rule
+// (#811) at 40/80/120/150 columns by 12/24/50 rows, with an alias whose
+// targets text is longer than the widest terminal and the routes unread:
+// TARGETS is cut toward its floor before ROUTED or SESSIONS is dropped, so
+// both show from 80 columns, ROUTED with its "?" and the footer line saying
+// why when the terminal has the height for it. TARGETS used to take every
+// spare column, and neither column, nor so the "?", ever showed (since #743).
+func TestAliasesListCutsTargetsBeforeDroppingAColumn(t *testing.T) {
+	tm := newTabMachine(t, fitReviewRegistry)
+	sizes := append(append([][2]int{}, tabSizes...), [2]int{150, 24}, [2]int{150, 50})
+	for _, sz := range sizes {
+		w, h := sz[0], sz[1]
+		am := reviewMachine()
+		am.routed, am.routeWarn = nil, "routes not read (down)"
+		m := aliasEditor(t, tm, am, w, h)
+		assertFits(t, "list", m.View(), w, h)
+		view := ansi.Strip(m.View())
+		header := ""
+		for _, l := range strings.Split(view, "\n") {
+			if strings.HasPrefix(l, "ALIAS") {
+				header = l
+			}
+		}
+		for _, col := range []string{"ALIAS", "CTX", "TARGETS"} {
+			if !strings.Contains(header, col) {
+				t.Errorf("%dx%d: %s is never dropped: %q", w, h, col, header)
+			}
+		}
+		keep := w >= 80
+		for _, col := range []string{"ROUTED", "SESSIONS"} {
+			if strings.Contains(header, col) != keep {
+				t.Errorf("%dx%d: %s shown = %v, want %v: %q\n%s", w, h, col, !keep, keep, header, view)
+			}
+		}
+		if keep {
+			if got := strings.Fields(firstLineWith(view, "alias/main")); len(got) < 2 || got[len(got)-2] != "?" {
+				t.Errorf("%dx%d: alias/main's ROUTED cell should be ?: %v", w, h, got)
+			}
+			if h >= 24 && !strings.Contains(view, "routes not read (down)") {
+				t.Errorf("%dx%d: the footer should say why ROUTED is ?:\n%s", w, h, view)
+			}
+		}
+		// TARGETS takes the room the kept columns leave.
+		if tw := m.aliases.cols.Widths[acTargets]; tw <= aliasesMinTargets {
+			t.Errorf("%dx%d: TARGETS is %d wide, want it widened past the floor", w, h, tw)
+		}
+	}
+}
+
+// firstLineWith is the first line of view that contains s, "" when none.
+// TestAliasesListSaysWhyRoutedIsUnknownWhenNoReasonCame pins the footer for
+// routes that came back unknown with no reason (#811): a Routed dep that
+// answers nil and "" (the default, or a host that names no cause) still
+// leaves a footer line saying ROUTED shows "?", so a "?" column never stands
+// without its why. Before, the footer was drawn only from the dep's warning,
+// and nothing said why every ROUTED cell was "?".
+func TestAliasesListSaysWhyRoutedIsUnknownWhenNoReasonCame(t *testing.T) {
+	tm := newTabMachine(t, fitReviewRegistry)
+	am := reviewMachine()
+	am.routed, am.routeWarn = nil, ""
+	m := aliasEditor(t, tm, am, 150, 24)
+	assertFits(t, "list", m.View(), 150, 24)
+	view := ansi.Strip(m.View())
+	if got := strings.Fields(firstLineWith(view, "alias/main")); len(got) < 2 || got[len(got)-2] != "?" {
+		t.Fatalf("alias/main's ROUTED cell should be ?: %v\n%s", got, view)
+	}
+	if !strings.Contains(view, aliasesRoutesUnknown) {
+		t.Errorf("the footer should say why ROUTED is ?:\n%s", view)
+	}
+	// Routes that were read draw no such line.
+	am = reviewMachine()
+	m = aliasEditor(t, tm, am, 150, 24)
+	if view := ansi.Strip(m.View()); strings.Contains(view, aliasesRoutesUnknown) {
+		t.Errorf("routes read, yet the footer says they were not:\n%s", view)
+	}
+}
+
+// TestAliasesListDoesNotAskForRoutesWhenNoConfigLoaded pins the footer when
+// the loader returns no config at all: the proxy pair is then unknown, so the
+// Routed dep (which would read an empty config and say none is set) is not
+// asked, and the footer says the config did not load (#811 review).
+func TestAliasesListDoesNotAskForRoutesWhenNoConfigLoaded(t *testing.T) {
+	tm := newTabMachine(t, fitReviewRegistry)
+	am := reviewMachine()
+	m := aliasEditor(t, tm, am, 150, 24)
+	reads := am.reads
+	if reads == 0 {
+		t.Fatal("seed: the first read never asked for routes")
+	}
+	m.opts.Models.Load = func() (*config.Config, error) { return nil, errors.New("registry unreadable") }
+	m = runCmd(t, m, m.loadAliasesCmd())
+	if am.reads != reads {
+		t.Errorf("Routed was asked %d more time(s) with no config", am.reads-reads)
+	}
+	if view := ansi.Strip(m.View()); !strings.Contains(view, aliasesRoutesConfigUnread) {
+		t.Errorf("the footer should say the config did not load:\n%s", view)
+	}
+}
+
+func firstLineWith(view, s string) string {
+	for _, l := range strings.Split(view, "\n") {
+		if strings.Contains(l, s) {
+			return l
+		}
+	}
+	return ""
+}
+
+// TestAliasesTablesLabelTheirPages pins the pager of the Aliases list and the
+// targets table (#811) at 40/80/120 columns by 12/24/50 rows: a table on
+// several pages says "page N of M", never the bare dots bubbles draws by
+// default (an unlabeled "••" at 40 columns, whose current page shows only in
+// colour), and one on a single page draws no pager at all.
+func TestAliasesTablesLabelTheirPages(t *testing.T) {
+	tm := newTabMachine(t, fitReviewRegistry)
+	for _, sz := range tabSizes {
+		w, h := sz[0], sz[1]
+		m := aliasEditor(t, tm, reviewMachine(), w, h)
+		check := func(name string, pages int) {
+			t.Helper()
+			view := ansi.Strip(m.View())
+			assertFits(t, name, m.View(), w, h)
+			if strings.Contains(view, "•") {
+				t.Errorf("%dx%d %s: unlabeled pager dots:\n%s", w, h, name, view)
+			}
+			want := "page 1 of " + strconv.Itoa(pages)
+			if pages > 1 && !strings.Contains(view, want) {
+				t.Errorf("%dx%d %s: want %q:\n%s", w, h, name, want, view)
+			}
+			if pages == 1 && strings.Contains(view, "page 1 of") {
+				t.Errorf("%dx%d %s: a single page needs no pager:\n%s", w, h, name, view)
+			}
+		}
+		check("list", m.aliases.list.Paginator.TotalPages)
+		m = openTargets(t, m, "alias/long")
+		check("targets", m.aliases.tg.list.Paginator.TotalPages)
+		if h == 12 && m.aliases.tg.list.Paginator.TotalPages < 2 {
+			t.Errorf("%dx%d: the fixture should page the targets table", w, h)
+		}
 	}
 }

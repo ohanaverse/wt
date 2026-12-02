@@ -526,8 +526,8 @@ context_window = 262144
 // TestTargetsScreenFitsTheTerminal measures the screen at 40/80/120 columns
 // by 12/24/50 rows: never taller or wider than the terminal, ORD, MODEL and
 // TIER always there, a 90-character id cut in its row (its TIER cell still
-// shown) and whole in the detail, the below-window detail kept when the
-// WINDOW column is dropped, and an escape sequence in an id never drawn.
+// shown) and whole in the detail, the below-window detail kept whatever
+// columns are dropped, and an escape sequence in an id never drawn.
 func TestTargetsScreenFitsTheTerminal(t *testing.T) {
 	tm := newTabMachine(t, fitReviewRegistry)
 	for _, sz := range tabSizes {
@@ -572,8 +572,8 @@ func TestTargetsScreenFitsTheTerminal(t *testing.T) {
 		if !strings.Contains(flat(view), longTargetID) {
 			t.Errorf("%dx%d: the detail should show the whole id:\n%s", w, h, view)
 		}
-		if w == 40 && strings.Contains(header, "WINDOW") {
-			t.Errorf("40 columns should drop WINDOW: %q", header)
+		if w == 40 && strings.Contains(header, "PRICED") {
+			t.Errorf("40 columns should drop PRICED, the first to go: %q", header)
 		}
 		m = press(t, m, "down")
 		assertFits(t, name+", small selected", m.View(), w, h)
@@ -1368,5 +1368,145 @@ context_window = 262144`, 1)
 	m = selectTarget(t, press(t, m, "up", "up", "up", "up"), "openrouter/big")
 	if v := flatView(m.View()); strings.Contains(v, "names no registry model") {
 		t.Errorf("a known target must not say it names no registry model:\n%s", m.View())
+	}
+}
+
+// targetsHeader is the targets table's header line in view, "" when none.
+func targetsHeader(view string) string {
+	for _, l := range strings.Split(ansi.Strip(view), "\n") {
+		if strings.HasPrefix(l, "ORD") && strings.Contains(l, "MODEL") {
+			return l
+		}
+	}
+	return ""
+}
+
+// TestTargetsLongIDIsCutBeforeAColumnIsDropped pins the targets table's width
+// rule (#811) at 40/80/120 columns by 12/24/50 rows, scores missing: MODEL is
+// cut toward its floor before any column is dropped, so a 90-character id no
+// longer costs every row its CONF, IN/OUT, PRICED and WINDOW cells (with no
+// scores the table then showed no data at all), and MODEL takes back the room
+// the kept columns leave. The drop order stays PRICED, CONF, IN/OUT, WINDOW.
+func TestTargetsLongIDIsCutBeforeAColumnIsDropped(t *testing.T) {
+	tm := newTabMachine(t, fitReviewRegistry)
+	for _, sz := range tabSizes {
+		w, h := sz[0], sz[1]
+		am := reviewMachine()
+		am.joiner, am.scoresNote = nil, "no scores file"
+		m := aliasEditor(t, tm, am, w, h)
+		m = openTargets(t, m, "alias/long")
+		assertFits(t, "alias/long", m.View(), w, h)
+		header := targetsHeader(m.View())
+		want := []string{"ORD", "MODEL", "TIER", "CONF", "IN/OUT", "PRICED", "WINDOW"}
+		gone := []string{}
+		if w == 40 {
+			want, gone = []string{"ORD", "MODEL", "TIER", "WINDOW"}, []string{"PRICED", "CONF", "IN/OUT"}
+		}
+		for _, col := range want {
+			if !strings.Contains(header, col) {
+				t.Errorf("%dx%d: %s should be kept with MODEL cut: %q\n%s", w, h, col, header, m.View())
+			}
+		}
+		for _, col := range gone {
+			if strings.Contains(header, col) {
+				t.Errorf("%dx%d: %s should be dropped: %q", w, h, col, header)
+			}
+		}
+		// The long id's own row still carries data with no scores.
+		for _, row := range targetCells(t, m.View()) {
+			if row["ORD"] == "1" && (row["WINDOW"] != "262k" || w >= 80 && row["IN/OUT"] != "-/-") {
+				t.Errorf("%dx%d: the long id's row = %v, want WINDOW 262k (and IN/OUT -/- from 80 columns)\n%s", w, h, row, m.View())
+			}
+		}
+		// MODEL takes the room the kept columns leave: the header reaches
+		// the list's edge less the title's room.
+		if cols := m.aliases.tg.cols; cols.Widths[tcModel] <= targetsMinModel {
+			t.Errorf("%dx%d: MODEL is %d wide, want it widened past the floor into the spare room", w, h, cols.Widths[tcModel])
+		}
+	}
+}
+
+// TestTargetsScreenNamesTheAliasAtEverySize pins that the targets screen says
+// which alias it reviews at 40/80/120 columns by 12/24/50 rows (#811): a
+// short terminal gives up the detail's alias line first, and at 40x12
+// nothing on the screen named the alias any more. The hint line then leads
+// with the id; an id too long for the line is cut in the middle so the keys
+// stay whole.
+func TestTargetsScreenNamesTheAliasAtEverySize(t *testing.T) {
+	longAlias := "alias/" + strings.Repeat("n", 40) + "-end"
+	reg := fitReviewRegistry + `
+[[aliases]]
+id = "` + longAlias + `"
+targets = [
+    { model = "openrouter/big", order = 1 },
+    { model = "openrouter/small", order = 2 },
+]
+`
+	tm := newTabMachine(t, reg)
+	for _, sz := range tabSizes {
+		w, h := sz[0], sz[1]
+		m := aliasEditor(t, tm, reviewMachine(), w, h)
+		m = openTargets(t, m, "alias/long")
+		assertFits(t, "alias/long", m.View(), w, h)
+		if !strings.Contains(ansi.Strip(m.View()), "alias/long") {
+			t.Errorf("%dx%d: nothing names alias/long:\n%s", w, h, m.View())
+		}
+		m = press(t, m, "esc")
+		m = openTargets(t, m, longAlias)
+		assertFits(t, "long alias", m.View(), w, h)
+		view := ansi.Strip(m.View())
+		if !strings.Contains(view, "alias/nnn") || !strings.Contains(view, "-end") {
+			t.Errorf("%dx%d: the long alias's id should show, its start and end at least:\n%s", w, h, m.View())
+		}
+		if !strings.Contains(view, "esc") {
+			t.Errorf("%dx%d: the hint line should keep the keys:\n%s", w, h, m.View())
+		}
+	}
+}
+
+// TestTargetPromptShowsTheBusyNoteAndKeepsTheRefusal pins two things about
+// the add prompt (#811), at 40/80/120 columns by 12/24/50 rows. Enter while
+// a read is out draws the busy note on the prompt itself: the prompt hides
+// the targets screen, so the note went to a status line nobody saw and Enter
+// looked inert. And when that read finds the alias gone, the list's status
+// keeps the refusal the write produced ahead of "alias/x was removed": the
+// read used to replace it, so the operator never learnt what became of the
+// edit.
+func TestTargetPromptShowsTheBusyNoteAndKeepsTheRefusal(t *testing.T) {
+	for _, sz := range tabSizes {
+		w, h := sz[0], sz[1]
+		tm := newTabMachine(t, aliasTabRegistry)
+		m := aliasEditor(t, tm, defaultAliasMachine(), w, h)
+		m = openTargets(t, m, "alias/pair")
+		m = press(t, m, "a")
+		m = typeAlias(t, m, "openrouter/unknown")
+		gone := strings.Replace(aliasTabRegistry, `id = "alias/pair"`, `id = "alias/elsewhere"`, 1)
+		writeFileT(t, tm.registry, gone)
+		next, write := m.Update(keyMsg("enter"))
+		m = next.(*model)
+		if write == nil {
+			t.Fatalf("%dx%d: enter should start the write", w, h)
+		}
+		next, read := m.Update(write())
+		m = next.(*model)
+		refusal := m.aliases.promptErr
+		if read == nil || !strings.Contains(refusal, "does not exist") {
+			t.Fatalf("%dx%d: want the lock's refusal and a read: promptErr = %q", w, h, refusal)
+		}
+		next, _ = m.Update(keyMsg("enter"))
+		m = next.(*model)
+		assertFits(t, "prompt, busy", m.View(), w, h)
+		if v := ansi.Strip(m.View()); !strings.Contains(v, aliasesReading) {
+			t.Errorf("%dx%d: the prompt should show the busy note:\n%s", w, h, v)
+		}
+		m = send(t, m, read())
+		if m.aliases.phase != aliasesList {
+			t.Fatalf("%dx%d: the read should close the prompt: phase = %d", w, h, m.aliases.phase)
+		}
+		st := m.aliases.status
+		if i, j := strings.Index(st, refusal), strings.Index(st, "alias/pair was removed"); i < 0 || j < i {
+			t.Errorf("%dx%d: status = %q, want the refusal %q, then the alias named as removed", w, h, st, refusal)
+		}
+		assertFits(t, "list after the prompt", m.View(), w, h)
 	}
 }

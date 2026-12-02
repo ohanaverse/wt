@@ -275,6 +275,33 @@ func (h *host) runAliasList(ctx context.Context, out, errOut io.Writer, rec serv
 	return nil
 }
 
+// aliasRoutesNoPair is the Aliases tab's footer when no proxy pair is set, so
+// the routes were never asked for (#811).
+const aliasRoutesNoPair = "routes not read: no LiteLLM proxy pair is set (wt-model litellm set --url URL --api-key KEY); ROUTED shows ?"
+
+// aliasRoutesHalfPair is the footer when the pair has a url or a key but not
+// both, so the routes were never asked for either.
+const aliasRoutesHalfPair = "routes not read: the LiteLLM proxy pair is incomplete, a url or a key is missing (wt-model litellm set --url URL --api-key KEY); ROUTED shows ?"
+
+// aliasRoutesUnasked is why the Aliases tab did not ask LiteLLM for its
+// routes when cfg has no usable proxy pair: the load's own error when a pair
+// is configured but could not be resolved (cfg.ProxyErr: an unparseable home
+// config.toml, a dangling link, a loose or unreadable key file, each with its
+// fix), else a half-set pair, else none set. Its one line never says no pair
+// is set when one is (#811 review).
+func aliasRoutesUnasked(cfg *config.Config) string {
+	if cfg == nil {
+		return aliasRoutesNoPair
+	}
+	if perr := cfg.ProxyErr(); perr != nil {
+		return "routes not read: the LiteLLM proxy pair could not be read (" + oneLineText(perr.Error()) + "); ROUTED shows ?"
+	}
+	if cfg.LitellmBaseURL() != "" || cfg.LitellmAPIKey() != "" {
+		return aliasRoutesHalfPair
+	}
+	return aliasRoutesNoPair
+}
+
 // routedAliases is, per alias id, whether LiteLLM's database has a row for
 // it, read once through the proxy pair's model API; nil (and a warning when
 // the read failed) when it could not be read. It reads ids, targets and

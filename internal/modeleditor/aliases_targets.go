@@ -201,6 +201,7 @@ func buildTargetsList(theme themes.Theme, reviews []modeladmin.TargetReview, now
 	// No filter: an alias holds a handful of targets.
 	l.SetFilteringEnabled(false)
 	l.DisableQuitKeybindings()
+	labelPages(&l)
 	return l, cols, widths[tcModel]
 }
 
@@ -320,12 +321,17 @@ func (al *aliasesTab) refreshesTargets() bool {
 // when the alias is gone, now a redirect, malformed or without targets, the
 // tab goes back to the list with the cursor on it and the reason in the
 // status (after whatever the status already said, such as the write's
-// refusal that found it gone).
+// refusal that found it gone). A refusal on the prompt's error line goes to
+// the status with it, ahead of the reason (#811): the prompt closes, and the
+// operator still reads what became of the edit and then why the screen went.
 func (m *model) refreshTargets() {
 	al := &m.aliases
 	why := m.targetsRefusal(al.targetsID, true)
 	switch {
 	case why != "":
+		if al.phase == aliasesPrompt && al.promptErr != "" {
+			why = al.promptErr + "\n" + why
+		}
 		m.leaveForList(why)
 	case al.phase == aliasesSyncPick || al.phase == aliasesSyncDiff:
 		m.refreshSync()
@@ -338,6 +344,29 @@ func (m *model) refreshTargets() {
 var targetsHints = []string{
 	"a add · x remove · m move · r refresh · esc back · q quit",
 	"a · x · m · r · esc back · q quit",
+}
+
+// targetsHintsTiny is the shortest of the hints, after an alias id cut to
+// leave it whole.
+const targetsHintsTiny = "a · x · m · r · esc · q"
+
+// targetsHintLine is the targets screen's key hints, led by the alias's id
+// when the detail drawn does not name it (named false): a short terminal
+// gives up the detail's alias line first, and nothing else on the screen said
+// which alias it reviews (#811). An id too long for any of the lines is cut
+// in the middle, so the keys stay whole.
+func (m *model) targetsHintLine(named bool) string {
+	if named {
+		return editorkit.FitHints(m.width, targetsHints)
+	}
+	id := visible(m.aliases.targetsID)
+	hints := make([]string, 0, len(targetsHints)+1)
+	for _, h := range targetsHints {
+		hints = append(hints, id+" · "+h)
+	}
+	keys := " · " + targetsHintsTiny
+	hints = append(hints, middleCut(id, max(m.width-utf8.RuneCountInString(keys), 1))+keys)
+	return editorkit.FitHints(m.width, hints)
 }
 
 // targetsPart is one block of the detail under the targets table; drop is
@@ -430,21 +459,24 @@ func pricedDetail(r modeladmin.TargetReview, now time.Time) []string {
 // the status, the table, the detail and the key hints. What a short terminal
 // gives up, in order: the blank lines, the detail's parts (targetsDetail
 // says in which order), the hints. The tab bar, the status, the header and
-// the table are never given up by choice.
+// the table are never given up by choice. Once the detail's alias line is
+// given up, the hints name the alias (targetsHintLine).
 func (m *model) targetsFrames() []tuilayout.ListFrame {
 	status := m.aliasesStatus()
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	parts := m.targetsDetail(m.aliasesNow())
-	detail := func(cut int) []string {
-		var lines []string
+	// detail is the parts kept at cut, and whether the alias line (the one
+	// part of drop 0) is among them.
+	detail := func(cut int) (lines []string, named bool) {
 		for _, p := range parts {
 			if p.drop >= cut {
 				lines = append(lines, p.lines...)
+				named = named || p.drop == 0
 			}
 		}
-		return lines
+		return lines, named
 	}
-	build := func(spaced bool, detail []string, withHints bool) tuilayout.ListFrame {
+	build := func(spaced bool, detail []string, named, withHints bool) tuilayout.ListFrame {
 		return func(listView string) string {
 			gap := "\n"
 			if spaced {
@@ -459,14 +491,14 @@ func (m *model) targetsFrames() []tuilayout.ListFrame {
 				out += "\n" + dim.Render(strings.Join(detail, "\n"))
 			}
 			if withHints {
-				out += "\n" + dim.Render(editorkit.FitHints(m.width, targetsHints))
+				out += "\n" + dim.Render(m.targetsHintLine(named))
 			}
 			return out
 		}
 	}
-	all := detail(0)
+	all, named := detail(0)
 	var frames []tuilayout.ListFrame
-	for _, f := range []tuilayout.ListFrame{build(true, all, true), build(false, all, true)} {
+	for _, f := range []tuilayout.ListFrame{build(true, all, named, true), build(false, all, named, true)} {
 		if m.height <= 0 || m.height-(lipgloss.Height(f(""))-1) >= aliasesTableMin {
 			frames = append(frames, f)
 		}
@@ -477,9 +509,10 @@ func (m *model) targetsFrames() []tuilayout.ListFrame {
 		maxDrop = max(maxDrop, p.drop)
 	}
 	for cut := 0; cut <= maxDrop+1; cut++ {
-		frames = append(frames, build(false, detail(cut), true))
+		lines, named := detail(cut)
+		frames = append(frames, build(false, lines, named, true))
 	}
-	return append(frames, build(false, nil, false))
+	return append(frames, build(false, nil, false, false))
 }
 
 func setTargetModelColumn(cols *tuilayout.Columns, w int) {
@@ -488,23 +521,25 @@ func setTargetModelColumn(cols *tuilayout.Columns, w int) {
 }
 
 // fitTargets sizes the targets table to the room its frame leaves, as
-// fitAliases does the list: the columns that fit are chosen with MODEL at its
-// full width, and when the three that are never dropped are still wider than
-// the list, MODEL is cut to what is left (the detail shows the whole id).
+// fitAliases does the list: MODEL is cut to its floor (targetsMinModel)
+// before any column is dropped (#811), the columns that fit are chosen at
+// that width, and MODEL then takes back the room they leave, up to its full
+// width. A long id costs the other columns nothing while it can still be cut;
+// the detail shows it whole.
 func (m *model) fitTargets() {
 	al := &m.aliases
 	if m.tab != TabAliases || al.phase != aliasesTargets || m.width <= 0 || m.height <= 0 || !al.loaded || al.tg.cols == nil {
 		return
 	}
 	cols := al.tg.cols
-	setTargetModelColumn(cols, al.tg.modelWidth)
+	setTargetModelColumn(cols, min(al.tg.modelWidth, targetsMinModel))
 	tuilayout.FitTo(&al.tg.list, m.width, m.height, m.targetsFrames()...)
 	if len(al.tg.list.Items()) == 0 {
 		cols.Fit(al.tg.list.Width())
 	}
 	need := max(cols.Width(), utf8.RuneCountInString(cols.Header())+tuilayout.TitleRoom)
-	if over := need - al.tg.list.Width(); over > 0 {
-		setTargetModelColumn(cols, max(al.tg.modelWidth-over, targetsMinModel))
+	if spare := al.tg.list.Width() - need; spare > 0 {
+		setTargetModelColumn(cols, min(al.tg.modelWidth, cols.Widths[tcModel]+spare))
 	}
 	al.tg.list.Title = cols.Header()
 }
@@ -675,10 +710,12 @@ var targetPromptHints = []string{
 
 const targetPromptErrorHint = "press a key to go back to the prompt"
 
-// targetPromptRender draws the prompt: the tab bar, the title, the input
-// line, its help, the error line and the hints. A short terminal gives up the
-// blank lines, then the help; an error too long to share the screen has it
-// to itself, and the next key only brings the prompt back (alone).
+// targetPromptRender draws the prompt: the tab bar, the tab's status (the
+// busy note a key pressed here leaves, #811), the title, the input line, its
+// help, the error line and the hints. A short terminal gives up the blank
+// lines, then the help, then the status; an error too long to share the
+// screen has it to itself, and the next key only brings the prompt back
+// (alone).
 func (m *model) targetPromptRender() (view string, alone bool) {
 	al := &m.aliases
 	p := al.prompt
@@ -694,7 +731,11 @@ func (m *model) targetPromptRender() (view string, alone bool) {
 	case al.writing:
 		title += "  (saving...)"
 	}
-	head := tabBar(m.theme, TabAliases) + "\n" + editorkit.WrapText(title, width) + "\n"
+	statusBlock := ""
+	if status := m.aliasesStatus(); status != "" {
+		statusBlock = status + "\n"
+	}
+	head := editorkit.WrapText(title, width) + "\n"
 	input := tuilayout.Clip(p.input.View(), width) + "\n"
 	errBlock := ""
 	if al.promptErr != "" {
@@ -702,10 +743,10 @@ func (m *model) targetPromptRender() (view string, alone bool) {
 	}
 	hints := dim.Render(editorkit.FitHints(m.width, targetPromptHints))
 	helpLine := dim.Render(editorkit.WrapText(help, width)) + "\n"
-	build := func(gap, help string) string {
-		return head + gap + input + help + errBlock + gap + hints
+	build := func(gap, help, status string) string {
+		return tabBar(m.theme, TabAliases) + "\n" + status + head + gap + input + help + errBlock + gap + hints
 	}
-	for _, v := range []string{build("\n", helpLine), build("", helpLine), build("", "")} {
+	for _, v := range []string{build("\n", helpLine, statusBlock), build("", helpLine, statusBlock), build("", "", statusBlock), build("", "", "")} {
 		if m.height <= 0 || lipgloss.Height(v) <= m.height {
 			return v, false
 		}
@@ -713,7 +754,7 @@ func (m *model) targetPromptRender() (view string, alone bool) {
 	if al.promptErr != "" {
 		return tuilayout.MessageAlone(tabBar(m.theme, TabAliases), editorkit.WrapText(al.promptErr, width), targetPromptErrorHint, width, m.height, dim), true
 	}
-	return build("", ""), false
+	return build("", "", ""), false
 }
 
 // targetPromptView renders the prompt; with none open (a phase set without

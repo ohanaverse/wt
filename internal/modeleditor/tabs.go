@@ -99,7 +99,8 @@ func (d ModelsDeps) withDefaults() ModelsDeps {
 type AliasDeps struct {
 	// Routed is the alias ids LiteLLM's database has a row for, and a warning
 	// when it could not be read. A nil map means unknown: the ROUTED column
-	// shows "?". It reads ids only, never a row's params.
+	// shows "?" and the footer says why (the warning, else a generic line).
+	// It reads ids only, never a row's params.
 	Routed func(ctx context.Context, cfg *config.Config) (map[string]bool, string)
 	// Sessions is the running model server's live client sessions per alias
 	// id. An error means the server is running and its sessions could not be

@@ -80,9 +80,12 @@ func TestWtModelModelWiresTheAliasesTab(t *testing.T) {
 	if d.Routed == nil || d.Sessions == nil {
 		t.Fatalf("the tab was not given the alias seams: %+v", d)
 	}
-	// No proxy pair in the test host: routes are unknown, with no warning.
-	if routed, warn := d.Routed(context.Background(), &config.Config{}); routed != nil || warn != "" {
-		t.Errorf("Routed with no pair = %v, %q; want nil and no warning", routed, warn)
+	// No proxy pair in the test host: routes are unknown, and the tab is told
+	// why, naming the command that sets the pair (#811: every ROUTED cell
+	// read "?" and no line said why).
+	if routed, warn := d.Routed(context.Background(), &config.Config{}); routed != nil ||
+		!strings.Contains(warn, "no LiteLLM proxy pair is set") || !strings.Contains(warn, "wt-model litellm set") || !strings.Contains(warn, "ROUTED shows ?") {
+		t.Errorf("Routed with no pair = %v, %q; want nil and the reason", routed, warn)
 	}
 	if got, err := d.Sessions(context.Background()); err != nil || got["alias/marker"] != 3 {
 		t.Errorf("Sessions = %v, %v; want the clientSessions seam's answer", got, err)
@@ -330,5 +333,56 @@ func TestModelWithoutATerminalNamesBothSpellings(t *testing.T) {
 	_, _, err := execWTModel(t, h, "config")
 	if err == nil || !strings.Contains(err.Error(), "wt-model model") || !strings.Contains(err.Error(), "wt-model config") {
 		t.Errorf("err = %v, want it to name both wt-model model and wt-model config", err)
+	}
+}
+
+// TestAliasDepsRoutedNamesAProxyPairThatDidNotLoad pins the Aliases tab's
+// footer when a proxy pair is configured but Load could not resolve it (a key
+// file others can read, here): the pair comes back empty with cfg.ProxyErr
+// set, and the footer must name that load failure with its fix, not claim no
+// pair is set and send the user to `wt-model litellm set` (#811 review).
+func TestAliasDepsRoutedNamesAProxyPairThatDidNotLoad(t *testing.T) {
+	seedProxyHome(t, "http://127.0.0.1:4000", "sk-test", 0o644)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	if cfg.ProxyErr() == nil {
+		t.Fatal("seed: a loose key file left ProxyErr nil")
+	}
+	h := testHost()
+	routed, warn := h.aliasDeps(servestate.Store{}).Routed(context.Background(), cfg)
+	if routed != nil {
+		t.Errorf("Routed = %v, want nil: the routes were not read", routed)
+	}
+	for _, want := range []string{"could not be read", "chmod 600", "ROUTED shows ?"} {
+		if !strings.Contains(warn, want) {
+			t.Errorf("footer %q does not say %q", warn, want)
+		}
+	}
+	if strings.Contains(warn, "no LiteLLM proxy pair is set") {
+		t.Errorf("footer %q says no pair is set; one is, it failed to load", warn)
+	}
+	if strings.ContainsAny(warn, "\n\r\t") {
+		t.Errorf("footer %q is not one line", warn)
+	}
+}
+
+// TestAliasDepsRoutedNamesAHalfSetProxyPair pins the footer for a pair with a
+// url and no key (or a key and no url): the routes are not asked for, and the
+// footer says the pair is incomplete, naming the command that sets both,
+// rather than that no pair is set (#811 review).
+func TestAliasDepsRoutedNamesAHalfSetProxyPair(t *testing.T) {
+	h := testHost()
+	d := h.aliasDeps(servestate.Store{})
+	for _, pair := range []config.LitellmState{{URL: "http://127.0.0.1:4000"}, {APIKey: "sk-test"}} {
+		cfg := &config.Config{}
+		cfg.SetLitellmForTest(pair)
+		routed, warn := d.Routed(context.Background(), cfg)
+		if routed != nil || !strings.Contains(warn, "incomplete") || !strings.Contains(warn, "wt-model litellm set") ||
+			strings.Contains(warn, "no LiteLLM proxy pair is set") || strings.Contains(warn, "sk-test") {
+			t.Errorf("Routed with url %q, key set %v = %v, %q; want nil and an incomplete-pair footer without the key",
+				pair.URL, pair.APIKey != "", routed, warn)
+		}
 	}
 }

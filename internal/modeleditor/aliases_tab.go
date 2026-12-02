@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/list"
+	"github.com/charmbracelet/bubbles/paginator"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
@@ -90,7 +91,8 @@ type aliasesTab struct {
 	// loaded.
 	cfg   *config.Config
 	views []modeladmin.AliasView
-	// routed is nil when the database was not read; routeWarn says why.
+	// routed is nil when the database was not read; routeWarn says why
+	// (aliasesRoutesUnknown when the Routed dep gave no reason).
 	routed    map[string]bool
 	routeWarn string
 	// sessions is the running server's per-alias count: nil with no server,
@@ -232,11 +234,18 @@ func (m *model) loadAliasesCmd() tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
 		cfg, err := load()
-		if cfg == nil {
+		unloaded := cfg == nil
+		if unloaded {
 			cfg = &config.Config{}
 		}
 		msg := aliasesLoadedMsg{gen: gen, cfg: cfg, err: err}
-		msg.routed, msg.routeWarn = deps.Routed(ctx, cfg)
+		if unloaded {
+			// No config came back, so whether a proxy pair is set is unknown:
+			// the dep would read an empty config and say none is set.
+			msg.routeWarn = aliasesRoutesConfigUnread
+		} else {
+			msg.routed, msg.routeWarn = deps.Routed(ctx, cfg)
+		}
 		msg.sessions, msg.sessErr = deps.Sessions(ctx)
 		msg.joiner, msg.scoresNote = deps.Scores(ctx)
 		msg.now = deps.Now
@@ -274,7 +283,16 @@ func buildAliasesList(theme themes.Theme, views []modeladmin.AliasView, cells []
 	// short enough at 40 columns without it.
 	l.SetFilteringEnabled(false)
 	l.DisableQuitKeybindings()
+	labelPages(&l)
 	return l, cols, tW
+}
+
+// labelPages makes l's pager say "page N of M" in place of bubbles' dots, an
+// unlabeled "••" whose current page shows only in colour (#811). A list on
+// one page draws no pager either way.
+func labelPages(l *list.Model) {
+	l.Paginator.Type = paginator.Arabic
+	l.Paginator.ArabicFormat = "page %d of %d"
 }
 
 // selectedAlias is the row under the cursor.
@@ -287,6 +305,15 @@ func (m *model) selectedAlias() (modeladmin.AliasView, bool) {
 }
 
 const aliasesReading = "reading aliases..."
+
+// aliasesRoutesUnknown is the footer when the routes came back unknown and
+// the Routed dep gave no reason (#811), so a ROUTED column of "?" always has
+// a line saying why.
+const aliasesRoutesUnknown = "routes not read from LiteLLM's database; ROUTED shows ?"
+
+// aliasesRoutesConfigUnread is the footer when the config did not load at all
+// (the status above has its error), so the proxy pair was never looked for.
+const aliasesRoutesConfigUnread = "routes not read: the config did not load, so the LiteLLM proxy pair is unknown; ROUTED shows ?"
 
 // applyAliases takes a read's result: the rows replace the table with the
 // cursor kept on the same alias (or moved to the one a save just wrote).
@@ -303,6 +330,13 @@ func (m *model) applyAliases(msg aliasesLoadedMsg) {
 		keep = al.selectID
 	}
 	al.cfg, al.routed, al.routeWarn, al.sessions, al.sessErr = msg.cfg, msg.routed, msg.routeWarn, msg.sessions, msg.sessErr
+	if al.routed == nil && al.routeWarn == "" {
+		// Every ROUTED cell is "?": never leave it without a line saying why.
+		al.routeWarn = aliasesRoutesUnknown
+	}
+	// The line can quote a path or a server's error: no control character
+	// reaches the terminal (as for loadErr below).
+	al.routeWarn = visibleLines(al.routeWarn)
 	al.joiner, al.scoresNote, al.now = msg.joiner, msg.scoresNote, msg.now
 	// A write still out keeps the tab busy: only its result frees it.
 	al.loaded, al.busy, al.selectID = true, al.writing, ""
@@ -482,16 +516,18 @@ func setTargetsColumn(cols *tuilayout.Columns, w int) {
 
 // fitAliases sizes the table to the room its frame leaves; Update calls it
 // after every message, and it measures the list, so it runs only while the
-// table is what is showing. The columns that fit are chosen with TARGETS at
-// its full width; when the three that are never dropped are still wider than
-// the list, TARGETS is cut to what is left (the detail block shows the whole
-// text).
+// table is what is showing. TARGETS is cut to its floor (aliasesMinTargets)
+// before any column is dropped (#811), the columns that fit are chosen at
+// that width, and TARGETS then takes back the room they leave, up to its full
+// width (the detail block shows the whole text). Choosing the columns with
+// TARGETS at its full width let one long targets text drop ROUTED and
+// SESSIONS at any width.
 func (m *model) fitAliases() {
 	al := &m.aliases
 	if m.tab != TabAliases || al.phase != aliasesList || m.width <= 0 || m.height <= 0 || !al.loaded {
 		return
 	}
-	setTargetsColumn(al.cols, al.tgtWidth)
+	setTargetsColumn(al.cols, min(al.tgtWidth, aliasesMinTargets))
 	tuilayout.FitTo(&al.list, m.width, m.height, m.aliasesFrames()...)
 	if len(al.list.Items()) == 0 {
 		// FitTo fits the columns through the rows; with none the header
@@ -499,8 +535,8 @@ func (m *model) fitAliases() {
 		al.cols.Fit(al.list.Width())
 	}
 	need := max(al.cols.Width(), utf8.RuneCountInString(al.cols.Header())+tuilayout.TitleRoom)
-	if over := need - al.list.Width(); over > 0 {
-		setTargetsColumn(al.cols, max(al.tgtWidth-over, aliasesMinTargets))
+	if spare := al.list.Width() - need; spare > 0 {
+		setTargetsColumn(al.cols, min(al.tgtWidth, al.cols.Widths[acTargets]+spare))
 	}
 	al.list.Title = al.cols.Header()
 }

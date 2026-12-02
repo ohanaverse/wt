@@ -1363,11 +1363,18 @@ tab shows `LiteLLM routes pending (sync on quit)` once it has written.
 The table: ALIAS, CTX
 (the window the alias declares, abbreviated like the Models tab's: its own `context_window`, else the smallest over its targets, a target with none stated counting at 262144 and marked `*` (`262k*`); `-` only when none can be worked out, such as a target the registry cannot use), TARGETS (`1:model,2:model`, lowest order tried first; CTX comes first so it shows before a long targets text), ROUTED (`yes`
 when LiteLLM's database has a row for it, `no`, `?` when the database was not
-read; a footer line says why) and SESSIONS (client sessions of the running
+read; a footer line says why: the proxy pair could not be loaded (an
+unparseable wt-model home `config.toml`, a dangling link, a key file others
+can read or one that cannot be read), with the load's error and its fix; the pair is
+incomplete, a url or a key missing, or no pair is set, each naming
+`wt-model litellm set`; or the read failed, with its error) and SESSIONS (client sessions of the running
 model server using it; `-` with no server, `?` when a running server's
-sessions could not be read). A narrow terminal gives up SESSIONS, then ROUTED,
-never ALIAS, CTX or TARGETS; a TARGETS column still too wide loses the end
-of long rows to an ellipsis. Under the table is the selected alias's detail: its
+sessions could not be read). A narrow terminal first cuts TARGETS, down to 12
+columns, losing the end of long rows to an ellipsis, and only then gives up
+SESSIONS, then ROUTED, never ALIAS, CTX or TARGETS; TARGETS takes back
+whatever room the columns kept leave. A table longer than the terminal is
+paged (`←`/`→`), and the line under it says which page shows (`page 1 of 2`);
+the targets screen's table does the same. Under the table is the selected alias's detail: its
 id, a redirect (`redirects to alias/new`), its targets whole, and, for an alias
 the registry cannot use, `unusable:` with the reason (`config.AliasFault`'s
 text).
@@ -1440,13 +1447,16 @@ window as the exact number of tokens and whether it is below the alias's, its pr
 stated, output, and whether a time-priced row applies), its pricing stamp with
 the date, and one `scores:` line when scores or the identity catalog are
 unavailable; for a target the registry has no model for, the line `names no
-registry model` stands in for the window, price and stamp. A narrow terminal gives up PRICED first, then CONF, then IN/OUT,
-then WINDOW; ORD, MODEL and TIER are kept, and MODEL is cut in the middle only
-when those three do not fit, as on the Models tab: the cell keeps the start of
-the id and its end, where two variants of one model differ (`-4bit`, `-6bit`),
-and the detail shows the id whole. A short terminal
+registry model` stands in for the window, price and stamp. A narrow terminal
+first cuts MODEL, down to 12 columns, and only then gives up PRICED, then CONF,
+then IN/OUT, then WINDOW; ORD, MODEL and TIER are kept, and MODEL takes back
+whatever room the columns kept leave. MODEL is cut in the middle, as on the
+Models tab: the cell keeps the start of the id and its end, where two variants
+of one model differ (`-4bit`, `-6bit`), and the detail shows the id whole. A short terminal
 gives up the blank lines, then the detail's parts (the alias line first, the
-selected target's id last), then the key hints.
+selected target's id last), then the key hints; once the alias line is gone the
+key hints start with the alias id (`alias/x · a · x · m · r · esc · q` at 40
+columns, a long id cut in the middle), so the screen still names the alias.
 
 | Key | Does |
 |---|---|
@@ -1461,8 +1471,10 @@ selected target's id last), then the key hints.
 
 The prompt takes `Enter` to save and `Esc` to cancel; a refusal is shown under
 the input and the prompt stays open. `Enter` waits while a read is out (a
-refused write reads again), and the prompt closes when that read finds the
-alias gone. After a write the targets screen stays
+refused write reads again), saying `reading aliases...` above the prompt (the
+tab's status line, drawn on the prompt too), and the prompt closes when that
+read finds the alias gone: the list's status then shows the refusal, followed
+by `alias/x was removed`. After a write the targets screen stays
 open with the cursor on the same target (or the one that followed a removed
 one). While a write is out only `q` and `Ctrl+C` act.
 
