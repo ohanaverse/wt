@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
@@ -203,13 +205,15 @@ type seams struct {
 	// line. env is the explicit, token-scrubbed child environment. The real one
 	// is exec.CommandContext over an os.Pipe shared by stdout and stderr.
 	sshStart func(ctx context.Context, argv, env []string) (sshSession, error)
-	// sshResolve resolves HOST the way ssh will, with `ssh -G` (a Host alias
-	// may point elsewhere): the hostname, user and port ssh would dial.
-	sshResolve func(ctx context.Context, host string) (sshTarget, error)
-	// sshKnownHost reports whether HOST is already in the user's known_hosts
-	// (`ssh-keygen -F`): an unknown host needs a terminal for ssh's own
-	// host-key prompt.
-	sshKnownHost func(ctx context.Context, host string) (bool, error)
+	// sshResolve resolves HOST the way ssh will, running argv (sshResolveArgv:
+	// `ssh [-F FILE] -G -- HOST`; a Host alias may point elsewhere): the
+	// hostname, user and port ssh would dial, and its UserKnownHostsFile.
+	sshResolve func(ctx context.Context, argv []string) (sshTarget, error)
+	// sshKnownHost reports whether entry (knownHostEntry) is already known
+	// (`ssh-keygen -F`): in the user's default known_hosts when files is nil,
+	// else in one of files (the --ssh-config's UserKnownHostsFile). An unknown
+	// host needs a terminal for ssh's own host-key prompt.
+	sshKnownHost func(ctx context.Context, entry string, files []string) (bool, error)
 	// sshHandshakeTimeout is how long copy-to waits for the remote importer's
 	// ready line before it kills ssh and sends nothing (real: 60s).
 	sshHandshakeTimeout time.Duration
@@ -221,8 +225,11 @@ type seams struct {
 	serverToken func(ctx context.Context, rec servestate.Store) (serverTokenInfo, error)
 }
 
-// sshTarget is a destination resolved by `ssh -G`: what ssh would dial.
-type sshTarget struct{ HostName, User, Port string }
+// sshTarget is a destination resolved by `ssh -G`: what ssh would dial;
+// KnownHosts, its userknownhostsfile value as printed (space-separated paths);
+// HostKeyAlias, the name ssh verifies the host key under when one is set.
+// GlobalKnownHosts, its globalknownhostsfile value, which ssh also consults.
+type sshTarget struct{ HostName, User, Port, KnownHosts, GlobalKnownHosts, HostKeyAlias string }
 
 // sshSession is one streaming ssh command. Stdout is its stdout and stderr
 // merged (one pipe): the remote import's messages and any banner share it.
@@ -392,19 +399,30 @@ func realSSHStart(ctx context.Context, argv, env []string) (sshSession, error) {
 	return &realSSHSession{cmd: cmd, stdin: stdin, out: pr}, nil
 }
 
-// realSSHResolve runs `ssh -G -- HOST` and reads the hostname, user and port
-// it would dial. None of its output is shown: a Host alias that points
-// elsewhere is named to the user through the plan, not this line.
-func realSSHResolve(ctx context.Context, host string) (sshTarget, error) {
+// realSSHResolve runs argv (`ssh [-F FILE] -G -- HOST`, from sshResolveArgv)
+// and reads what it would dial (parseSSHG). None of its output is shown: a
+// Host alias that points elsewhere is named to the user through the plan, not
+// this line.
+func realSSHResolve(ctx context.Context, argv []string) (sshTarget, error) {
 	if testing.Testing() {
 		return sshTarget{}, errors.New("sshResolve refuses to run in a test binary")
 	}
-	out, err := exec.CommandContext(ctx, "ssh", "-G", "--", host).Output()
+	if len(argv) == 0 {
+		return sshTarget{}, errors.New("no ssh -G command to run")
+	}
+	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).Output()
 	if err != nil {
 		return sshTarget{}, fmt.Errorf("could not resolve the ssh destination with ssh -G: %w", err)
 	}
+	return parseSSHG(string(out))
+}
+
+// parseSSHG reads `ssh -G` output: the hostname, user and port ssh would dial,
+// its userknownhostsfile value, kept as printed, and its hostkeyalias (a line
+// ssh -G prints only when one is set). No hostname is an error.
+func parseSSHG(out string) (sshTarget, error) {
 	var t sshTarget
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		key, value, ok := strings.Cut(line, " ")
 		if !ok {
 			continue
@@ -416,6 +434,12 @@ func realSSHResolve(ctx context.Context, host string) (sshTarget, error) {
 			t.User = value
 		case "port":
 			t.Port = value
+		case "userknownhostsfile":
+			t.KnownHosts = value
+		case "globalknownhostsfile":
+			t.GlobalKnownHosts = value
+		case "hostkeyalias":
+			t.HostKeyAlias = value
 		}
 	}
 	if t.HostName == "" {
@@ -424,23 +448,93 @@ func realSSHResolve(ctx context.Context, host string) (sshTarget, error) {
 	return t, nil
 }
 
-// realSSHKnownHost runs `ssh-keygen -F HOST`: exit 0 means HOST is in the
-// user's known_hosts, exit 1 that it is not, and anything else is an error.
-// Its output (the found keys) is discarded.
-func realSSHKnownHost(ctx context.Context, host string) (bool, error) {
+// realSSHKnownHost runs each `ssh-keygen -F ENTRY [-f FILE]` knownHostsChecks
+// gives: exit 0 means ENTRY is known, exit 1 that it is not in that file, and
+// anything else is an error. Its output (the found keys) is discarded. With
+// files nil this is the one `ssh-keygen -F ENTRY` over the default known_hosts.
+func realSSHKnownHost(ctx context.Context, entry string, files []string) (bool, error) {
 	if testing.Testing() {
 		return false, errors.New("sshKnownHost refuses to run in a test binary")
 	}
-	cmd := exec.CommandContext(ctx, "ssh-keygen", "-F", host)
-	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-	err := cmd.Run()
+	home, _ := os.UserHomeDir()
+	checks, err := knownHostsChecks(entry, files, home, fileExists)
+	if err != nil {
+		return false, err
+	}
+	for _, argv := range checks {
+		cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+		err := cmd.Run()
+		switch {
+		case err == nil:
+			return true, nil
+		case exitStatus(err, 1):
+			continue
+		default:
+			return false, fmt.Errorf("could not check known_hosts with ssh-keygen -F: %w", err)
+		}
+	}
+	return false, nil
+}
+
+// knownHostsChecks is the ssh-keygen calls a known-hosts lookup of entry
+// makes. files nil: the one `ssh-keygen -F entry` over the default
+// known_hosts. Otherwise one `ssh-keygen -F entry -f FILE` per file that
+// exists (a leading ~/ is expanded against home; `none` and a missing file
+// are skipped, since ssh-keygen exits 255 on one); none left means the host
+// is unknown. A file whose existence cannot be told is an error, and so is a
+// path that is not absolute after that expansion: `ssh -G` prints the paths
+// unquoted, so "/tmp/a b/kh" arrives as "/tmp/a" and "b/kh", and a relative
+// piece would be read against the cwd (runCopyTo refuses these first).
+func knownHostsChecks(entry string, files []string, home string, exists func(string) (bool, error)) ([][]string, error) {
+	if files == nil {
+		return [][]string{{"ssh-keygen", "-F", entry}}, nil
+	}
+	checks := [][]string{}
+	expanded := make([]string, len(files))
+	for i, f := range files {
+		if rest, ok := strings.CutPrefix(f, "~/"); ok && home != "" {
+			f = home + "/" + rest
+		}
+		expanded[i] = f
+	}
+	for i, f := range expanded {
+		if f == "none" {
+			continue
+		}
+		if !strings.HasPrefix(f, "/") {
+			return nil, fmt.Errorf("the known-hosts file %s is not an absolute path", modelping.Clean(f))
+		}
+		// ssh -G cannot show a space in a path: two neighbours might be one
+		// file. When the joined name exists, which one ssh reads is unknowable.
+		if i+1 < len(expanded) {
+			joined := f + " " + expanded[i+1]
+			if j, err := exists(joined); err == nil && j {
+				return nil, fmt.Errorf("the known-hosts files %s and %s may be one path with a space in it, which ssh -G cannot show whole; name paths without spaces", modelping.Clean(f), modelping.Clean(expanded[i+1]))
+			}
+		}
+		ok, err := exists(f)
+		if err != nil {
+			return nil, fmt.Errorf("could not check the known-hosts file %s: %w", modelping.Clean(f), err)
+		}
+		if ok {
+			checks = append(checks, []string{"ssh-keygen", "-F", entry, "-f", f})
+		}
+	}
+	return checks, nil
+}
+
+// fileExists reports whether path names something; a missing path is false
+// with no error, any other stat failure is the error.
+func fileExists(path string) (bool, error) {
+	_, err := os.Stat(path)
 	switch {
 	case err == nil:
 		return true, nil
-	case exitStatus(err, 1):
+	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
 	default:
-		return false, fmt.Errorf("could not check known_hosts with ssh-keygen -F: %w", err)
+		return false, err
 	}
 }
 

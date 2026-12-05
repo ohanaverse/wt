@@ -68,10 +68,10 @@ func testHost() *host {
 	h.sshStart = func(context.Context, []string, []string) (sshSession, error) {
 		return nil, errors.New("sshStart not stubbed in this test")
 	}
-	h.sshResolve = func(context.Context, string) (sshTarget, error) {
+	h.sshResolve = func(context.Context, []string) (sshTarget, error) {
 		return sshTarget{}, errors.New("sshResolve not stubbed in this test")
 	}
-	h.sshKnownHost = func(context.Context, string) (bool, error) {
+	h.sshKnownHost = func(context.Context, string, []string) (bool, error) {
 		return false, errors.New("sshKnownHost not stubbed in this test")
 	}
 	h.sshHandshakeTimeout = time.Second

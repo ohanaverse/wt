@@ -1084,7 +1084,7 @@ other than `on` or `off`, a `config.toml` that cannot be read or written.
 ```text
 wt-model token status [--scan-transcripts]
 wt-model token rotate [--dry-run] [--yes] [--no-restart] [--scan-transcripts]
-wt-model token copy-to [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
+wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
 ```
 
 The model server's token file (the path the `local.wt-model.serve`
@@ -1260,7 +1260,7 @@ local-agent and served-file rules.
 Send the server's token to `wt token import` on another machine, over ssh:
 
 ```text
-wt-model token copy-to [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
+wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
 ```
 
 The token goes to ssh's stdin only, after HOST has printed
@@ -1272,6 +1272,9 @@ removes every inherited environment entry whose value contains the token, so
 `known_hosts`: an unknown host is accepted only when a terminal answers ssh's
 own host-key prompt, and `--yes` never overrides that. So an agent with
 `--yes` cannot send the token to a machine the user has never connected to.
+The name looked up is the one ssh verifies the key under: the config's
+`HostKeyAlias`, verbatim, when it sets one, else the host `ssh -G` resolves
+(`[host]:port` off port 22).
 
 The ssh options are fixed (`-T -o RequestTTY=no -o RemoteCommand=none -o
 ClearAllForwardings=yes -o PermitLocalCommand=no`), and the one remote command
@@ -1282,6 +1285,33 @@ when plain `wt` is not there. There is no free-form remote command. Remote outpu
 cleaned, capped to a few lines, with any occurrence of the token replaced by
 `[redacted]`.
 
+`--ssh-config FILE` is for a host your default ssh config does not describe,
+such as a VM with its own key, its own known-hosts file and an address that
+changes: copy-to runs `ssh -F FILE` (so ssh reads FILE in place of
+`~/.ssh/config`), both for the real run and for the plan's `ssh -G`, and HOST
+must then be known in the files FILE's `UserKnownHostsFile` and
+`GlobalKnownHostsFile` name (as `ssh -G` reports them; a missing one counts as
+not known; a path that is not absolute, or one with a space, which `ssh -G`
+cannot show whole, is refused) instead of `known_hosts`. Without the flag the
+same lookup uses what the default config reports, so a `UserKnownHostsFile`
+set in `~/.ssh/config` is the file searched. The unknown-host rule is the same: only a terminal answering
+ssh's own prompt lets it through, never `--yes`.
+
+FILE is trusted the way `~/.ssh/config` is, which is why it is checked: it
+must exist and be a regular file (not a symlink or a directory) owned by you
+that group and others cannot write, or copy-to refuses with exit 1 before ssh
+starts. Only FILE itself is checked, not the directories above it; a FILE with an
+`Include` line is refused, since the included files are not checked. The fixed options above come after `-F FILE` and win only for
+their own keywords; FILE still decides everything else: the destination
+(`HostName`, `User`, `Port`), `ProxyCommand`/`ProxyJump`, `Match exec`,
+`KnownHostsCommand`, `StrictHostKeyChecking` and `HostKeyAlias`. With
+`StrictHostKeyChecking no` (or `accept-new` for a new key) in FILE, ssh does
+not verify the key the way the known-hosts check assumes, so that check
+proves nothing; use `StrictHostKeyChecking yes` in a FILE you hand to
+copy-to. The remote command is the same, and the token still travels on
+ssh's stdin only, never in argv, the environment, FILE or the terminal. The
+plan shows the file as `ssh config`, and the rerun copy-to suggests keeps it.
+
 `--url` is optional: a client that already has a stored url keeps it; a
 client with none and no `--url` fails before writing anything, and `copy-to`
 names the exact rerun. Its scheme follows the runtime record's TLS state (or
@@ -1290,13 +1320,16 @@ plus advice to set the client's `ca_file` or `WT_MODEL_CA_FILE` unless its CA
 is already trusted. A server that listens on loopback only draws a warning
 before anything is sent (a remote client cannot reach it).
 
-`--dry-run` prints the plan (the destination `ssh -G` resolves, the remote
-command, the fingerprint and the url) and starts no ssh. Without `--yes` it
+`--dry-run` prints the plan (the destination `ssh -G` resolves, the ssh
+config when given, the remote command, the fingerprint and the url) and
+starts no ssh. Without `--yes` it
 asks before sending; with no terminal that is exit 3.
 
 ```bash
 wt-model token copy-to --dry-run client.example
 wt-model token copy-to --yes --url http://this-host:8787 client.example
+# a VM reached through its own ssh config (Host alias vm, its key and known-hosts file):
+wt-model token copy-to --ssh-config ./vm.ssh_config --url http://host.vm:8787 vm
 ```
 
 Exit codes:
@@ -1304,7 +1337,7 @@ Exit codes:
 | Exit | Meaning |
 |---|---|
 | 0 | Sent and imported (or `--dry-run`) |
-| 1 | Could not start: a bad host, url or `--remote-wt`; an unknown host with no terminal; no ssh; no usable token file. Nothing was sent |
+| 1 | Could not start: a bad host, url, `--remote-wt` or `--ssh-config`; an unknown host with no terminal; no ssh; no usable token file. Nothing was sent |
 | 2 | The handshake never came, or the remote import failed; the remote's cleaned output is relayed |
 | 3 | Approval missing (no terminal and no `--yes`) or declined |
 
