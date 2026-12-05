@@ -56,6 +56,15 @@ type Options struct {
 	// UserHome is the home directory paths are abbreviated against; nil
 	// means os.UserHomeDir. It is read once, in Run.
 	UserHome func() (string, error)
+	// SetupListen is `wt-model setup --listen ADDR`: the Setup tab's listen
+	// field shows it, in place of wt's agent's listen, until the user edits
+	// the fields. Empty: the agent's listen, else an empty field (the
+	// default address).
+	SetupListen string
+	// AllowNonLoopback is `wt-model setup --allow-non-loopback`: every plan
+	// the Setup tab asks for carries it (modelsetup.AdminWant), so a local
+	// plan accepts 0.0.0.0:<port> with its warning instead of refusing it.
+	AllowNonLoopback bool
 }
 
 // ModelsDeps are the Models tab's ways out of the program: reading the

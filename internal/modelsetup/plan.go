@@ -24,12 +24,16 @@ type Secret = modelmode.Secret
 // local plan's Plan.Admin, for Apply, and no step, note, Format text or
 // refusal holds it (PastedToken, the session half's secret, stays in
 // Plan.Want). LiteLLM is what a local plan does to the LiteLLM LaunchAgent
-// (nothing by default).
+// (nothing by default). AllowNonLoopback is `wt-model setup
+// --allow-non-loopback`: a local plan then accepts the IPv4 wildcard
+// 0.0.0.0:<port> as Listen, with a warning leading its text, where it
+// otherwise refuses every address that is not loopback.
 type AdminWant struct {
-	Listen      string
-	MasterKey   Secret
-	RemoveAgent bool
-	LiteLLM     LiteLLMAction
+	Listen           string
+	MasterKey        Secret
+	RemoveAgent      bool
+	LiteLLM          LiteLLMAction
+	AllowNonLoopback bool
 }
 
 // Desired is what the user asked for: the session half (mode, url, token
@@ -157,6 +161,72 @@ type Plan struct {
 	// (<config home>/wt-model/setup.lock), so two sessions' applies never
 	// interleave (#642). Empty when the config home is unknown.
 	LockPath string
+	// Warnings lead Format's text, each on a "warning: " line: what the
+	// user must know before confirming (today only a listen address that
+	// is not loopback, wildcardWarning). Empty for every other plan.
+	Warnings []string
+}
+
+// Format is the text the user confirms: each warning first, then the
+// steps and notes (modelmode.Plan.Format). A plan with no warning formats
+// exactly as modelmode's. It shadows the embedded modelmode.Plan.Format:
+// callers must format through modelsetup.Plan (never p.Plan.Format() or a
+// modelmode.Plan copy), or the warnings are silently dropped.
+func (p Plan) Format() string {
+	if len(p.Warnings) == 0 {
+		return p.Plan.Format()
+	}
+	var b strings.Builder
+	for _, w := range p.Warnings {
+		b.WriteString("warning: " + w + "\n")
+	}
+	return b.String() + p.Plan.Format()
+}
+
+// WildcardHost is the one listen host `wt-model setup --allow-non-loopback`
+// accepts beside loopback: the IPv4 wildcard, every interface this Mac has.
+const WildcardHost = "0.0.0.0"
+
+// AllowNonLoopbackFlag is the acknowledgement that lets a local plan listen
+// on WildcardHost; refusals name it.
+const AllowNonLoopbackFlag = "--allow-non-loopback"
+
+// LoopbackListenHost reports whether a listen host is one a local plan
+// accepts without AllowNonLoopbackFlag: 127.0.0.1, localhost or ::1, as
+// written (the rule planLocal has always applied).
+func LoopbackListenHost(host string) bool {
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+// WildcardOnlyRefusal is why AllowNonLoopbackFlag still refuses a listen
+// address that is neither loopback nor WildcardHost: the IPv6 wildcard (or
+// an empty host, bound the same way) would make serve listen dual-stack, on
+// IPv6 too, which the warning does not cover; one interface's address
+// (a LAN or VM-bridge IP, a host name) would make the warning wrong, and a
+// softnet bridge's address changes per VM and per start. The plan refuses
+// with it, and `wt-model setup` with the same text before the tab opens.
+func WildcardOnlyRefusal(listen, host string) string {
+	fact := "listen address " + listen + " is not loopback, and " + AllowNonLoopbackFlag + " accepts " + WildcardHost + ":<port> only"
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		fact += ": the IPv6 wildcard would listen dual-stack, on every IPv6 address as well"
+	} else {
+		fact += ": one interface's address is not offered (it can change, and the plan's warning is about every interface)"
+	}
+	return reason(fact, "use "+WildcardHost+":<port> (every interface, restricted by your firewall) or 127.0.0.1:<port>")
+}
+
+// wildcardWarning is the warning a local plan listening on WildcardHost
+// leads with, in plain words: who can reach the port, that the token is the
+// only authenticator, whether the connection is encrypted, and that a
+// firewall must do the restricting.
+func wildcardWarning(listen, port string, tlsOn bool) string {
+	conn := "the connection is plain HTTP, so the token and every request and reply cross the network unencrypted (native TLS, [gateway] tls_cert and tls_key, would encrypt it)"
+	if tlsOn {
+		conn = "the connection is HTTPS (native TLS, [gateway] tls_cert), which encrypts it but does not identify the client"
+	}
+	return "wt-model will listen on " + listen + ", so port " + port + " will be reachable from other machines on every interface this Mac has " +
+		"(Wi-Fi, Ethernet, VPN, VM bridges); the token is the only thing that authenticates a client; " + conn +
+		"; a firewall must restrict who can reach port " + port + " (for VMs, allow the VM bridges and drop it on every other interface)"
 }
 
 // SetupLockPath is where an Apply's lock lives for a config home.
@@ -323,8 +393,16 @@ func planLocal(st State, want Desired) (Plan, error) {
 		reasons = append(reasons, modelmode.CredentialsReason("the listen address"))
 	case err != nil || perr != nil || port < 1 || port > 65535:
 		reasons = append(reasons, reason("listen address "+strconv.Quote(listen)+" is not host:port", "enter one like "+DefaultListen))
-	case host != "127.0.0.1" && host != "localhost" && host != "::1":
-		reasons = append(reasons, reason("listen address "+listen+" is not loopback", "use 127.0.0.1:<port>"))
+	case !LoopbackListenHost(host) && !want.AllowNonLoopback:
+		wayOut := "use 127.0.0.1:<port>"
+		if host == WildcardHost && st.Agent.Managed && listen == st.Agent.Listen {
+			// wt's agent already listens there (set up with the opt-in):
+			// 127.0.0.1 alone would cut off whatever reaches it from outside.
+			wayOut += ", or rerun wt-model setup with " + AllowNonLoopbackFlag + " to keep it"
+		}
+		reasons = append(reasons, reason("listen address "+listen+" is not loopback", wayOut))
+	case !LoopbackListenHost(host) && host != WildcardHost:
+		reasons = append(reasons, WildcardOnlyRefusal(listen, host))
 	case st.Listener.Port != port:
 		reasons = append(reasons, reason("port "+portText+" was not checked for a listener", "check again before applying"))
 	case st.Listener.PID != 0 && !st.Listener.Ours:
@@ -473,6 +551,10 @@ func planLocal(st State, want Desired) (Plan, error) {
 	want.URL = modelmode.LocalURL(listen, st.LocalTLS.On)
 	spec := AgentSpec{Label: st.Agent.Label, Binary: st.Tools.Binary, Listen: listen, TokenFile: tokPath, Path: st.Tools.Path, Home: st.Host.Home}
 	p := Plan{Plan: modelmode.Plan{Want: want.Desired}, Admin: want.AdminWant, Agent: &spec, LiteLLM: lspec}
+	// A kept hand-written plist runs its own --listen, not this one.
+	if host == WildcardHost && !keepUnmanaged {
+		p.Warnings = append(p.Warnings, wildcardWarning(listen, portText, st.LocalTLS.On))
+	}
 	pairChanged := false
 
 	if tokenStep != nil {

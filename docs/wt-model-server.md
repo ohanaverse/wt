@@ -33,7 +33,7 @@ Bare `wt-model` prints its help and exits 0.
 | Command | What | Page |
 |---|---|---|
 | `wt-model serve` | Run the model server: the control API and the gateway on one port | this page ([Flags](#flags)) |
-| `wt-model setup` | The Setup tab (a TUI): local setup on this machine, the `local.wt-model.serve` LaunchAgent, the token file, the LiteLLM pair and the LiteLLM plist actions | [below](#wt-model-setup) |
+| `wt-model setup [--listen ADDR] [--allow-non-loopback]` | The Setup tab (a TUI): local setup on this machine, the `local.wt-model.serve` LaunchAgent, the token file, the LiteLLM pair and the LiteLLM plist actions; `--allow-non-loopback` lets it listen on `0.0.0.0:<port>` | [below](#wt-model-setup) |
 | `wt-model model` | Bare: the Models tab (a TUI) over this host's `registry.toml` | [below](#wt-model-model), [wt-model.md](wt-model.md) |
 | `wt-model model init\|list\|add\|edit\|rm` | The registry commands, no terminal needed | [wt-model.md](wt-model.md) |
 | `wt-model cloud-sync` | Refresh OpenRouter prices and mirror the ollama cloud catalog | [wt-cloud-sync.md](wt-cloud-sync.md) |
@@ -62,6 +62,21 @@ plan? [y/N]` (default no) before anything is written. The LiteLLM proxy
 itself is a separate concern: the tab only checks it and offers narrow
 actions on its plist ([guide 14](../../docs/guides/14-litellm-install-and-configuration.md)).
 
+The plan refuses a listen address that is not loopback (`127.0.0.1`,
+`localhost` or `::1`): `listen address <addr> is not loopback; use
+127.0.0.1:<port>; nothing was changed`. The one exception is an explicit
+opt-in for a host whose clients cannot use a fixed address, such as VMs that
+reach it on bridges whose address changes per VM and per start:
+
+```bash
+wt-model setup --listen 0.0.0.0:8787 --allow-non-loopback
+```
+
+It accepts only `0.0.0.0:<port>` and is described under
+[`wt-model setup`](#wt-model-setup); everything else the plan writes is the
+same, and the url stored for this machine's own sessions stays
+`http://127.0.0.1:<port>`.
+
 A session machine chooses `remote` (or `native`) on the Mode tab of
 `wt config` ([wt-config.md](wt-config.md), "Mode tab"): `remote` points it at a server on
 another machine, and `local` stores the default url and token file and points
@@ -78,7 +93,12 @@ same way and differ only in `--listen` and in what is allowed to reach it:
 
 - **A VM sandbox to its host.** The agent runs in a VM; the models run on the
   host. Listen on an address the VM can reach (the host's VM-facing interface,
-  not every interface if you can avoid it).
+  not every interface if you can avoid it). When that interface's address is
+  not fixed (Tart's softnet gives every VM its own network, so the host's
+  address differs per VM and per start), listen on `0.0.0.0:<port>` and let
+  a firewall (pf) allow the port on the VM bridges and drop it on every other
+  interface; `wt-model setup --listen 0.0.0.0:<port> --allow-non-loopback`
+  writes that LaunchAgent ([`wt-model setup`](#wt-model-setup)).
 - **One machine to another.** The agent runs on a laptop; the models run on a
   workstation. Listen on the workstation's LAN address.
 - **The same machine.** Listen on `127.0.0.1`. The token is still required.
@@ -895,6 +915,59 @@ server elsewhere (remote)", the mirror of the Mode tab's local pointer note.
   this server: the restart cuts that session's next request.
 - It needs a terminal. Without one it exits 1 with `wt-model setup needs a
   terminal to open the Setup tab`.
+- `--listen ADDR` fills the tab's listen field (in place of the LaunchAgent's
+  listen address) until you edit the fields; the plan checks it like a typed
+  one. `--allow-non-loopback` is the separate acknowledgement that lets a
+  local plan listen on every interface:
+
+  ```bash
+  wt-model setup --listen 0.0.0.0:8787 --allow-non-loopback
+  ```
+
+  - Without `--allow-non-loopback`, a `--listen` that is not loopback exits 1
+    before the tab opens: `--listen <addr> is not loopback: add
+    --allow-non-loopback to listen there (the plan then says who can reach
+    it); nothing was changed`. An address typed into the field instead gets
+    the plan's loopback refusal ([Setting it up](#setting-it-up)), worded as
+    before the flag existed.
+  - With it the plan accepts `0.0.0.0:<port>` and nothing else that is not
+    loopback. `[::]:<port>` and `:<port>` are refused (serve would listen
+    dual-stack, on every IPv6 address as well), and so is one interface's
+    address or a host name (it can change, and the warning below is about
+    every interface); each refusal names `0.0.0.0:<port>`. Given as
+    `--listen`, such an address exits 1 before the tab opens, with the same
+    refusal the plan would give.
+  - The plan text then starts with one warning, before the steps and the
+    `Apply this plan? [y/N]` question (default no). The tab shows it under
+    the tab bar, kept whole when a short terminal cuts the plan's middle
+    (down to about 16 rows at 80 columns). With plain HTTP it reads
+    (an illustrative example, port 8787):
+    ``warning: wt-model will listen on 0.0.0.0:8787, so port 8787 will be
+    reachable from other machines on every interface this Mac has (Wi-Fi,
+    Ethernet, VPN, VM bridges); the token is the only thing that
+    authenticates a client; the connection is plain HTTP, so the token and
+    every request and reply cross the network unencrypted (native TLS,
+    [gateway] tls_cert and tls_key, would encrypt it); a firewall must
+    restrict who can reach port 8787 (for VMs, allow the VM bridges and drop
+    it on every other interface)``. With [native TLS](#native-tls) on, the
+    connection clause says HTTPS instead. wt writes no firewall rule.
+  - Everything else the plan writes is what a loopback plan writes: the token
+    file (still required), wt-model's LiteLLM pair, the LaunchAgent plist with
+    wt's marker comment (`serve --listen 0.0.0.0:<port> --token-file …`) and
+    `[model-server]`. A plist wt did not write is still never overwritten.
+    The url stored for this machine's own sessions, and the one the plan
+    waits on, is `http://127.0.0.1:<port>` (`https://127.0.0.1:<port>` with
+    TLS), never `http://0.0.0.0:<port>`.
+  - The acknowledgement lasts one run. A later `wt-model setup` without it,
+    while the LaunchAgent listens on `0.0.0.0` (the field shows that
+    address), gets the loopback refusal with one hint more: `listen address
+    0.0.0.0:8787 is not loopback; use 127.0.0.1:<port>, or rerun wt-model
+    setup with --allow-non-loopback to keep it; nothing was changed`. Pass
+    the flag again, or enter `127.0.0.1:<port>` to go back to loopback (which
+    cuts off the VMs). The LiteLLM key actions (`k`: use the plist's key,
+    a new key, create) plan through the same local plan, so on such a host
+    they need the flag too. The Setup tab reached from `wt-model model`
+    never carries it.
 
 ### A scratch LaunchAgent label (`WT_MODEL_LABEL`)
 

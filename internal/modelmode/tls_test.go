@@ -13,9 +13,11 @@ import (
 )
 
 // TestLocalURL pins the one local-url rule setup's local plan, the Mode tab's
-// local plan and Observe share: http://<listen> as today with TLS off;
-// https:// with TLS on, an unspecified listen host replaced by 127.0.0.1
-// (no certificate names 0.0.0.0 or ::).
+// local plan and Observe share: http://<listen> with TLS off, https:// with
+// TLS on, and in both an unspecified listen host replaced by 127.0.0.1: a
+// session on this machine dials loopback (no certificate names 0.0.0.0 or
+// ::, and setup's non-loopback opt-in stores the url a local client uses,
+// never http://0.0.0.0).
 func TestLocalURL(t *testing.T) {
 	for _, c := range []struct {
 		listen string
@@ -24,9 +26,11 @@ func TestLocalURL(t *testing.T) {
 	}{
 		{"127.0.0.1:8787", false, "http://127.0.0.1:8787"},
 		{"127.0.0.1:8787", true, "https://127.0.0.1:8787"},
-		{"0.0.0.0:8787", false, "http://0.0.0.0:8787"},
+		{"0.0.0.0:8787", false, "http://127.0.0.1:8787"},
 		{"0.0.0.0:8787", true, "https://127.0.0.1:8787"},
-		{"[::]:8787", false, "http://[::]:8787"},
+		{"[::]:8787", false, "http://127.0.0.1:8787"},
+		{"localhost:8787", false, "http://localhost:8787"},
+		{"[::1]:8787", false, "http://[::1]:8787"},
 		{"[::]:8787", true, "https://127.0.0.1:8787"},
 		{"localhost:8787", true, "https://localhost:8787"},
 		{"[::1]:8787", true, "https://[::1]:8787"},
@@ -59,7 +63,8 @@ func scratchGateway(t *testing.T, body string) {
 // tab: with the wt-model home's [gateway] naming a valid tls_cert, the local
 // pointer plan (from a stored local table and from a fresh machine) and
 // Observe's derived local url are https://, never http://; with no
-// [gateway] both stay http:// as today; with an expired tls_cert they are
+// [gateway] both stay http:// (to loopback for a 0.0.0.0 listen: LocalURL);
+// with an expired tls_cert they are
 // http:// plus one note naming the date. A [gateway] that cannot be read
 // refuses the local plan.
 func TestModeLocalWritesHTTPSWhenTLSConfigured(t *testing.T) {
@@ -115,8 +120,8 @@ func TestModeLocalWritesHTTPSWhenTLSConfigured(t *testing.T) {
 	t.Run("no gateway", func(t *testing.T) {
 		scratchGateway(t, "")
 		st := observeLocal(t)
-		if st.LocalTLS != (LocalTLS{}) || st.Server.URL != "http://0.0.0.0:8787" {
-			t.Errorf("LocalTLS = %+v, url %q; want plain http as today", st.LocalTLS, st.Server.URL)
+		if st.LocalTLS != (LocalTLS{}) || st.Server.URL != "http://127.0.0.1:8787" {
+			t.Errorf("LocalTLS = %+v, url %q; want plain http to loopback", st.LocalTLS, st.Server.URL)
 		}
 		for _, p := range plans(t, st) {
 			if p.Want.URL != "http://127.0.0.1:8787" {
@@ -135,8 +140,8 @@ func TestModeLocalWritesHTTPSWhenTLSConfigured(t *testing.T) {
 		if st.LocalTLS.On || st.LocalTLS.Off != "certificate expired 2026-11-01" {
 			t.Fatalf("LocalTLS = %+v, want off with the date reason", st.LocalTLS)
 		}
-		if st.Server.URL != "http://0.0.0.0:8787" {
-			t.Errorf("Observe's derived url = %q, want http:// (serve's fallback)", st.Server.URL)
+		if st.Server.URL != "http://127.0.0.1:8787" {
+			t.Errorf("Observe's derived url = %q, want http://127.0.0.1:8787 (serve's fallback)", st.Server.URL)
 		}
 		for _, p := range plans(t, st) {
 			if p.Want.URL != "http://127.0.0.1:8787" {

@@ -62,20 +62,23 @@ func ReadLocalTLS(now time.Time) LocalTLS {
 }
 
 // LocalURL is the one rule for the url a session on this machine uses to
-// reach the local server listening at listen: http://<listen> as before
-// when TLS is off; https:// when it is on, with an unspecified listen host
-// (0.0.0.0, ::) replaced by 127.0.0.1, since no certificate names 0.0.0.0.
+// reach the local server listening at listen: http://<listen> when TLS is
+// off, https://<listen> when it is on, and in both an unspecified listen
+// host (0.0.0.0, ::) replaced by 127.0.0.1: a session on this machine dials
+// loopback (no certificate names 0.0.0.0, and setup's non-loopback opt-in
+// stores http://127.0.0.1:<port>, never http://0.0.0.0:<port>).
 // Setup's local plan, the Mode tab's local plan and Observe all call it.
 func LocalURL(listen string, tlsOn bool) string {
-	if !tlsOn {
-		return "http://" + listen
+	scheme := "http://"
+	if tlsOn {
+		scheme = "https://"
 	}
 	if host, port, err := net.SplitHostPort(listen); err == nil {
 		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-			return "https://127.0.0.1:" + port
+			return scheme + "127.0.0.1:" + port
 		}
 	}
-	return "https://" + listen
+	return scheme + listen
 }
 
 // SwapLoopbackScheme returns u with its scheme set to https (tlsOn) or http

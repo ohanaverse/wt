@@ -306,9 +306,10 @@ func (m *model) resizeSetupInputs() {
 // fillSetupFields sets the non-secret fields from what is stored, unless
 // the user has edited one: the listen address and token file from wt's
 // LaunchAgent, else the stored token file of a stored local mode (a remote
-// table's token file is the remote server's, never local's). An empty field
-// is a plan's default.
-func (st *setupTab) fillSetupFields() {
+// table's token file is the remote server's, never local's). preset
+// (`wt-model setup --listen`, Options.SetupListen) takes the listen field's
+// place of the agent's when set. An empty field is a plan's default.
+func (st *setupTab) fillSetupFields(preset string) {
 	if st.edited {
 		return
 	}
@@ -318,6 +319,9 @@ func (st *setupTab) fillSetupFields() {
 	var listen, ltok string
 	if s.Agent.Managed {
 		listen, ltok = s.Agent.Listen, s.Agent.TokenFile
+	}
+	if preset != "" {
+		listen = preset
 	}
 	if ltok == "" && stored == modelmode.ModeLocal {
 		ltok = t.TokenFile
@@ -353,13 +357,15 @@ func (m *model) setupObserveOptions() modelsetup.ObserveOptions {
 // setupDesired is the setup the user asked for: the mode and, for local,
 // its fields (the question's answer is added to a's snapshot). The master
 // key becomes a modelsetup.Secret here and nowhere earlier, and goes in only
-// while it is asked for.
+// while it is asked for. The non-loopback acknowledgement goes in with the
+// listen address it is about (Options.AllowNonLoopback).
 func (m *model) setupDesired() modelsetup.Desired {
 	st := &m.setup
 	var d modelsetup.Desired
 	d.Mode = st.want.Mode
 	if st.want.Mode == modelmode.ModeLocal {
 		d.Listen, d.TokenFile = st.value(sfListen), st.value(sfLocalToken)
+		d.AllowNonLoopback = m.opts.AllowNonLoopback
 		if needsMasterKey(st.state) {
 			d.MasterKey = modelsetup.Secret(st.fields[sfMaster].Value())
 		}
@@ -417,7 +423,7 @@ func (m *model) applySetupObserved(msg setupObservedMsg) tea.Cmd {
 		}
 	}
 	m.ensureSetupInputs()
-	st.fillSetupFields()
+	st.fillSetupFields(m.opts.SetupListen)
 	if st.planGen != msg.gen {
 		return nil
 	}

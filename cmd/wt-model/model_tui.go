@@ -32,7 +32,7 @@ func modelCmd(h *host, rec servestate.Store) *cobra.Command {
 			if !h.stdinTTY() {
 				return errors.New("wt-model model needs a terminal to open the Models tab (wt-model config is the same command); without one use `wt-model model list`, `wt-model model add`, `wt-model model edit` or `wt-model model rm`")
 			}
-			return runModelEditor(cmd.OutOrStdout(), cmd.ErrOrStderr(), h, rec, modeleditor.TabModels)
+			return runModelEditor(cmd.OutOrStdout(), cmd.ErrOrStderr(), h, rec, modeleditor.TabModels, setupPreset{})
 		},
 	}
 	c.AddCommand(modelInitCmd(h), modelListCmd(h), modelAddCmd(h), modelEditCmd(h, rec), modelRmCmd(h))
@@ -43,18 +43,20 @@ func modelCmd(h *host, rec servestate.Store) *cobra.Command {
 // with this package's seams (the Setup tab over setupEnv), then runs the one
 // route sync when the screen wrote the registry — even when the screen ended
 // with an error, since the write already happened. It returns the screen's
-// error.
-func runModelEditor(out, errOut io.Writer, h *host, rec servestate.Store, start modeleditor.Tab) error {
+// error. preset is `wt-model setup`'s flags (zero for `wt-model model`).
+func runModelEditor(out, errOut io.Writer, h *host, rec servestate.Store, start modeleditor.Tab, preset setupPreset) error {
 	theme, err := loadTheme()
 	if err != nil {
 		return err
 	}
 	cfg, _ := h.hostConfig()
 	res, err := h.modeleditorRun(theme, cfg, h.hostConfigErr(), modeleditor.Options{
-		StartTab: start,
-		Models:   modeleditor.ModelsDeps{Probe: h.probeInventory, SeedEnv: h.seedEnv, Capabilities: h.ollamaCaps},
-		Aliases:  h.aliasDeps(rec),
-		Setup:    modeleditor.SetupDepsFromEnv(h.setupEnv()),
+		StartTab:         start,
+		Models:           modeleditor.ModelsDeps{Probe: h.probeInventory, SeedEnv: h.seedEnv, Capabilities: h.ollamaCaps},
+		Aliases:          h.aliasDeps(rec),
+		Setup:            modeleditor.SetupDepsFromEnv(h.setupEnv()),
+		SetupListen:      preset.listen,
+		AllowNonLoopback: preset.allowNonLoopback,
 	})
 	if res.RegistryChanged {
 		// What `wt-model model add|edit|rm` run after their write: the sync's own

@@ -473,7 +473,31 @@ func (m *model) setupPromptView(bar string, dim lipgloss.Style) string {
 		text = "Leaving local: wt's LaunchAgent " + where + " is installed. n keeps it installed; the token file and the LiteLLM pair are kept either way."
 		question = "Remove the LaunchAgent? [y/N]"
 	default:
-		return editorkit.PlanPromptView(bar, st.planText, "Apply this plan? [y/N]", m.setupHints(), m.width, m.height, dim)
+		top, rest := pinPlanWarnings(bar, st.planText, len(st.plan.Warnings), m.width)
+		return editorkit.PlanPromptView(top, rest, "Apply this plan? [y/N]", m.setupHints(), m.width, m.height, dim)
 	}
 	return editorkit.PromptView(bar, text, question, m.setupHints(), m.width, m.height, dim)
+}
+
+// pinPlanWarnings moves a plan's leading "warning: " lines (n of them, the
+// plan's Warnings, which modelsetup.Plan.Format puts first) out of the text
+// and under the tab bar, wrapped: a plan too tall for the terminal loses
+// lines from its middle (L4) and could cut a warning at its head, while the
+// bar's block is kept whole down to a terminal too short for it and the
+// question both (about 16 rows at 80 columns for the non-loopback warning).
+// A text whose first n lines are not all warnings is left as it is.
+func pinPlanWarnings(bar, planText string, n, width int) (top, rest string) {
+	if n == 0 {
+		return bar, planText
+	}
+	lines := strings.SplitN(planText, "\n", n+1)
+	if len(lines) != n+1 {
+		return bar, planText
+	}
+	for _, l := range lines[:n] {
+		if !strings.HasPrefix(l, "warning: ") {
+			return bar, planText
+		}
+	}
+	return bar + "\n\n" + editorkit.WrapText(strings.Join(lines[:n], "\n"), width), lines[n]
 }
