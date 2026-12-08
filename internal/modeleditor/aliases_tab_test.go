@@ -610,10 +610,11 @@ func TestAliasesTabRefreshReadsAgain(t *testing.T) {
 	}
 }
 
-// TestAliasesTabIsTheMiddleOfThreeTabs cycles Models, Aliases, Setup and
-// round: the Aliases tab reads on its first visit only, and a registry change
-// there makes the Models tab read again on its next visit.
-func TestAliasesTabIsTheMiddleOfThreeTabs(t *testing.T) {
+// TestAliasesTabIsTheSecondTab cycles Models, Aliases, Profiles, Slot
+// profiles, Setup and round: the Aliases tab reads on its first visit only,
+// and a registry change there makes the Models tab read again on its next
+// visit.
+func TestAliasesTabIsTheSecondTab(t *testing.T) {
 	tm := newTabMachine(t, aliasTabRegistry)
 	am := defaultAliasMachine()
 	cfg, _ := tm.deps().Load()
@@ -629,13 +630,13 @@ func TestAliasesTabIsTheMiddleOfThreeTabs(t *testing.T) {
 	if m.tab != TabAliases || am.reads != 1 || !strings.Contains(m.View(), "[Aliases]") {
 		t.Fatalf("tab = %d reads = %d", m.tab, am.reads)
 	}
-	m = keys(t, m, "tab")
+	m = keys(t, m, "tab", "tab", "tab")
 	if m.tab != TabSetup {
-		t.Fatalf("the second tab should reach Setup, tab = %d", m.tab)
+		t.Fatalf("three more tabs should reach Setup (past Profiles and Slot profiles), tab = %d", m.tab)
 	}
 	m = keys(t, m, "tab")
 	if m.tab != TabModels {
-		t.Fatalf("the third tab should round to Models, tab = %d", m.tab)
+		t.Fatalf("the next tab should round to Models, tab = %d", m.tab)
 	}
 	m = keys(t, m, "tab")
 	if m.tab != TabAliases || am.reads != 1 {
@@ -960,7 +961,7 @@ func TestAliasesTabUpdateNeverReadsScores(t *testing.T) {
 		return cmd
 	}
 	update("tab")
-	for i := 0; i < 3 && m.tab != TabAliases; i++ {
+	for i := 0; i < len(tabNames) && m.tab != TabAliases; i++ {
 		update("tab")
 	}
 	if m.tab != TabAliases {

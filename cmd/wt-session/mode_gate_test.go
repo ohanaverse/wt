@@ -311,8 +311,6 @@ func TestOneShotCommandsRefuseNamingWtConfigAndNeverOpenTheEditor(t *testing.T) 
 		{"usage", []string{"usage"}, "usage is not shown"},
 		{"smoke", []string{"smoke", "openrouter/x/y"}, smokeStill},
 		{"profile -M profile/", []string{"profile", "show", "-A", "claude", "-M", "profile/base"}, showStill},
-		{"profile slots add", []string{"profile", "slots", "add", "mine", "--slot", "sonnet=openrouter/x/y"}, slotEditStill},
-		{"profile slots set", []string{"profile", "slots", "set", "base", "--slot", "sonnet=openrouter/x/y"}, slotEditStill},
 		{"profile slots candidates", []string{"profile", "slots", "candidates"}, candidatesStill},
 	} {
 		for _, tty := range []bool{false, true} {
@@ -333,16 +331,16 @@ func TestOneShotCommandsRefuseNamingWtConfigAndNeverOpenTheEditor(t *testing.T) 
 }
 
 // TestSoftOneShotCommandsNeverOpenTheEditor runs the commands that need no
-// model server (`profile slots rm|usage`) with no mode, on and off a
-// terminal: they succeed (exit 0) and the editor never opens. Why: they read
-// wt's own files, so only a launch may ask for a mode; a gate wired into
-// openModels would break them.
+// model server (`profile list`, `profile slots usage`) with no mode, on and
+// off a terminal: they succeed (exit 0) and the editor never opens. Why: with
+// no mode they read wt's own files, so only a launch may ask for a mode; a
+// gate wired into openModels or the profile source would break them.
 func TestSoftOneShotCommandsNeverOpenTheEditor(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
 	}{
-		{"profile slots rm", []string{"profile", "slots", "rm", "base"}},
+		{"profile list", []string{"profile", "list"}},
 		{"profile slots usage", []string{"profile", "slots", "usage"}},
 	} {
 		for _, tty := range []bool{false, true} {

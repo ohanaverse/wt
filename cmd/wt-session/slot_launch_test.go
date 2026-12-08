@@ -15,6 +15,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tui"
@@ -358,11 +359,10 @@ func TestSlotProfileLaunchSkipsAutomaticProfiles(t *testing.T) {
 	store := profiles.Store{Enabled: true, Profiles: []profiles.Profile{{
 		Agent: "claude", Match: "provider", Provider: "openrouter", Env: map[string]string{"WT_TEST_AUTO_PROFILE": "1"},
 	}}}
-	loads, prompts := 0, 0
-	oldLoad, oldConfirm := loadProfileStore, confirmProfile
-	loadProfileStore = func() (profiles.Store, error) { loads++; return store, nil }
+	prompts := 0
+	oldConfirm := confirmProfile
 	confirmProfile = func(profiles.ResolvedProfile) (bool, error) { prompts++; return true, nil }
-	t.Cleanup(func() { loadProfileStore, confirmProfile = oldLoad, oldConfirm })
+	t.Cleanup(func() { confirmProfile = oldConfirm })
 
 	// The already-loaded store is handed in too, as runLaunchPath hands it to
 	// every launch: the profile path must ignore it.
@@ -374,8 +374,8 @@ func TestSlotProfileLaunchSkipsAutomaticProfiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("launch error = %v", err)
 	}
-	if loads != 0 || prompts != 0 {
-		t.Errorf("profiles.toml loaded %d times and prompted %d times, want 0 and 0", loads, prompts)
+	if prompts != 0 {
+		t.Errorf("prompted %d times, want 0", prompts)
 	}
 	if len(*built) != 1 {
 		t.Fatalf("built %d commands, want 1", len(*built))
@@ -607,11 +607,14 @@ func TestBrokenSlotFileLeavesModelLaunchesAlone(t *testing.T) {
 			worktree := t.TempDir()
 			fakeAgentOnPath(t, "claude")
 			// The slot fixture's models on a model server config.toml
-			// names, in the same config home as the slot file.
-			nameServerInConfigHome(t, slotsServer(t))
+			// names, in the same config home as the slot file; the server
+			// serves the same text, which is what the session reads.
+			f := slotsServer(t)
+			f.Profiles = &modelapi.ProfileDoc{ProfilesVersion: 1, Slots: modelapi.ProfileFile{Text: tc.body}, Problems: []string{}}
+			nameServerInConfigHome(t, f)
 
-			// The app as wt builds it: newApp reads the slot file from the
-			// test's config home.
+			// The app as wt builds it: its first use of the profiles
+			// fetches them from the server.
 			a, aerr := newApp()
 			if aerr != nil {
 				t.Fatalf("newApp() error = %v: a broken slot file must not stop wt", aerr)

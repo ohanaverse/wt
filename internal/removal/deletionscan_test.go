@@ -40,6 +40,7 @@ var fileOpAllowed = map[string]allowedFileOps{
 	"internal/lifecycle/server_loading.go":  {5, "pidfile and .wt start record: atomic write (temp + rename) and removal once the process is gone"},
 	"internal/litellm/configfile.go":        {5, "atomic write of LiteLLM's config.yaml: temp file removed on failure, renamed over the target"},
 	"internal/modelsetup/env.go":            {1, "realFS.Remove, the FS seam behind modelsetup.Apply's StepRemovePlist: removes only wt's own managed LaunchAgent plist (local.wt-model.serve.plist), never user data"},
+	"internal/profilehome/profilehome.go":   {1, "wt-model's own backups, newest 20 kept"},
 	"internal/profiles/configcontent.go":    {12, "restores an agent config file a profile's config_content replaced and removes its own backups"},
 	"internal/scratchdir/scratchdir.go":     {1, "removes the throwaway directory its own MkdirTemp made: the GIT_INDEX_FILE copies internal/cleanup's read-only containment and diffstat checks run against"},
 	"internal/servestate/record.go":         {1, "Store.Remove: removes wt-model serve's own runtime record (serve.json in the wt-model home) on clean shutdown, only when it names this pid"},

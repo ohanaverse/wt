@@ -36,9 +36,10 @@ import (
 // It reads nothing of profiles.toml. It returns a.slotLoadErr after printing
 // it.
 func writeSlotProfileList(w io.Writer, a *app) error {
+	a.ensureProfiles()
 	if a.slotLoadErr != nil {
-		fmt.Fprintf(w, "slot profiles: %v\n", a.slotLoadErr)
-		return a.slotLoadErr
+		printVisible(w, "slot profiles: %v", a.slotLoadErr)
+		return visibleErr(a.slotLoadErr)
 	}
 	if len(a.slotChecks) == 0 {
 		fmt.Fprintln(w, "slot profiles: (none defined)")
@@ -48,18 +49,18 @@ func writeSlotProfileList(w io.Writer, a *app) error {
 	for _, c := range a.slotChecks {
 		switch {
 		case !c.Usable:
-			fmt.Fprintf(w, "  %s: error: %v\n", c.Label(), c.Err)
+			printVisible(w, "  %s: error: %v", c.Label(), c.Err)
 		case c.Err != nil:
-			fmt.Fprintf(w, "  %s: %s error: %v\n", c.Profile.Agent, c.Label(), c.Err)
+			printVisible(w, "  %s: %s error: %v", c.Profile.Agent, c.Label(), c.Err)
 		default:
-			fmt.Fprintf(w, "  %s: %s ok%s\n", c.Profile.Agent, c.Label(), slotContextSuffix(c.Profile))
+			printVisible(w, "  %s: %s ok%s", c.Profile.Agent, c.Label(), slotContextSuffix(c.Profile))
 		}
 	}
 	for _, key := range a.slotUnknown {
-		fmt.Fprintf(w, "  warning: %s\n", slotUnknownKeyNote(key))
+		printVisible(w, "  warning: %s", slotUnknownKeyNote(key))
 	}
 	for _, note := range slotContentNotes(a) {
-		fmt.Fprintf(w, "  warning: %s\n", note)
+		printVisible(w, "  warning: %s", note)
 	}
 	return nil
 }
@@ -97,16 +98,16 @@ func writeSlotProfileShow(w io.Writer, agent, id string, row catalog.Row, origin
 	case catalog.ActionBlock:
 		verdict = "blocked"
 	}
-	fmt.Fprintf(w, "%s (%s): %s\n", id, agent, verdict)
+	printVisible(w, "%s (%s): %s", id, agent, verdict)
 	if row.Action() == catalog.ActionBlock {
-		fmt.Fprintf(w, "reason: %s\n", row.BlockReason())
-		return fmt.Errorf("%s is blocked: %s", id, row.BlockReason())
+		printVisible(w, "reason: %s", row.BlockReason())
+		return visibleErr(fmt.Errorf("%s is blocked: %s", id, row.BlockReason()))
 	}
 
 	p := row.Profile
 	sp := p.Check.Profile
 	if p.Check.Alias.Rest != "" {
-		fmt.Fprintf(w, "default: %s — %s\n", sp.Default, p.Check.Alias.Doc)
+		printVisible(w, "default: %s — %s", sp.Default, p.Check.Alias.Doc)
 	}
 	// The window: the profile's effective one (its own `context` key, else
 	// what the slot models allow: the smallest, "-" when one is unknown) and
@@ -135,9 +136,9 @@ func writeSlotProfileShow(w io.Writer, agent, id string, row catalog.Row, origin
 		default:
 			line += " (nothing declared: window " + source + ")"
 		}
-		fmt.Fprintln(w, line)
+		printVisible(w, "%s", line)
 	} else {
-		fmt.Fprintf(w, "context: %s\n", shortMarked(p.Window()))
+		printVisible(w, "context: %s", shortMarked(p.Window()))
 	}
 	for _, slot := range p.Check.Declared {
 		m := p.Models[slot]
@@ -149,34 +150,36 @@ func writeSlotProfileShow(w io.Writer, agent, id string, row catalog.Row, origin
 		if _, filled := sp.Slots[slot]; !filled {
 			line += " [default's model]"
 		}
-		fmt.Fprintln(w, line)
+		printVisible(w, "%s", line)
 	}
 	// What the driver says about this profile's config_content goes right
 	// under the slots: claude's notes name an override target that is not
 	// one of the slot models just listed (#419).
 	for _, note := range slotContentNotesFor(p.Check) {
-		fmt.Fprintf(w, "warning: %s\n", note)
+		printVisible(w, "warning: %s", note)
 	}
 
 	sc, err := agents.BuildSlotCommand(p.Launch(), false, origin, key)
 	if err != nil {
-		return err
+		return visibleErr(err)
 	}
+	// The preview is shown cleaned (printVisible); a launch builds its own
+	// command from the profile's values as they are.
 	for _, kv := range sc.Env {
-		fmt.Fprintf(w, "env: %s\n", kv)
+		printVisible(w, "env: %s", kv)
 	}
 	// Header mode (a subscription slot, #597): the token travels as one line
 	// of ANTHROPIC_CUSTOM_HEADERS, shown masked. The caller passed a masked
 	// key already; masking again changes nothing and keeps this line safe
 	// for any caller.
 	if sc.HeaderToken != "" {
-		fmt.Fprintf(w, "header: %s: %s\n", profiles.WtHeaderName, config.MaskKey(sc.HeaderToken))
+		printVisible(w, "header: %s: %s", profiles.WtHeaderName, config.MaskKey(sc.HeaderToken))
 	}
 	for _, name := range sc.ClearEnv {
-		fmt.Fprintf(w, "unset: %s\n", name)
+		printVisible(w, "unset: %s", name)
 	}
 	for _, prefix := range sc.ClearEnvPrefixes {
-		fmt.Fprintf(w, "unset: %s*\n", prefix)
+		printVisible(w, "unset: %s*", prefix)
 	}
 	// The --settings value is one long JSON argument: it is shown as
 	// <settings> on the args line and in full, indented, below it.
@@ -188,14 +191,18 @@ func writeSlotProfileShow(w io.Writer, agent, id string, row catalog.Row, origin
 			args[i+1] = "<settings>"
 		}
 	}
-	fmt.Fprintf(w, "args: %s\n", strings.Join(args, " "))
+	printVisible(w, "args: %s", strings.Join(args, " "))
 	if settings != "" {
 		fmt.Fprintln(w, "settings:")
 		var buf bytes.Buffer
 		if json.Indent(&buf, []byte(settings), "  ", "  ") == nil {
 			settings = buf.String()
 		}
-		fmt.Fprintf(w, "  %s\n", settings)
+		// JSON escapes a control character in a string and json.Indent
+		// keeps the escapes; the indent's own newlines stay line breaks.
+		for _, l := range strings.Split(settings, "\n") {
+			printVisible(w, "  %s", l)
+		}
 	}
 	return nil
 }
@@ -212,8 +219,9 @@ const showStill = "nothing was shown"
 // client session never reads (R4), so neither can appear in the output. A
 // server that does not answer fails the command (exit 1).
 func showSlotProfileRemote(ctx context.Context, w io.Writer, a *app, agent, id string) error {
+	a.ensureProfiles()
 	if a.slotLoadErr != nil {
-		return a.slotLoadErr
+		return visibleErr(a.slotLoadErr)
 	}
 	name := strings.TrimPrefix(id, profiles.SlotIDPrefix)
 	var check *profiles.SlotCheck

@@ -472,7 +472,7 @@ func TestSlotLaunchRemoteNotesARenamedAlias(t *testing.T) {
 			Tags: []string{}, Registered: true, State: modelapi.StateRunning, Action: modelapi.ActionLaunch, Kind: modelapi.KindAlias, Order: 11,
 			RedirectTo: "alias/new",
 			Targets:    []modelapi.AliasTarget{{ID: "openrouter/a", Order: 1, ProviderID: "openrouter", Location: "cloud", State: modelapi.StateRunning}}})
-	const note = "wt: note: alias/old is renamed to alias/new; run 'wt profile slots repoint alias/old alias/new'"
+	const note = "wt: note: alias/old is renamed to alias/new; run 'wt-model profile slots repoint alias/old alias/new' on the model server's host"
 	for slot, want := range map[string]int{"alias/old": 1, "alias/new": 0} {
 		r, built := slotRigRows(t, rows, map[string]string{"sonnet": slot, "haiku": slot})
 		// osStderr is the launch's notes seam (launch.go); restored below.

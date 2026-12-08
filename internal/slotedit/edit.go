@@ -1,4 +1,5 @@
-// Package slotedit edits slot-profiles.toml as text. The file is written by
+// Package slotedit edits slot-profiles.toml, and (auto.go) the automatic
+// profiles.toml, as text. The file is written by
 // hand and annotated with comments, so an edit changes only the lines it
 // targets and keeps every other byte: Add appends an entry, Set rewrites,
 // inserts or deletes key lines inside one entry, and Remove deletes one
@@ -77,10 +78,21 @@ func splitLines(src []byte) []line {
 // errMultiline is scan's refusal of a file with a multi-line string.
 var errMultiline = errors.New(`slotedit: the file has a multi-line string (""" or '''), which this editor does not follow; edit it by hand`)
 
-// scan is the one block scanner Add, Set, Remove and LeadingComments share.
-// It returns errMultiline, with the lines and entries it found anyway, for a
-// file that has a multi-line string delimiter outside a comment.
+// scan is the one block scanner Add, Set, Remove and LeadingComments share
+// (scanWith, with the automatic-profile header, serves auto.go). It returns
+// errMultiline, with the lines and entries it found anyway, for a file that
+// has a multi-line string delimiter outside a comment.
 func scan(src []byte) ([]line, []entryBlock, error) {
+	lines, entries, err := scanWith(src, isProfileHeader)
+	for k := range entries {
+		entries[k].name = entryName(lines, entries[k])
+	}
+	return lines, entries, err
+}
+
+// scanWith finds the entries whose header line isHeader accepts; their
+// names are left empty.
+func scanWith(src []byte, isHeader func(line) bool) ([]line, []entryBlock, error) {
 	lines := splitLines(src)
 	var heads []int
 	var err error
@@ -88,7 +100,7 @@ func scan(src []byte) ([]line, []entryBlock, error) {
 		if !isComment(l) && (strings.Contains(l, `"""`) || strings.Contains(l, "'''")) {
 			err = errMultiline
 		}
-		if isProfileHeader(l) {
+		if isHeader(l) {
 			heads = append(heads, i)
 		}
 	}
@@ -116,7 +128,6 @@ func scan(src []byte) ([]line, []entryBlock, error) {
 				break
 			}
 		}
-		entries[k].name = entryName(lines, entries[k])
 	}
 	return lines, entries, err
 }
@@ -625,6 +636,13 @@ func Remove(src []byte, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return removeBlock(lines, e), nil
+}
+
+// removeBlock is Remove's cut: e's comment block, its lines up to its
+// content's end and the blank lines after them; at the end of the file the
+// blank lines left over go too.
+func removeBlock(lines []line, e entryBlock) []byte {
 	cut := e.contentEnd
 	for cut < len(lines) && isBlank(lines[cut]) {
 		cut++
@@ -635,14 +653,14 @@ func Remove(src []byte, name string) ([]byte, error) {
 			kept = kept[:len(kept)-1]
 		}
 	}
-	return []byte(strings.Join(kept, "")), nil
+	return []byte(strings.Join(kept, ""))
 }
 
 // Repoint rewrites every slot value (and every env value, which may name a
 // model: REMEMBER_MODEL) that equals from to to, in every entry, changing only those lines (padding and a trailing comment
 // stay, as in Set), and returns the names of the entries it changed in file
 // order (an entry with no name reads "(unnamed)"). It is the text half of
-// `wt profile slots repoint` (#687). from and to are matched whole, never as
+// `wt-model profile slots repoint` (#687). from and to are matched whole, never as
 // a prefix. An entry that writes slots as an inline table or dotted keys and
 // mentions from is refused, as Set refuses one, rather than skipped: a
 // profile left on the old id would keep working only until the redirect is

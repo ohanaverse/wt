@@ -226,7 +226,7 @@ func (m *model) updateSetupResult(key string) bool {
 	st := &m.setup
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	warn := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenWarning))
-	handled, done := st.result.Key(key, m.width, m.height, lipgloss.Height(tabBar(m.theme, TabSetup)), warn, dim)
+	handled, done := st.result.Key(key, m.width, m.height, lipgloss.Height(m.tabBar(TabSetup)), warn, dim)
 	if done {
 		st.result = nil
 	}

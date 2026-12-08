@@ -45,7 +45,7 @@ func TestAliasRenameKeepsBothIdsRoutedAndEndsWithTheRepointLine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rename: %v\n%s%s", err, out, errOut)
 	}
-	const last = "next, on each machine that launches slot profiles: wt profile slots repoint alias/old alias/new\n"
+	const last = "next, move the slot profiles that use it: wt-model profile slots repoint alias/old alias/new\n"
 	if !strings.HasPrefix(out, "renamed alias: alias/old -> alias/new\n") || !strings.HasSuffix(out, last) {
 		t.Errorf("stdout:\n%s", out)
 	}
@@ -84,7 +84,7 @@ func TestAliasRenameDryRunAndRefusals(t *testing.T) {
 	before := mustRead(t, path)
 	out, _, err := execAlias(t, h, "alias", "rename", "alias/old", "alias/new", "--dry-run")
 	if err != nil || !strings.Contains(out, "would rename alias: alias/old -> alias/new\n") || !strings.Contains(out, "  target openrouter/big order 1\n") ||
-		!strings.HasSuffix(out, "wt profile slots repoint alias/old alias/new\n") || mustRead(t, path) != before || len(fake.ids()) != 0 {
+		!strings.HasSuffix(out, "wt-model profile slots repoint alias/old alias/new\n") || mustRead(t, path) != before || len(fake.ids()) != 0 {
 		t.Fatalf("dry run: err %v stdout:\n%s", err, out)
 	}
 	if _, _, err := execAlias(t, h, "alias", "rename", "alias/old", "alias/new"); err != nil {

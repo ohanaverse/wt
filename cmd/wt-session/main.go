@@ -102,7 +102,12 @@ func runLaunchPath(
 		err := func() error {
 			holdLaunch(agent, launchPath)
 			defer releaseRootClaim()
-			return launchFilteredRemote(context.Background(), a, agent, launchPath, yolo(cmd), tags, family, pinned, cmd.Flags().Changed("model"), args, string(othersMode), allowReplace, a.profileState())
+			// A command matches no profile: it costs no profile request.
+			var pp *precomputedProfiles
+			if !agents.IsCommand(agent) {
+				pp = a.profileState()
+			}
+			return launchFilteredRemote(context.Background(), a, agent, launchPath, yolo(cmd), tags, family, pinned, cmd.Flags().Changed("model"), args, string(othersMode), allowReplace, pp)
 		}()
 		if !errors.Is(err, errRemoteNeedsPicker) {
 			return err
@@ -189,6 +194,10 @@ func runLaunchPath(
 		return cleanupRemoveFuncs(a, snap, in, 0, protErr)
 	}
 
+	// The profiles are read (profileSource) before the TUI takes the
+	// terminal, so their notes print here and not on its alternate screen.
+	slotChecks, _, _ := a.slotState()
+
 	// The slot notes (above) are printed here unless the launch already
 	// printed them before falling through to the picker.
 	if !pickOnServer {
@@ -207,7 +216,7 @@ func runLaunchPath(
 	// for as long as a picker is up, so a launch that went through the TUI
 	// says it again once the TUI has returned and the terminal is the
 	// user's.
-	err := tuiRun(yolo(cmd), allowReplace, string(othersMode), agent, pinned, tags, family, args, a.theme, launchPath, models, scfg, profileLayer, tui.SlotProfiles{Checks: a.slotChecks, Apply: applySlotProfile}, removeFuncs, protPaths)
+	err := tuiRun(yolo(cmd), allowReplace, string(othersMode), agent, pinned, tags, family, args, a.theme, launchPath, models, scfg, profileLayer, tui.SlotProfiles{Checks: slotChecks, Apply: applySlotProfile}, removeFuncs, protPaths)
 	printSlotNotes()
 	// tui.Run returns the agent's run error after its post-exit flow; a
 	// non-zero exit becomes wt's own status, as on the non-TUI path, and

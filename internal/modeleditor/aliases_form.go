@@ -182,7 +182,7 @@ func (m *model) aliasFormRender() (view string, errAlone bool) {
 	}
 	rows := tuilayout.Clip(strings.TrimRight(editorkit.RenderFormFields(m.theme, fields), "\n"), width)
 	hints := dim.Render(editorkit.FitHints(m.width, aliasFormHints))
-	head := tabBar(m.theme, TabAliases) + "\n" + editorkit.WrapText(title, width) + "\n"
+	head := m.tabBar(TabAliases) + "\n" + editorkit.WrapText(title, width) + "\n"
 	errBlock := ""
 	if f.err != "" {
 		errBlock = themes.ErrorStyle(m.theme).Render(editorkit.WrapText(f.err, width)) + "\n"
@@ -202,7 +202,7 @@ func (m *model) aliasFormRender() (view string, errAlone bool) {
 		}
 	}
 	if f.err != "" {
-		return tuilayout.MessageAlone(tabBar(m.theme, TabAliases), editorkit.WrapText(f.err, width), aliasFormErrorHint, width, m.height, dim), true
+		return tuilayout.MessageAlone(m.tabBar(TabAliases), editorkit.WrapText(f.err, width), aliasFormErrorHint, width, m.height, dim), true
 	}
 	return build("", ""), false
 }

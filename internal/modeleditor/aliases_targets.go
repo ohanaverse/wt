@@ -482,7 +482,7 @@ func (m *model) targetsFrames() []tuilayout.ListFrame {
 			if spaced {
 				gap = "\n\n"
 			}
-			out := tabBar(m.theme, TabAliases) + gap
+			out := m.tabBar(TabAliases) + gap
 			if status != "" {
 				out += status + gap
 			}
@@ -548,7 +548,7 @@ func (m *model) fitTargets() {
 func (m *model) targetsView() string {
 	al := &m.aliases
 	if m.width <= 0 || m.height <= 0 || al.tg.cols == nil {
-		return tabBar(m.theme, TabAliases)
+		return m.tabBar(TabAliases)
 	}
 	view := tuilayout.DrawnFrame(&al.tg.list, m.height, m.targetsFrames()...)(al.tg.list.View())
 	status := m.aliasesStatus()
@@ -557,7 +557,7 @@ func (m *model) targetsView() string {
 	}
 	// A status taller than the screen has it to itself, as on the list.
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(tabBar(m.theme, TabAliases), status, editorkit.FitHints(m.width, targetsHints), m.width, m.height, dim)
+	return tuilayout.MessageAlone(m.tabBar(TabAliases), status, editorkit.FitHints(m.width, targetsHints), m.width, m.height, dim)
 }
 
 // updateTargets handles a message while the targets screen shows. While a
@@ -744,7 +744,7 @@ func (m *model) targetPromptRender() (view string, alone bool) {
 	hints := dim.Render(editorkit.FitHints(m.width, targetPromptHints))
 	helpLine := dim.Render(editorkit.WrapText(help, width)) + "\n"
 	build := func(gap, help, status string) string {
-		return tabBar(m.theme, TabAliases) + "\n" + status + head + gap + input + help + errBlock + gap + hints
+		return m.tabBar(TabAliases) + "\n" + status + head + gap + input + help + errBlock + gap + hints
 	}
 	for _, v := range []string{build("\n", helpLine, statusBlock), build("", helpLine, statusBlock), build("", "", statusBlock), build("", "", "")} {
 		if m.height <= 0 || lipgloss.Height(v) <= m.height {
@@ -752,7 +752,7 @@ func (m *model) targetPromptRender() (view string, alone bool) {
 		}
 	}
 	if al.promptErr != "" {
-		return tuilayout.MessageAlone(tabBar(m.theme, TabAliases), editorkit.WrapText(al.promptErr, width), targetPromptErrorHint, width, m.height, dim), true
+		return tuilayout.MessageAlone(m.tabBar(TabAliases), editorkit.WrapText(al.promptErr, width), targetPromptErrorHint, width, m.height, dim), true
 	}
 	return build("", "", ""), false
 }

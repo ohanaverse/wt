@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -198,5 +199,34 @@ func TestValidateAcceptsMechanismWithRequiredPair(t *testing.T) {
 	}
 	if err := Validate(store, mechs, requires); err != nil {
 		t.Errorf("Validate() = %v, want nil for env paired with wrapper", err)
+	}
+}
+
+// TestValidateEntryMatchesValidate checks that the per-entry check says what
+// Validate says about that entry, under the index it is given: a writer that
+// checks entries one at a time (slotedit's CheckAuto, which must tell a new
+// problem from an old one) reports the same text a launch would.
+func TestValidateEntryMatchesValidate(t *testing.T) {
+	store := Store{Profiles: []Profile{
+		{Agent: "claude", Match: "location", Location: "local", Env: map[string]string{"X": "1"}},
+		{Agent: "claude", Match: "location", Location: "local", Args: []string{"-x"}},
+		{Agent: "claude", Match: "typo", Location: "local"},
+	}}
+	mechs := func(string) []Mechanism { return []Mechanism{MechanismEnv} }
+	if err := ValidateEntry(0, store.Profiles[0], mechs, nil); err != nil {
+		t.Errorf("a valid entry fails: %v", err)
+	}
+	var parts []string
+	for i, p := range store.Profiles {
+		if err := ValidateEntry(i, p, mechs, nil); err != nil {
+			if want := fmt.Sprintf("profiles.toml[%d]", i); !strings.Contains(err.Error(), want) {
+				t.Errorf("entry %d: %v does not name %s", i, err, want)
+			}
+			parts = append(parts, err.Error())
+		}
+	}
+	err := Validate(store, mechs, nil)
+	if err == nil || err.Error() != strings.Join(parts, "; ") {
+		t.Errorf("Validate = %v, entries joined = %q", err, strings.Join(parts, "; "))
 	}
 }

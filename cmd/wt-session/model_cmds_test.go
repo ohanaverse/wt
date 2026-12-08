@@ -27,9 +27,10 @@ func modelCmdConfig() *config.Config {
 }
 
 // sessionCommandFloor is the non-stub commands (the root included)
-// wt-session has after phase 4 stage 2; lower it only when a command leaves
-// on purpose.
-const sessionCommandFloor = 35
+// wt-session has after phase 4 stage 2, less the six profile writes that
+// moved to wt-model (`profile on|off`, `profile slots add|set|rm|repoint`,
+// now pointer stubs); lower it only when a command leaves on purpose.
+const sessionCommandFloor = 29
 
 // TestNoHelpTextNamesModelman pins success criterion 1 of the retirement for
 // wt's own help: no command's help may send a reader to modelman, which no

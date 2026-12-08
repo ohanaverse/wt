@@ -62,6 +62,10 @@ func testHost() *host {
 	// the env is setupEnv's, whose launchctl seam refuses in a test binary.
 	h.confirmChange = func(string) (bool, error) { return false, errors.New("confirmChange not stubbed in this test") }
 	h.serviceEnv = h.setupEnv
+	// `wt-model profile import`: no approval unless a test answers.
+	h.confirmProfileImport = func(string) (bool, error) {
+		return false, errors.New("confirmProfileImport not stubbed in this test")
+	}
 	// `wt-model token copy-to`: no test may start a real ssh, read the real
 	// known_hosts or the live service state. A test that copies a token
 	// installs fakeSSH (tokencopy_test.go).

@@ -264,7 +264,7 @@ func SlotRedirectNotes(rows []modelapi.Row, c profiles.SlotCheck) []string {
 			continue
 		}
 		seen[id] = true
-		out = append(out, fmt.Sprintf("%s is renamed to %s; run 'wt profile slots repoint %s %s'", id, r.RedirectTo, id, r.RedirectTo))
+		out = append(out, fmt.Sprintf("%s is renamed to %s; run 'wt-model profile slots repoint %s %s' on the model server's host", id, r.RedirectTo, id, r.RedirectTo))
 	}
 	return out
 }

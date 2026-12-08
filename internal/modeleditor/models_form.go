@@ -594,11 +594,11 @@ func (m *model) updateModelShrink(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) modelShrinkView() string {
 	ask := m.models.ask
 	if ask == nil {
-		return tabBar(m.theme, TabModels)
+		return m.tabBar(TabModels)
 	}
 	q := modeladmin.ModelShrinkQuestion(visible(ask.id), modeladmin.ModelShrinkSentences(ask.shrinks, ask.sessions, visible), "Save it anyway? [y/N]")
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(tabBar(m.theme, TabModels), editorkit.WrapIndented(q, m.width), editorkit.FitHints(m.width, aliasesPromptHints), m.width, m.height, dim)
+	return tuilayout.MessageAlone(m.tabBar(TabModels), editorkit.WrapIndented(q, m.width), editorkit.FitHints(m.width, aliasesPromptHints), m.width, m.height, dim)
 }
 
 // saveErrorText is a refused save as the form words it: the error, and for a
@@ -693,6 +693,7 @@ func (m *model) applyModelSaved(msg modelSavedMsg) tea.Cmd {
 		// The Aliases tab's snapshot lacks this model: its next visit reads
 		// again, so a target naming it is judged on the registry as it is.
 		m.aliases.asked = false
+		m.slots.asked = false
 	}
 	if m.quitPending {
 		m.quitPending = false
@@ -807,7 +808,7 @@ func (m *model) modelFormLayout() modelFormLayout {
 		l.foot = l.errBlock + "\n"
 	}
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	l.head = tabBar(m.theme, TabModels) + "\n" + editorkit.WrapText(title, width) + "\n"
+	l.head = m.tabBar(TabModels) + "\n" + editorkit.WrapText(title, width) + "\n"
 	hints := dim.Render(editorkit.FitHints(m.width, modelFormHints))
 	// While the add form's Provider choice is the field being changed, a
 	// line above the key hints says where the provider it lacks is added. It
@@ -873,7 +874,7 @@ func (m *model) modelFormView() string {
 	l := m.modelFormLayout()
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	if l.errorAlone {
-		return tuilayout.MessageAlone(tabBar(m.theme, TabModels), l.errBlock, modelFormErrorHint, width, m.height, dim)
+		return tuilayout.MessageAlone(m.tabBar(TabModels), l.errBlock, modelFormErrorHint, width, m.height, dim)
 	}
 	first, count, above, below := formWindow(f.cursor, mfCount, l.room)
 	var fields []editorkit.FormField

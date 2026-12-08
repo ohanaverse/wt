@@ -417,7 +417,7 @@ func (m *model) modelsFrames() []tuilayout.ListFrame {
 			if spaced {
 				gap = "\n\n"
 			}
-			out := tabBar(m.theme, TabModels) + gap
+			out := m.tabBar(TabModels) + gap
 			if status != "" {
 				out += status + gap
 			}
@@ -491,10 +491,10 @@ func (m *model) modelsView() string {
 		// nothing is measured until there is a terminal to measure — which,
 		// for a stdout that is not one, is never. Bubble Tea draws again
 		// when a size arrives.
-		return tabBar(m.theme, TabModels)
+		return m.tabBar(TabModels)
 	}
 	if !m.models.loaded {
-		return tabBar(m.theme, TabModels) + "\n\n" + "Probing providers..."
+		return m.tabBar(TabModels) + "\n\n" + "Probing providers..."
 	}
 	view := tuilayout.DrawnFrame(&m.models.list, m.height, m.modelsFrames()...)(m.models.list.View())
 	status := m.modelsStatus()
@@ -510,7 +510,7 @@ func (m *model) modelsView() string {
 	// middle, behind a marker that counts them, never the hints or its end:
 	// the end is the path of the file to fix (tuilayout.MessageAlone).
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(tabBar(m.theme, TabModels), status, editorkit.FitHints(m.width, modelsHints), m.width, m.height, dim)
+	return tuilayout.MessageAlone(m.tabBar(TabModels), status, editorkit.FitHints(m.width, modelsHints), m.width, m.height, dim)
 }
 
 // applyModels takes a probe's result: the rows replace the table, with the
@@ -771,7 +771,7 @@ func (m *model) modelsRemoveView() string {
 	core := buildCore("\n\n")
 	// Try with less spacing if it still doesn't fit.
 	for _, spare := range []string{buildCore("\n"), buildCore("")} {
-		if m.height <= 0 || lipgloss.Height(tabBar(m.theme, TabModels)+"\n\n"+spare) <= m.height {
+		if m.height <= 0 || lipgloss.Height(m.tabBar(TabModels)+"\n\n"+spare) <= m.height {
 			core = spare
 			break
 		}
@@ -783,14 +783,14 @@ func (m *model) modelsRemoveView() string {
 	// If the core message fits with room for the closing sentence and hints,
 	// append the closing sentence to the message.
 	coreHeight := lipgloss.Height(core)
-	topHeight := lipgloss.Height(tabBar(m.theme, TabModels)) + 1 // tab bar + gap
+	topHeight := lipgloss.Height(m.tabBar(TabModels)) + 1 // tab bar + gap
 	hintHeight := 1
 	room := m.height - topHeight - coreHeight - hintHeight
 	if room >= 1 {
 		// There's room for the closing sentence between core and hint.
 		core += "\n" + editorkit.WrapText(closing, m.width)
 	}
-	return tuilayout.MessageAlone(tabBar(m.theme, TabModels), core, hints, m.width, m.height, dim)
+	return tuilayout.MessageAlone(m.tabBar(TabModels), core, hints, m.width, m.height, dim)
 }
 
 // applyModelRemoved takes a removal's outcome and re-probes: the rows are
@@ -809,6 +809,7 @@ func (m *model) applyModelRemoved(msg modelRemovedMsg) tea.Cmd {
 	}
 	m.registryChanged = true
 	m.aliases.asked = false // its snapshot still lists the model
+	m.slots.asked = false   // its next visit reads the registry and the file again
 	mt.status = "removed " + visible(msg.id)
 	if msg.note != "" {
 		// The path again: the prompt that showed it is gone.

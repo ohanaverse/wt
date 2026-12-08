@@ -415,7 +415,7 @@ func (m *model) setupBody(room int) string {
 // the mode choice and the hints always stay. Before the first WindowSizeMsg it
 // is the tab bar alone.
 func (m *model) setupTabView() string {
-	bar := tabBar(m.theme, TabSetup)
+	bar := m.tabBar(TabSetup)
 	if m.width <= 0 || m.height <= 0 {
 		return bar
 	}

@@ -33,6 +33,9 @@ type model struct {
 	registryChanged bool
 	// aliases is the Aliases tab's state.
 	aliases aliasesTab
+	// profiles and slots are the Profiles and Slot profiles tabs' state.
+	profiles profilesTab
+	slots    slotsTab
 	// setup is the Setup tab's state.
 	setup setupTab
 	// quitPending is true when the user asked to leave while a registry
@@ -72,6 +75,10 @@ func (m *model) Init() tea.Cmd {
 		return tea.Batch(loaded, m.observeSetupCmd())
 	case TabAliases:
 		return tea.Batch(loaded, m.loadAliasesCmd())
+	case TabProfiles:
+		return tea.Batch(loaded, m.loadProfilesCmd())
+	case TabSlotProfiles:
+		return tea.Batch(loaded, m.loadSlotsCmd())
 	}
 	return tea.Batch(loaded, m.probeCmd())
 }
@@ -84,6 +91,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		nm.fitModels()
 		nm.fitAliases()
 		nm.fitTargets()
+		nm.fitProfiles()
+		nm.fitSlots()
 		return nm, cmd
 	}
 	return next, cmd
@@ -98,6 +107,8 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resizeAliasForm()
 		m.resizeTargetPrompt()
 		m.resizeSetupInputs()
+		m.profiles.form.resize(m.width)
+		m.slots.form.resize(m.width)
 	case loadedMsg:
 		m.ready = true
 		if msg.cfg == nil {
@@ -132,6 +143,16 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyAliasSaved(msg)
 	case aliasRemovedMsg:
 		return m, m.applyAliasRemoved(msg)
+	case profilesLoadedMsg:
+		m.applyProfiles(msg)
+		return m, nil
+	case profileSavedMsg:
+		return m, m.applyProfileSaved(msg)
+	case slotsLoadedMsg:
+		m.applySlots(msg)
+		return m, nil
+	case slotSavedMsg:
+		return m, m.applySlotSaved(msg)
 	case filterMatchesMsg:
 		return m, m.applyFilterMatches(msg)
 	case setupObservedMsg:
@@ -162,6 +183,10 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateSetup(msg)
 	case TabAliases:
 		return m.updateAliases(msg)
+	case TabProfiles:
+		return m.updateProfiles(msg)
+	case TabSlotProfiles:
+		return m.updateSlots(msg)
 	}
 	return m.updateModels(msg)
 }
@@ -191,6 +216,12 @@ func (m *model) leave() (tea.Model, tea.Cmd) {
 	case m.aliases.writing:
 		m.quitPending, m.tab = true, TabAliases
 		return m, nil
+	case m.profiles.writing:
+		m.quitPending, m.tab = true, TabProfiles
+		return m, nil
+	case m.slots.writing:
+		m.quitPending, m.tab = true, TabSlotProfiles
+		return m, nil
 	case m.setup.writing:
 		m.quitPending, m.tab = true, TabSetup
 		return m, nil
@@ -213,6 +244,10 @@ func (m *model) View() string {
 		return m.setupTabView()
 	case TabAliases:
 		return m.aliasesView()
+	case TabProfiles:
+		return m.profilesView()
+	case TabSlotProfiles:
+		return m.slotsView()
 	}
 	return m.modelsView()
 }
@@ -239,6 +274,8 @@ func Run(theme themes.Theme, cfg *config.Config, cfgErr error, o Options, opts .
 	m := newModel(theme, cfg, cfgErr)
 	o.Models = o.Models.withDefaults()
 	o.Aliases = o.Aliases.withDefaults()
+	o.Profiles = o.Profiles.withDefaults()
+	o.SlotProfiles = o.SlotProfiles.withDefaults()
 	o.Setup = o.Setup.withDefaults()
 	m.opts, m.tab = o, o.StartTab
 	m.home = resolveHome(o.UserHome)

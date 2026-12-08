@@ -147,6 +147,16 @@ func writeProfilesTOML(t *testing.T, body string) string {
 	return path
 }
 
+// localPP is the profile state a native-mode command builds from this
+// machine's files in the current config home (localProfileSource), parsed
+// and validated as ensureProfiles does.
+func localPP(t *testing.T) *precomputedProfiles {
+	t.Helper()
+	src := localProfileSource()
+	a := &app{profilesLazy: true, profSrc: &src}
+	return a.profileState()
+}
+
 // fakeAgentOnPath installs a script called name that exits 0 in a fresh temp
 // directory at the front of PATH, so a launch runs it and never a real agent
 // CLI of that name.

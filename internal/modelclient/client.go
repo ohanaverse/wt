@@ -262,6 +262,22 @@ func (c *Client) Candidates(ctx context.Context, q CandidateQuery) (modelapi.Can
 	return out, nil
 }
 
+// Profiles reads the host's profile files. A server that predates the endpoint
+// answers 404 not_found: test IsCode(err, modelapi.CodeNotFound). Problems are
+// cleaned; each file's Text is returned byte for byte, and a document with a
+// larger ProfilesVersion comes back unchanged (the caller decides about skew).
+func (c *Client) Profiles(ctx context.Context) (modelapi.ProfileDoc, error) {
+	var out modelapi.ProfileDoc
+	if err := c.checked(ctx, "GET", "/control/v1/profiles", nil, nil, &out); err != nil {
+		return out, err
+	}
+	if out.Problems == nil {
+		out.Problems = []string{}
+	}
+	cleanAll(out.Problems)
+	return out, nil
+}
+
 // Usage reads what the proxy served over the last since (the server computes
 // the window from its own clock; whole seconds go on the wire). A server that
 // predates the endpoint answers 404 not_found: test IsCode(err,

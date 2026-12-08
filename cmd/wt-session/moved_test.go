@@ -56,6 +56,12 @@ var wantMoved = []movedCommand{
 	{"token rotate", "token rotate"},
 	{"token status", "token status"},
 	{"token copy-to", "token copy-to"},
+	{"profile slots add", "profile slots add"},
+	{"profile slots set", "profile slots set"},
+	{"profile slots rm", "profile slots rm"},
+	{"profile slots repoint", "profile slots repoint"},
+	{"profile on", "profile on"},
+	{"profile off", "profile off"},
 }
 
 // explicitMoves are argument rows written out by hand (not derived from
@@ -91,6 +97,56 @@ var explicitMoves = []struct {
 	{[]string{"token", "status"}, "token status", "token status"},
 	{[]string{"token", "copy-to", "client.example"}, "token copy-to", "token copy-to"},
 	{[]string{"token", "rotate", "--dry-run", "--yes"}, "token rotate", "token rotate"},
+	// The profile writes moved to the wt-model home: the one copy every
+	// session reads from the model server. Their real flags reach the pointer
+	// unparsed, so a skill or script running the old command learns where it
+	// went instead of editing a file no session reads any more.
+	{[]string{"profile", "slots", "add", "mine", "--slot", "sonnet=openrouter/a", "--comment", "x"}, "profile slots add", "profile slots add"},
+	{[]string{"profile", "slots", "set", "base", "--slot", "haiku=omlx/q", "--unset-env", "A"}, "profile slots set", "profile slots set"},
+	{[]string{"profile", "slots", "rm", "base"}, "profile slots rm", "profile slots rm"},
+	{[]string{"profile", "slots", "repoint", "alias/old", "alias/new", "--dry-run"}, "profile slots repoint", "profile slots repoint"},
+	{[]string{"profile", "on"}, "profile on", "profile on"},
+	{[]string{"profile", "off"}, "profile off", "profile off"},
+}
+
+// TestProfileWritePointersTouchNoProfileFile proves the moved profile writes
+// neither write nor need this machine's profile files: with a malformed
+// profiles.toml and slot-profiles.toml in the config home (a read that parsed
+// them would show) each prints exactly the one pointer line, exits 1, and
+// leaves the config home byte for byte as it was (no backup, no new file).
+// A session must never edit a copy no session reads any more.
+func TestProfileWritePointersTouchNoProfileFile(t *testing.T) {
+	for _, args := range [][]string{
+		{"profile", "slots", "add", "mine", "--slot", "sonnet=openrouter/a"},
+		{"profile", "slots", "set", "base", "--default", "haiku"},
+		{"profile", "slots", "rm", "base"},
+		{"profile", "slots", "repoint", "alias/old", "alias/new"},
+		{"profile", "on"},
+		{"profile", "off"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			home, _, h := noServerHome(t)
+			cfgDir := filepath.Join(home, ".config", "agent-wt")
+			for name, body := range map[string]string{"profiles.toml": "[[profiles\n", "slot-profiles.toml": "[[profile\n"} {
+				if err := os.WriteFile(filepath.Join(cfgDir, name), []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := dirSnapshot(t, cfgDir)
+			out, code := runRootWith(t, h, args...)
+			old := strings.Join(args[:2], " ") // profile on|off
+			if args[1] == "slots" {
+				old = strings.Join(args[:3], " ")
+			}
+			want := "wt: " + old + " moved to wt-model — run 'wt-model " + old + "'; nothing was changed"
+			if lines := wtLines(out); code != 1 || len(lines) != 1 || lines[0] != want {
+				t.Errorf("exit %d, output %q; want 1 and exactly %q", code, out, want)
+			}
+			if after := dirSnapshot(t, cfgDir); after != before {
+				t.Errorf("the config home changed:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
 }
 
 // TestMovedCommandsPointAtWtModel is the one table test of every moved-command

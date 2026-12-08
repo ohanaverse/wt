@@ -4,7 +4,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
@@ -161,68 +160,6 @@ func TestProfileShowReportsValidateErrorInsteadOfResolving(t *testing.T) {
 	}
 }
 
-// TestProfileStatusOnOffTogglesEnabledFlag verifies `wt profile off` then
-// `wt profile status` reflects the change by writing/reading the same
-// profiles.toml, and `wt profile on` reverts it — the global kill switch
-// the design commits to.
-func TestProfileStatusOnOffTogglesEnabledFlag(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	a := &app{profiles: profiles.Store{Enabled: true}}
-
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err != nil {
-		t.Fatalf("off: execute error = %v", err)
-	}
-	reloaded, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Enabled {
-		t.Error("after `wt profile off`, profiles.toml still has enabled=true")
-	}
-
-	a2 := &app{profiles: reloaded}
-	var statusOut bytes.Buffer
-	status := profileCmd(a2)
-	status.SetOut(&statusOut)
-	status.SetArgs([]string{"status"})
-	if err := status.Execute(); err != nil {
-		t.Fatalf("status: execute error = %v", err)
-	}
-	if !strings.Contains(statusOut.String(), "off") {
-		t.Errorf("status output = %q, want it to report off", statusOut.String())
-	}
-}
-
-// TestProfileOnOffRefusesOnLoadError is the regression lock for Critical
-// finding #1: `wt profile on|off` must refuse to write when
-// a.profilesLoadErr is set (profiles.toml failed to parse), rather than
-// re-encoding a.profiles — which, on a Load failure, is the zero-value
-// Store{} — and silently overwriting every real [[profiles]] entry and
-// comment in the malformed file with just "enabled = false". The command
-// must return an error and leave the on-disk file byte-for-byte untouched.
-func TestProfileOnOffRefusesOnLoadError(t *testing.T) {
-	original := "not [ valid toml, and a hand-written [[profiles]] entry the user cares about\n"
-	path := writeProfilesTOML(t, original)
-
-	a := &app{profilesLoadErr: errors.New("parse profiles.toml: simulated parse failure")}
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err == nil {
-		t.Fatal("`wt profile off` with a load error: err = nil, want an error refusing to write")
-	}
-
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != original {
-		t.Errorf("profiles.toml was modified despite a load error — got %q, want untouched %q", got, original)
-	}
-}
-
 // TestProfileListShowStatusReportLoadError verifies list/show/status all
 // surface a.profilesLoadErr as a real command error instead of silently
 // rendering an empty/default profiles view — the other half of Critical
@@ -251,233 +188,19 @@ func TestProfileListShowStatusReportLoadError(t *testing.T) {
 	}
 }
 
-// TestProfileTogglePreservesCommentsAndFormatting is the regression lock
-// for Important finding #6: `wt profile off` must edit profiles.toml
-// surgically (just the top-level `enabled` line), not re-encode the whole
-// Store via profiles.Save — a full re-encode silently drops comments and
-// reformats the file, since Profile's Go struct doesn't round-trip TOML
-// comments and the encoder's own formatting differs from hand-written
-// TOML. This asserts against the RAW file bytes (not just Load() parsing
-// the same values back), since a lossy round-trip that happens to parse
-// identically would not be caught by re-parsing alone.
-func TestProfileTogglePreservesCommentsAndFormatting(t *testing.T) {
-	body := `enabled = true
-
-# my own hand-written comment explaining this profile
-[[profiles]]
-agent = "claude"
-match = "location"
-location = "local"
-env = { MY_OWN_KEY = "my-own-value" }
-`
-	path := writeProfilesTOML(t, body)
-
-	store, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{profiles: store}
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err != nil {
-		t.Fatalf("off: execute error = %v", err)
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(raw)
-	if !strings.Contains(got, "# my own hand-written comment explaining this profile") {
-		t.Errorf("profiles.toml after toggle = %q, want the hand-written comment preserved", got)
-	}
-	if !strings.Contains(got, `env = { MY_OWN_KEY = "my-own-value" }`) {
-		t.Errorf("profiles.toml after toggle = %q, want the [[profiles]] entry preserved verbatim", got)
-	}
-	if !strings.Contains(got, "enabled = false") {
-		t.Errorf("profiles.toml after toggle = %q, want enabled = false", got)
-	}
-	if strings.Contains(got, "enabled = true") {
-		t.Errorf("profiles.toml after toggle = %q, want the old enabled = true line gone, not duplicated", got)
-	}
-
-	// The data must still round-trip correctly through Load, too.
-	reloaded, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Enabled {
-		t.Error("reloaded.Enabled = true, want false")
-	}
-	if len(reloaded.Profiles) != 1 || reloaded.Profiles[0].Env["MY_OWN_KEY"] != "my-own-value" {
-		t.Errorf("reloaded.Profiles = %+v, want the one profile with MY_OWN_KEY preserved", reloaded.Profiles)
-	}
-}
-
-// TestProfileToggleInsertsEnabledLineWhenAbsent verifies a profiles.toml
-// with [[profiles]] entries but no existing top-level `enabled` line (the
-// key is optional — Load defaults it to true) gets one inserted at the top
-// on toggle, rather than erroring or silently no-op'ing.
-func TestProfileToggleInsertsEnabledLineWhenAbsent(t *testing.T) {
-	body := `[[profiles]]
-agent = "claude"
-match = "location"
-location = "local"
-`
-	writeProfilesTOML(t, body)
-
-	store, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{profiles: store}
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err != nil {
-		t.Fatalf("off: execute error = %v", err)
-	}
-
-	reloaded, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloaded.Enabled {
-		t.Error("reloaded.Enabled = true, want false")
-	}
-	if len(reloaded.Profiles) != 1 {
-		t.Errorf("reloaded.Profiles = %v, want the one entry preserved", reloaded.Profiles)
-	}
-}
-
-// TestProfileToggleHandlesTrailingCommentOnEnabledLine is the regression
-// lock for the code-review finding that setEnabledLine produced invalid
-// TOML (two conflicting top-level `enabled` keys) when the existing
-// `enabled = ...` line carried a trailing comment: the old regex required
-// the line to end immediately after true/false, so it fell through to
-// PREPENDING a brand-new enabled line ahead of the untouched original,
-// leaving both in the file — which BurntSushi/toml then rejects as a
-// duplicate key on the next Load.
-func TestProfileToggleHandlesTrailingCommentOnEnabledLine(t *testing.T) {
-	body := `enabled = true  # keep local profiles on
-
-[[profiles]]
-agent = "claude"
-match = "location"
-location = "local"
-`
-	path := writeProfilesTOML(t, body)
-
-	store, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{profiles: store}
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err != nil {
-		t.Fatalf("off: execute error = %v", err)
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(raw)
-	if strings.Count(got, "enabled = ") != 1 {
-		t.Fatalf("profiles.toml after toggle has %d 'enabled = ' occurrences, want exactly 1 (no duplicate top-level key): %q", strings.Count(got, "enabled = "), got)
-	}
-	if !strings.Contains(got, "enabled = false") {
-		t.Errorf("profiles.toml after toggle = %q, want enabled = false", got)
-	}
-	if !strings.Contains(got, "# keep local profiles on") {
-		t.Errorf("profiles.toml after toggle = %q, want the trailing comment preserved", got)
-	}
-
-	reloaded, err := profiles.Load()
-	if err != nil {
-		t.Fatalf("profiles.toml is not valid TOML after toggle: %v", err)
-	}
-	if reloaded.Enabled {
-		t.Error("reloaded.Enabled = true, want false")
-	}
-	if len(reloaded.Profiles) != 1 {
-		t.Errorf("reloaded.Profiles = %v, want the one entry preserved", reloaded.Profiles)
-	}
-}
-
-// TestProfileToggleHandlesTrailingWhitespaceOnEnabledLine is the
-// regression lock for the final-review finding that the trailing-comment
-// fix (topLevelEnabledLineRe) reintroduced the exact invalid-TOML bug it
-// was meant to close, just triggered by a different pre-existing
-// condition: a hand-edited `enabled = true` line with trailing whitespace
-// but NO comment no longer matched at all (the old regex's unconditional
-// `\s*$` allowed bare trailing whitespace; the fix's
-// `([ \t]*#[^\n]*)?$` only allows whitespace when a comment follows), so
-// setEnabledLine fell through to prepending a duplicate `enabled` line.
-func TestProfileToggleHandlesTrailingWhitespaceOnEnabledLine(t *testing.T) {
-	body := "enabled = true  \n\n[[profiles]]\nagent = \"claude\"\nmatch = \"location\"\nlocation = \"local\"\n"
-	path := writeProfilesTOML(t, body)
-
-	store, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{profiles: store}
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err != nil {
-		t.Fatalf("off: execute error = %v", err)
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(raw)
-	if strings.Count(got, "enabled = ") != 1 {
-		t.Fatalf("profiles.toml after toggle has %d 'enabled = ' occurrences, want exactly 1 (no duplicate top-level key): %q", strings.Count(got, "enabled = "), got)
-	}
-
-	if _, err := profiles.Load(); err != nil {
-		t.Fatalf("profiles.toml is not valid TOML after toggle: %v", err)
-	}
-}
-
-// TestProfileToggleHandlesCRLFEnabledLine is the regression lock for the
-// same final-review finding, for a CRLF-terminated enabled line (a file
-// edited on Windows, or by a tool that preserves CRLF line endings): the
-// trailing-comment fix's `$` never matches when a bare `\r` sits between
-// `true`/`false` and the `\n`, so this must also produce valid TOML.
-func TestProfileToggleHandlesCRLFEnabledLine(t *testing.T) {
-	body := "enabled = true\r\n\r\n[[profiles]]\r\nagent = \"claude\"\r\nmatch = \"location\"\r\nlocation = \"local\"\r\n"
-	path := writeProfilesTOML(t, body)
-
-	store, err := profiles.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := &app{profiles: store}
-	off := profileCmd(a)
-	off.SetArgs([]string{"off"})
-	if err := off.Execute(); err != nil {
-		t.Fatalf("off: execute error = %v", err)
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(raw)
-	if strings.Count(got, "enabled = ") != 1 {
-		t.Fatalf("profiles.toml after toggle has %d 'enabled = ' occurrences, want exactly 1 (no duplicate top-level key): %q", strings.Count(got, "enabled = "), got)
-	}
-
-	reloaded, err := profiles.Load()
-	if err != nil {
-		t.Fatalf("profiles.toml is not valid TOML after toggle: %v", err)
-	}
-	if reloaded.Enabled {
-		t.Error("reloaded.Enabled = true, want false")
+// TestProfileStatusReportsTheStore verifies `wt profile status` prints the
+// copy's switch as it is, on or off, with no WT_PROFILES clause when the
+// variable is unset: the switch is now edited on the host (`wt-model profile
+// on|off`), and status is how a session sees what the host wrote.
+func TestProfileStatusReportsTheStore(t *testing.T) {
+	t.Setenv("WT_PROFILES", "")
+	for _, enabled := range []bool{true, false} {
+		a := &app{profiles: profiles.Store{Enabled: enabled}}
+		out, err := runProfileCmd(t, a, "status")
+		want := map[bool]string{true: "profiles: on\n", false: "profiles: off\n"}[enabled]
+		if err != nil || out != want {
+			t.Errorf("enabled=%v: status = %q, %v; want %q", enabled, out, err, want)
+		}
 	}
 }
 

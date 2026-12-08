@@ -203,6 +203,20 @@ func (x fakeScan) ReadCapped(p string, _ int64) ([]byte, ScanStatus, error) {
 	return append([]byte(nil), sf.data...), sf.st, nil
 }
 
+// DirNames names the fake's files directly in dir (ScanDirNamer). It
+// records "Scan.DirNames dir", never data.
+func (x fakeScan) DirNames(dir string) ([]string, error) {
+	x.f.rec("Scan.DirNames %s", dir)
+	var names []string
+	for p := range x.f.scanFiles {
+		if filepath.Dir(p) == dir {
+			names = append(names, filepath.Base(p))
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
 // putScanEnds places an oversize file whose head and tail the fake answers
 // separately, so a token at the end of a long transcript can be tested.
 func (f *fakeEnv) putScanEnds(path, head, tail string) {

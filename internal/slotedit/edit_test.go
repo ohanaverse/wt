@@ -118,8 +118,8 @@ ZED = "1"
 
 // TestAddToEmptyAndMissingFile checks that Add on a missing (nil) or empty
 // file writes exactly one entry in the hand-written layout, with no leading
-// blank line, and that the result parses: `wt profile slots add` creates
-// the file on a machine that has none.
+// blank line, and that the result parses: `wt-model profile slots add`
+// creates the file in a wt-model home that has none.
 func TestAddToEmptyAndMissingFile(t *testing.T) {
 	for name, src := range map[string][]byte{"nil": nil, "empty": []byte("")} {
 		t.Run(name, func(t *testing.T) {

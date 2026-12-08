@@ -187,7 +187,7 @@ func hangLines(mark, text string, width int) []string {
 func (m *model) syncPickView() string {
 	al := &m.aliases
 	if m.width <= 0 || m.height <= 0 {
-		return tabBar(m.theme, TabAliases)
+		return m.tabBar(TabAliases)
 	}
 	w := m.width
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
@@ -213,7 +213,7 @@ func (m *model) syncPickView() string {
 		total += len(blocks[i])
 	}
 	head := func(spaced, withAbout bool) string {
-		out := tabBar(m.theme, TabAliases) + "\n"
+		out := m.tabBar(TabAliases) + "\n"
 		if spaced {
 			out += "\n"
 		}
@@ -236,7 +236,7 @@ func (m *model) syncPickView() string {
 		}
 	}
 	if room < 1 {
-		return tuilayout.MessageAlone(tabBar(m.theme, TabAliases), status, hints, w, m.height, dim)
+		return tuilayout.MessageAlone(m.tabBar(TabAliases), status, hints, w, m.height, dim)
 	}
 	// The window of sources: from the first one that leaves the cursor's
 	// in view, as many as fit.
@@ -370,7 +370,7 @@ func (m *model) syncDiffLayout() (msg string, approvable bool) {
 	}
 	asked := wrap(question)
 	// room is the lines between the tab bar and the hint line.
-	bar := lipgloss.Height(tabBar(m.theme, TabAliases))
+	bar := lipgloss.Height(m.tabBar(TabAliases))
 	room := m.height - bar - 1
 	titleCut := false
 	// build draws the message with the cut as it stands. Blank lines are only
@@ -473,7 +473,7 @@ func (m *model) syncDiffLayout() (msg string, approvable bool) {
 // to enlarge it in place of the question.
 func (m *model) syncDiffView() string {
 	if m.width <= 0 || m.height <= 0 {
-		return tabBar(m.theme, TabAliases)
+		return m.tabBar(TabAliases)
 	}
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	msg, approvable := m.syncDiffLayout()
@@ -481,7 +481,7 @@ func (m *model) syncDiffView() string {
 	if !approvable {
 		hints = syncDiffTooSmallHints
 	}
-	return tuilayout.MessageAlone(tabBar(m.theme, TabAliases), msg, editorkit.FitHints(m.width, hints), m.width, m.height, dim)
+	return tuilayout.MessageAlone(m.tabBar(TabAliases), msg, editorkit.FitHints(m.width, hints), m.width, m.height, dim)
 }
 
 // updateSyncPick handles a message while the pick screen shows: up and down

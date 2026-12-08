@@ -131,11 +131,16 @@ func (a *app) buildModels(still string) (*modelSession, error) {
 // resetModelCaches forgets every cached read of the model server's
 // configuration (config.toml, the resolution and an opened session), so the
 // next buildModels or openModels resolves afresh: the first-run gate calls it
-// after wt config may have changed the mode.
+// after wt config may have changed the mode. Profiles already read from a
+// source (profileSource) are forgotten too and read again on next use; an
+// app given its profile state directly keeps it.
 func (a *app) resetModelCaches() {
 	a.sessCfg, a.sessCfgErr, a.sessCfgSet = nil, nil, false
 	a.built, a.builtErr, a.builtSet = nil, nil, false
 	a.models = nil
+	if a.profSrc != nil {
+		a.profSrc, a.profilesLazy = nil, true
+	}
 }
 
 // errNoModeChosen ends a launch whose first-run gate opened wt config and

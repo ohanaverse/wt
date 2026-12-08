@@ -72,7 +72,7 @@ func TestProfileListSlotSection(t *testing.T) {
 			"pi: match=location location=local\n" + section, ""},
 		{"profiles.toml does not parse",
 			&app{profilesLoadErr: profilesErr, slotChecks: checks},
-			section, "profiles.toml: parse profiles.toml: simulated parse failure"},
+			section, "parse profiles.toml: simulated parse failure"},
 		{"profiles.toml fails validation",
 			&app{profiles: automatic, profilesValidateErr: errors.New("agent does not support mechanism \"wrapper\""), slotChecks: checks},
 			"pi: match=location location=local\n" +
@@ -102,7 +102,7 @@ func TestProfileListSlotSection(t *testing.T) {
 		{"neither file parses",
 			&app{profilesLoadErr: profilesErr, slotLoadErr: slotErr},
 			"slot profiles: parse slot-profiles.toml: toml: line 2: unexpected EOF\n",
-			"profiles.toml: parse profiles.toml: simulated parse failure"},
+			"parse profiles.toml: simulated parse failure"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

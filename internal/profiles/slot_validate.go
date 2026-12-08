@@ -98,7 +98,7 @@ func (c SlotCheck) Label() string {
 // slotNameRE is the one rule for a well-formed profile name: lowercase
 // letters, digits and hyphens, starting with a letter or digit so
 // `-M profile/<name>` can never read as a flag. SlotNameOK is its one
-// reading; `wt profile slots add` asks the same question.
+// reading; `wt-model profile slots add` asks the same question.
 var slotNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // SlotNameOK reports whether name is a well-formed slot profile name.

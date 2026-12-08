@@ -85,9 +85,11 @@ type SlotStore struct {
 	Unknown []string
 }
 
-// SlotPath returns the slot-profiles.toml location, beside profiles.toml
-// in config.Dir(). `wt profile slots` (internal/slotedit) is the only writer;
-// hand edits stay valid.
+// SlotPath returns the session-side slot-profiles.toml location, beside
+// profiles.toml in config.Dir(): read only in native or unset mode, or once
+// from a server that predates GET /control/v1/profiles. The file sessions
+// with a model server use is the model host's (profilehome.SlotPath), written
+// by `wt-model profile slots` (internal/slotedit); hand edits stay valid.
 func SlotPath() string { return filepath.Join(config.Dir(), "slot-profiles.toml") }
 
 // ParseSlots decodes the file's bytes. It checks nothing but the TOML and

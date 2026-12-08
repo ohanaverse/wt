@@ -63,6 +63,10 @@ type Deps struct {
 	// ranks with the Joiner of the same read it reports the status of. nil
 	// means no scores (an empty status, nothing scored).
 	Scoring func() Scoring
+	// Profiles reads the host's two profile files (the profiles endpoint).
+	// DefaultDeps reads them at each request and keeps the last good document
+	// when a read yields nothing but problems; nil serves an empty document.
+	Profiles func() modelapi.ProfileDoc
 	// Spend reads the LiteLLM spend log for (start, end]. The database
 	// address stays inside the real function and never leaves the host.
 	Spend func(ctx context.Context, start, end time.Time) (spend.Result, error)
@@ -136,9 +140,10 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 		Rank: func(cfg *config.Config, join scores.Joiner, q candidates.Query) []candidates.Candidate {
 			return candidates.Rank(cfg.Models, join, q)
 		},
-		Scoring: defaultScoring,
-		Spend:   realQuerySpend,
-		Served:  realQueryServed,
+		Scoring:  defaultScoring,
+		Profiles: defaultProfiles(),
+		Spend:    realQuerySpend,
+		Served:   realQueryServed,
 	}
 }
 

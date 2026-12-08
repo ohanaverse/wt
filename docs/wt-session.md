@@ -136,8 +136,7 @@ it tried and `check the server there, or change the url or mode in wt config
 (`wt start`), `nothing was stopped` (`wt stop MODEL`), `the job was not read`
 or `nothing was cancelled` (`wt job`), `nothing was run` (`wt smoke`),
 `nothing was listed`
-(`wt model list --server`), `nothing was changed` (`wt profile slots
-add|set`), `no candidates were listed` (`wt profile slots candidates`) and `nothing was
+(`wt model list --server`), `no candidates were listed` (`wt profile slots candidates`) and `nothing was
 shown` (`wt profile show -M ...`).
 
 The other refusals of a configuration that cannot be used, each exit 1 with
@@ -368,7 +367,7 @@ These refuse, as above, when none is configured, before anything starts:
   configured is the only case that shows one);
 - `wt start`, `wt stop MODEL` (and `wt stop` with no argument), `wt job`;
 - `wt smoke`, `wt model list --server`;
-- `wt profile slots add|set|candidates` and `wt profile show -M ...`.
+- `wt profile slots candidates` and `wt profile show -M ...`.
 
 A model-driven agent with no `[[agents]]` entry in `config.toml` is not an
 exception: on a session every driver has an agent, and an `[[agents]]` entry
@@ -428,7 +427,7 @@ These run with no model server configured:
 - `wt --init`, `--check-guard`, `--no-guard`, `--version`;
 - `wt worktrees` (alias `wt worktree`), `wt remove`, `wt rescue`, `wt restore-root`;
 - `wt config` (and `wt config theme|path`);
-- `wt profile list|status|on|off`, `wt profile slots rm|usage`;
+- `wt profile list|status`, `wt profile slots usage`; `wt profile on|off` and `wt profile slots add|set|rm|repoint` are pointers to `wt-model profile`;
 - `wt litellm status|set` (the proxy pair's twins, below), and every
   pointer to a command that moved to `wt-model` (below).
 

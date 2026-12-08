@@ -17,7 +17,7 @@ model. Claude Code is the only agent with slots today; its slots are
 Slot profiles are not the automatic profiles of [profiles.md](profiles.md).
 An automatic profile has no name, is never chosen, and is applied to a
 single-model launch that matches it. A slot profile is its own launch: wt
-never applies an automatic profile to it, and `wt profile on|off` does not
+never applies an automatic profile to it, and `wt-model profile on|off` does not
 hide it. The two launches also treat the slot variables differently. On a
 single-model launch they are process environment variables that an
 automatic profile's `env` may override; on a slot-profile launch they
@@ -33,20 +33,34 @@ launch of Claude Code, are outside that support.
 1. Configure the model server once, if you have not (`[model-server]` in
    `config.toml`; [wt-session.md](../wt-session.md)). A slot profile always
    goes through its gateway, which forwards to the LiteLLM proxy.
-2. Add a profile: `wt profile slots add <name> --slot sonnet=<model-id> …`
-   ([Managing the file](#managing-the-file)), or write
-   `~/.config/agent-wt/slot-profiles.toml` by hand (next section). Take the
-   ids from `wt model list --server`.
+2. Add a profile on the model host: `wt-model profile slots add <name> --slot
+   sonnet=<model-id> …` ([Managing the file](#managing-the-file)), the Slot
+   profiles tab of `wt-model model`, or write
+   `~/.config/wt-model/slot-profiles.toml` by hand (next section). Take the
+   ids from `wt-model model list` there, or `wt model list --server` on a session.
 3. Check it: `wt profile list`, then `wt profile show -A claude -M profile/<name>`.
 4. Launch it: pick the `profile/<name>` row in the claude model picker, or
    pin it with `claude-wt -M profile/<name>`.
 
 ## The file
 
-`~/.config/agent-wt/slot-profiles.toml`, beside `profiles.toml`. Editing it
-by hand is always valid. wt itself changes it only through
-`wt profile slots add|set|rm` ([Managing the file](#managing-the-file));
-every other command only reads it. A missing file means no profile
+`~/.config/wt-model/slot-profiles.toml` on the model host, beside
+`profiles.toml`. `wt-model serve` serves its text at `GET /control/v1/profiles`
+and a session with a model server configured fetches it at every launch (first
+thing, 2 s timeout, no TTL), reading no local profile file; the last good copy
+is cached in `~/.config/agent-wt/profiles-cache.json` keyed by the server URL
+and used, labelled stale, when the server does not answer (a copy the host
+could not fully read is used but not cached). Native or unset mode
+reads `~/.config/agent-wt/slot-profiles.toml` as before, and a server that
+predates the endpoint (404) makes a session read that local file once, with a
+note. Editing the host file by hand is always valid. wt itself changes it only
+through `wt-model profile slots add|set|rm|repoint` and the Slot profiles tab of
+`wt-model model` ([Managing the file](#managing-the-file)); every other command
+only reads it, and `wt profile slots add|set|rm|repoint` on a session only
+points to those commands (exit 1, nothing changed). A host that has the file in
+`~/.config/agent-wt/` copies it once with `wt-model profile import`. Anyone
+holding the model-server token can change what every session launches; values
+are applied exactly as written. A missing file means no profile
 rows. The array is `[[profile]]`, singular; `profiles.toml` uses
 `[[profiles]]`.
 
@@ -86,7 +100,7 @@ slot model raises no warning.
 | `args` | Optional string list |
 | `config_content` | Optional free-form table, merged into the agent's settings. `config_content.modelOverrides` is how a profile supplies Claude Code's `modelOverrides` setting. It must be a table whose every target is a string, or the profile is blocked; wt does not validate its keys, and a target that is not one of the profile's slot models is a warning ([below](#a-modeloverrides-target-wt-does-not-route)). Checked on 2026-10-13: `modelOverrides` is honoured behind the proxy; an id it names is sent as the id it maps to. |
 | `wrapper` | Optional `{binary, args_template}` |
-| `context` | Optional whole number of tokens, 0 or absent meaning derived (#689). The window the session declares to Claude Code (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`), replacing the one wt derives from the slot models ([below](#what-claude-code-is-given)). A negative value blocks the profile. The key is accepted for any slot agent, but only claude declares it. Set it with `wt profile slots add --context N` or `set --context N` (`--context 0` goes back to derived) |
+| `context` | Optional whole number of tokens, 0 or absent meaning derived (#689). The window the session declares to Claude Code (`CLAUDE_CODE_MAX_CONTEXT_TOKENS`), replacing the one wt derives from the slot models ([below](#what-claude-code-is-given)). A negative value blocks the profile. The key is accepted for any slot agent, but only claude declares it. Set it with `wt-model profile slots add --context N` or `set --context N` (`--context 0` goes back to derived) |
 
 **Unfilled slots use the `default` slot's model.** The example fills three
 of four slots; `fable` gets the `sonnet` model. No slot is ever left sending
@@ -153,7 +167,7 @@ may fill several slots.
 
 **A slot may name an alias** (`alias/<name>`, [wt-model.md](../wt-model.md#wt-model-alias);
 `wt-model alias list` on the model-server host shows them). An alias is a
-catalog row like a model, so `wt profile slots add|set` accepts its id and the
+catalog row like a model, so `wt-model profile slots add|set` accepts its id and the
 launch needs no other change. For the one-local-model rule an alias counts as
 the local models it loads: an alias and its own local target are ONE local model,
 as are two aliases that share a local target (an alias with several local
@@ -167,7 +181,7 @@ fallback is not the profile's local model). A group is eligible for an agent onl
 when every target's provider is one that agent can run. To rename an alias, run
 `wt-model alias rename alias/old alias/new` on the model-server host (the old id
 stays as a redirect, so nothing breaks), then
-[`wt profile slots repoint`](#repointing-a-renamed-alias) on each session machine.
+[`wt-model profile slots repoint`](#repointing-a-renamed-alias) on the same host.
 
 ## When a profile is blocked
 
@@ -571,28 +585,36 @@ session.
 
 ## Managing the file
 
-Six subcommands of `wt profile slots` manage the file. Editing it by hand
-stays valid; use the commands when you want a validated, backed-up edit, or
-let the `wt-manage-slot-profiles` skill (`.claude/skills/wt-manage-slot-profiles/`)
-drive them. Every write leaves a `.bak-<stamp>` backup beside the file; old
-backups are not pruned, so delete them by hand.
+The writes are host commands: `wt-model profile slots add|set|rm|repoint` and
+the Slot profiles tab of `wt-model model` (tab order Models, Aliases, Profiles,
+Slot profiles, Setup; a save is refused when the file changed since the tab
+read it). The same four names under `wt profile slots` on a session only print
+a pointer and exit 1. Editing by hand stays valid; use the commands when you
+want a validated, backed-up edit, or let the `wt-manage-slot-profiles` skill
+(`.claude/skills/wt-manage-slot-profiles/`, which needs the host) drive them.
+Every write copies the old file into `~/.config/wt-model/backups/` and keeps
+the newest 20. A slot id must be a model or an alias of the host's registry
+(no model server is asked), and the edit is checked against the shared agent
+capability tables (`internal/agentcaps`).
 
 ```bash
-wt profile slots add <name> --slot <slot>=<model-id> [--slot …] [--default <slot>] [--env KEY=VALUE] [--comment "<text>"]
-wt profile slots set <name> [--slot <slot>=<model-id>] [--default <slot>] [--env KEY=VALUE] [--unset-env KEY]
-wt profile slots repoint <alias/old> <alias/new> [--dry-run]
-wt profile slots rm <name>
+wt-model profile slots add <name> --slot <slot>=<model-id> [--slot …] [--default <slot>] [--env KEY=VALUE] [--comment "<text>"] [--context N]
+wt-model profile slots set <name> [--slot <slot>=<model-id>] [--default <slot>] [--env KEY=VALUE] [--unset-env KEY] [--context N]
+wt-model profile slots repoint <alias/old> <alias/new> [--dry-run]
+wt-model profile slots rm <name>
 wt profile slots usage [--json]
 wt profile slots candidates [--json] [--open-only] [--provider <id>[,<id>]] [--near <model-id>] [--per-provider N]
 ```
+
+`usage` and `candidates` are the read side and stay on `wt`.
 
 - `add` creates a profile for claude (`--default` defaults to `sonnet`) and
   creates the file when it is missing. `set` changes only what you name;
   `--slot` replaces that slot's model, `--env` sets a key, `--unset-env`
   removes one. At least one of the four must be given. `rm` removes the
   entry and the comment block directly above it. Each prints the backup path
-  (or `created <path>`), then the `wt profile list` slot section.
-- `repoint` is the client half of `wt-model alias rename` (#687), see below.
+  (or `created <path>`), then the slot section of `wt-model profile list`.
+- `repoint` follows `wt-model alias rename` (#687) on the same host, see below.
 - `usage` lists each profile in the file with its launches in the last 1, 7
   and 30 days, its last launch and its leading comment. Usage history is
   pruned at 30 days, so zero in the 30-day column means "not launched in 30
@@ -614,35 +636,35 @@ wt profile slots candidates [--json] [--open-only] [--provider <id>[,<id>]] [--n
 
 `wt-model alias rename alias/old alias/new` keeps `alias/old` routed as a
 redirect, so a profile that names it keeps launching, with one note per launch:
-`wt: note: alias/old is renamed to alias/new; run 'wt profile slots repoint
-alias/old alias/new'` (the picker shows the same line among its launch notes).
-Run that command on each machine that launches slot profiles; `wt-model` cannot
-reach another machine's file, so it is never automatic.
+`wt: note: alias/old is renamed to alias/new; run 'wt-model profile slots
+repoint alias/old alias/new' on the model server's host` (the picker shows the same line among its launch notes).
+Run `wt-model profile slots repoint` on the model host, where the one copy of
+the file lives; it is never automatic.
 
 ```bash
-wt profile slots repoint alias/old alias/new --dry-run   # the profiles that would change
-wt profile slots repoint alias/old alias/new
+wt-model profile slots repoint alias/old alias/new --dry-run   # the profiles that would change
+wt-model profile slots repoint alias/old alias/new
 ```
 
 It rewrites every slot value, and every `[profile.env]` value (`REMEMBER_MODEL`
 names a model), that equals `alias/old` to `alias/new`, in one locked,
-backed-up write with the same `.lock` and `.bak-<stamp>` as `slots set`, and
+backed-up write with the same `.lock` and backup as `slots set`, and
 prints the profiles it changed. `default` names a slot, not a model, so it is
 never touched; a profile that writes its slots as an inline table or dotted
 keys and names the old id is refused, like `set` (edit it by hand). With no
 profile on the old id it prints `no change: no slot profile uses alias/old` and
 writes nothing, so running it again, or on a machine that never used the id, is
-safe. It checks the new id against the server's catalog as `set` does (it must
+safe. It checks the new id against the host's registry as `set` does (it must
 be a row, and not itself a redirect), but only when something would change.
 When no session uses the old id any more, `wt-model alias rm --finished` on
 the model-server host removes it.
 
 What a write guarantees:
 
-- The old file is copied to `slot-profiles.toml.bak-<YYYYMMDD-HHMMSS>`
-  beside it first (a `-2`, `-3` suffix on a collision). The read-edit-write
+- The old file is copied into `~/.config/wt-model/backups/` first (the
+  newest 20 are kept). The read-edit-write
   holds `slot-profiles.toml.lock` beside the file, so two concurrent
-  `wt profile slots` commands serialize instead of silently dropping one
+  `wt-model profile slots` commands serialize instead of silently dropping one
   edit.
 - Every other entry and comment is kept byte for byte, and the file keeps
   its mode. A symlinked file is written through the link.
@@ -726,7 +748,7 @@ settings payload, and the command still exits 0. A blocked profile prints
 prints `default: opusplan — the opus slot in plan mode, the sonnet slot
 otherwise` under the first line and marks `sonnet*`.
 
-`wt profile on|off` and `wt profile status` govern automatic profiles only.
+`wt profile status` and `wt-model profile on|off` govern automatic profiles only.
 
 ## On a client session (model server)
 
@@ -735,17 +757,17 @@ Every session is a client of the model server (`[model-server]` `url` and
 `WT_MODEL_TOKEN_FILE`/`WT_MODEL_TOKEN`; with none configured a profile
 launch refuses, exit 1): slot profiles are read against the server's catalog,
 never the registry, and the launch goes through the server's gateway
-([wt-model-server.md](../wt-model-server.md)). `slot-profiles.toml` stays in
-the client's own config home.
+([wt-model-server.md](../wt-model-server.md)). The profiles themselves come
+from the server too (`GET /control/v1/profiles`); a session keeps no profile
+file of its own, only the cache described under [The file](#the-file).
 
 | Command | Needs the model server |
 |---|---|
 | `wt profile slots candidates` | yes: the ranking runs on the model-server host, which holds the registry and the scores file. Same `--json` document (`scores_generated_at`, `stale_sources`, `candidates`) |
-| `wt profile slots add`, `set` | yes: a slot id must be a row of the server's catalog, a model or an alias (otherwise `profile "<name>" slot <slot> names "<id>", which is not a model or alias on the model server`). A server that does not answer fails the command (exit 1, `…; nothing was changed`) and the file is not touched |
+| `wt-model profile slots add`, `set`, `rm`, `repoint` | no: host commands, run where the registry is; a slot id must be a model or an alias of the host's registry (otherwise `profile "<name>" slot <slot> names "<id>", which is not a model or alias in the registry (`wt-model model list`, `wt-model alias list`)`). On a session the same names under `wt profile slots` are pointers (exit 1) |
 | `wt profile show -A <agent> -M profile/<name>` | yes: the verdict is resolved against the catalog. The preview shows the gateway origin and the client token masked (`***` plus its last four characters); the `[litellm]` url and key are never read |
-| `wt profile slots repoint` | only when a profile uses the old id (otherwise it says `no change` offline): the new id must be a row of the server's catalog and not itself a redirect |
-| `wt profile slots rm`, `usage` | no: both work offline, with no server and no registry |
-| `wt profile list` | no: it reports the static check only |
+| `wt profile slots usage` | no: it works offline, with no registry (the profile names come from the served copy or its cache) |
+| `wt profile list` | the served copy (or the cache); it reports the static check only |
 
 The scorer's own refresh command (for modeltiers, `modeltiers run`, which
 writes the scores file) runs on the model-server host, not on the client's

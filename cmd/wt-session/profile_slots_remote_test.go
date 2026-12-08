@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
@@ -37,77 +36,16 @@ func writeSlotFile(t *testing.T, body string) {
 	}
 }
 
-// TestSlotsAddFailsHardWhenUnreachable proves `wt profile slots add` and
-// `set` on a client session take their model ids from the model server and
-// fail hard when it does not answer: exit 1, the server named, "nothing was
-// changed", and slot-profiles.toml neither created nor touched. A fallback to
-// the registry, or to no id check at all, would write a profile whose slots
-// the server may not serve.
-func TestSlotsAddFailsHardWhenUnreachable(t *testing.T) {
-	f := newFakeModelServer(t)
-	a := pointAtFake(t, f, "")
-	f.Close()
-	_, err := runProfileCmd(t, a, "slots", "add", "mine", "--slot", "sonnet=openrouter/a")
-	if err == nil || !strings.HasSuffix(err.Error(), "nothing was changed") || exitcode.Of(err) != 1 {
-		t.Fatalf("add: err = %v (exit %d), want exit 1 ending in the still clause", err, exitcode.Of(err))
-	}
-	if _, serr := os.Stat(profiles.SlotPath()); !os.IsNotExist(serr) {
-		t.Errorf("slot-profiles.toml exists after a refused add: %v", serr)
-	}
-	writeSlotFile(t, slotsBase)
-	_, err = runProfileCmd(t, a, "slots", "set", "base", "--slot", "haiku=openrouter/a")
-	if err == nil || !strings.HasSuffix(err.Error(), "nothing was changed") || exitcode.Of(err) != 1 {
-		t.Fatalf("set: err = %v (exit %d), want exit 1 ending in the still clause", err, exitcode.Of(err))
-	}
-	if got := readSlotFile(t); got != slotsBase {
-		t.Errorf("file changed by a refused set:\n%s", got)
-	}
-}
-
-// TestSlotsAddTakesModelIDsFromTheCatalog proves the ids `add` accepts are
-// the model server's catalog rows, not the registry's: an id the server lists
-// is written even when the session has no registry, and one it does not list
-// is refused with nothing written.
-func TestSlotsAddTakesModelIDsFromTheCatalog(t *testing.T) {
-	f := newFakeModelServer(t, wireRow("openrouter/served", modelapi.ActionLaunch, 1))
-	a := pointAtFake(t, f, "")
-	a.hostCfg, a.hostSet = nil, true
-	out, err := runProfileCmd(t, a, "slots", "add", "mine", "--slot", "sonnet=openrouter/served")
-	if err != nil {
-		t.Fatalf("add: %v\n%s", err, out)
-	}
-	if !strings.Contains(readSlotFile(t), `sonnet = "openrouter/served"`) {
-		t.Errorf("file lacks the slot:\n%s", readSlotFile(t))
-	}
-	if f.count("GET /control/v1/catalog") != 1 {
-		t.Errorf("catalog reads = %d, want 1", f.count("GET /control/v1/catalog"))
-	}
-	before := readSlotFile(t)
-	if _, err := runProfileCmd(t, a, "slots", "add", "other", "--slot", "sonnet=openrouter/a"); err == nil {
-		t.Error("an id the server does not list was accepted")
-	}
-	if readSlotFile(t) != before {
-		t.Error("a refused add changed the file")
-	}
-}
-
-// TestSlotsRmAndUsageWorkOffline proves `profile slots rm` and `usage` need
-// neither a model server nor a registry: with no endpoint configured and no
-// server anywhere, both succeed and no client is built. They only read or
-// shrink slot-profiles.toml, and a laptop away from its model server must
-// still be able to tidy it.
-func TestSlotsRmAndUsageWorkOffline(t *testing.T) {
+// TestSlotsUsageWorksOffline proves `profile slots usage` needs neither a
+// model server nor a registry on a machine with no mode chosen: it reads this
+// machine's slot-profiles.toml and the launch log, succeeds, and builds no
+// client.
+func TestSlotsUsageWorksOffline(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	writeSlotFile(t, slotsBase)
 	a := &app{hooks: noModelClient(t)}
 	if out, err := runProfileCmd(t, a, "slots", "usage", "--json"); err != nil || !strings.Contains(out, `"name": "base"`) {
 		t.Fatalf("usage: %v\n%s", err, out)
-	}
-	if out, err := runProfileCmd(t, a, "slots", "rm", "base"); err != nil {
-		t.Fatalf("rm: %v\n%s", err, out)
-	}
-	if strings.Contains(readSlotFile(t), "base") {
-		t.Errorf("profile still in the file:\n%s", readSlotFile(t))
 	}
 }
 

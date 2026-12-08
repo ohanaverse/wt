@@ -1,6 +1,7 @@
 package slotedit
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,7 +149,7 @@ func TestApplyRefusesParseError(t *testing.T) {
 }
 
 // TestApplyMissingFileCreatesWithoutBackup checks the first-write case:
-// `wt profile slots add` on a machine with no slot-profiles.toml creates
+// `wt-model profile slots add` in a home with no slot-profiles.toml creates
 // the file and writes no backup, since there is nothing to back up.
 func TestApplyMissingFileCreatesWithoutBackup(t *testing.T) {
 	p := setup(t, "")
@@ -300,5 +301,76 @@ func TestApplyRefusesDanglingSymlink(t *testing.T) {
 	ents, _ := os.ReadDir(dir)
 	if len(ents) != 1 {
 		t.Errorf("dir has %d entries, want only the link", len(ents))
+	}
+}
+
+// TestApplyRefusesWhenMTimeChanged checks the editor's stale-form guard: a
+// caller that read the file at one mtime and finds it changed under the lock
+// (another writer, or a hand edit) gets ErrChanged and nothing is written,
+// no backup either, so a form never overwrites an edit it did not see. The
+// matching mtime goes through, and a zero ExpectMTime skips the check.
+func TestApplyRefusesWhenMTimeChanged(t *testing.T) {
+	p := setup(t, applyBase)
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := st.ModTime()
+	later := loaded.Add(2 * time.Second)
+	if err := os.Chtimes(p, later, later); err != nil {
+		t.Fatal(err)
+	}
+	o := applyOpts("alpha")
+	o.ExpectMTime = loaded
+	_, err = Apply(p, replace(`"m/b"`, `"m/a"`), o)
+	if !errors.Is(err, ErrChanged) {
+		t.Fatalf("err = %v, want ErrChanged", err)
+	}
+	assertUntouched(t, p, applyBase)
+
+	o.ExpectMTime = later
+	if _, err := Apply(p, replace(`"m/b"`, `"m/a"`), o); err != nil {
+		t.Fatalf("matching mtime: %v", err)
+	}
+	o.ExpectMTime = time.Time{}
+	if _, err := Apply(p, replace(`"m/a"`, `"m/b"`), o); err != nil {
+		t.Fatalf("zero mtime skips the check: %v", err)
+	}
+
+	// A file that is gone since the form read it has changed too.
+	gone := setup(t, "")
+	o.ExpectMTime = loaded
+	if _, err := Apply(gone, func([]byte) ([]byte, error) { return []byte(applyBase), nil }, o); !errors.Is(err, ErrChanged) {
+		t.Fatalf("missing file: err = %v, want ErrChanged", err)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Errorf("missing file was created: %v", err)
+	}
+}
+
+// TestApplyCreatesHomeFilePrivate verifies a profile file created in the
+// wt-model home is mode 0600 (its env can carry tokens), while one created
+// outside it keeps the 0644 default.
+func TestApplyCreatesHomeFilePrivate(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	edit := func([]byte) ([]byte, error) { return []byte("enabled = true\n"), nil }
+	for _, c := range []struct {
+		path string
+		want os.FileMode
+	}{
+		{filepath.Join(cfg, "wt-model", "profiles.toml"), 0o600},
+		{filepath.Join(t.TempDir(), "profiles.toml"), 0o644},
+	} {
+		if _, err := Apply(c.path, edit, Options{Auto: true}); err != nil {
+			t.Fatalf("Apply(%s): %v", c.path, err)
+		}
+		st, err := os.Stat(c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := st.Mode().Perm(); got != c.want {
+			t.Errorf("%s mode = %o, want %o", c.path, got, c.want)
+		}
 	}
 }

@@ -90,7 +90,7 @@ func (r *remoteRig) launch(t *testing.T, ctx context.Context, pinned, others str
 	t.Helper()
 	var err error
 	captureFile(t, &os.Stdout, func() {
-		err = launchFilteredRemote(ctx, r.a, "claude", t.TempDir(), false, "", "", pinned, pinned != "", nil, others, replace, nil)
+		err = launchFilteredRemote(ctx, r.a, "claude", t.TempDir(), false, "", "", pinned, pinned != "", nil, others, replace, r.a.profileState())
 	})
 	return err
 }

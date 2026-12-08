@@ -214,7 +214,7 @@ All `wt config` settings live in `~/.config/agent-wt/` (or
 ├── config.toml          # main agent registry (existing)
 ├── themes.toml          # active theme (this feature)
 ├── last-picked.state    # the row launched last, model or slot profile: the picker's marker
-├── slot-profiles.toml   # slot profiles; hand-editable, written by wt only via `wt profile slots`
+├── slot-profiles.toml   # slot profiles, native/unset mode only (the host copy is ~/.config/wt-model/slot-profiles.toml)
 └── ...                  # future subcommands land here
 ```
 

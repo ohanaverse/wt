@@ -107,7 +107,8 @@ func launchFilteredRemote(ctx context.Context, a *app, agent, worktreePath strin
 	// resolve. A profile hidden by -T/-F or held by another agent is refused
 	// with the registry path's reason.
 	if pinned != "" {
-		c, isProfile, perr := slotPinRemote(a.slotChecks, agent, pinned, tags, family)
+		checks, _, _ := a.slotState()
+		c, isProfile, perr := slotPinRemote(checks, agent, pinned, tags, family)
 		if perr != nil {
 			return remoteExit(modelclient.Still(perr, launchStill))
 		}

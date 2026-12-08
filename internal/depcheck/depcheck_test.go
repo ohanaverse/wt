@@ -15,8 +15,10 @@ const modulePath = "github.com/ohanaverse/local-ai-setup/wt/"
 // editor modeleditor and its setup engine modelsetup) and the model server's
 // own packages (modelserver, modelgateway, modeljobs, sessionreg, candidates,
 // hoststop, servestate, and usagereport, the usage join over spend's rows);
-// scorestest, a test helper that links scores and identity, is in the set so
-// no session library can import it.
+// profileadmin, the host write of the wt-model home's profile files (the
+// `wt-model profile` commands and modeleditor's Profiles and Slot profiles
+// tabs); scorestest, a test helper that links scores and identity, is in the
+// set so no session library can import it.
 var adminBanned = []string{
 	"internal/lifecycle", "internal/litellm", "internal/localmodels",
 	"internal/cloudsync", "internal/spend", "internal/modeladmin",
@@ -24,7 +26,7 @@ var adminBanned = []string{
 	"internal/modeljobs", "internal/sessionreg", "internal/candidates",
 	"internal/hoststop", "internal/modelsetup", "internal/servestate",
 	"internal/modeleditor", "internal/usagereport", "internal/identity",
-	"internal/scores", "internal/scorestest",
+	"internal/scores", "internal/scorestest", "internal/profileadmin",
 }
 
 // sessionBanned is the set cmd/wt-model must not link: the session half.
@@ -37,7 +39,7 @@ var sessionBanned = []string{
 
 // adminScreensBanned is what every package in adminScreens (the editors:
 // sessioneditor, `wt config`'s Agents and Mode tabs, and modeleditor,
-// `wt-model`'s Models and Setup tabs; and the UI leaf they share) must not link: the launcher's session screens. The two
+// `wt-model`'s Models, Aliases, Profiles, Slot profiles and Setup tabs; and the UI leaf they share) must not link: the launcher's session screens. The two
 // programs share styling through internal/themes and sizing through
 // internal/tuilayout, never through each other.
 var adminScreensBanned = []string{"internal/tui"}
@@ -176,10 +178,10 @@ func TestRatchetReportsBothFailureBranches(t *testing.T) {
 // nor in either banned set: leaves and shared packages the ratchet leaves
 // alone. TestEveryInternalPackageIsClassified makes a new package pick a side.
 var otherPackages = []string{
-	"internal/claudelogin", "internal/config", "internal/depcheck", "internal/dirtsnap",
+	"internal/agentcaps", "internal/claudelogin", "internal/config", "internal/depcheck", "internal/dirtsnap",
 	"internal/exitcode", "internal/gitenv", "internal/gittest",
 	"internal/guard", "internal/initseed", "internal/launchwarn",
-	"internal/modelapi", "internal/provider", "internal/rootclaim",
+	"internal/modelapi", "internal/profilehome", "internal/provider", "internal/rootclaim",
 	"internal/scratchdir", "internal/sessionclaim", "internal/slotedit",
 	"internal/themes", "internal/tlsfile",
 	"internal/tlstest", "internal/tokenfile",

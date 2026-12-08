@@ -364,6 +364,42 @@ const (
 	MinUsageSince = time.Minute
 )
 
+// ProfilesVersion is the profile document's own format version (not
+// SchemaVersion, which stays put so an old pair keeps working). A client
+// returns a document with a larger version unchanged; the session decides what
+// to do about the skew.
+const ProfilesVersion = 1
+
+// The two profile files' names, as a ProfileDoc problem names them: a problem
+// about a file starts with its name and a colon (ProfileProblemPrefix). The
+// host words its problems with these and a session reads them back with the
+// same, so a rewording cannot drift between the two.
+const (
+	ProfileAutoFile  = "profiles.toml"
+	ProfileSlotsFile = "slot-profiles.toml"
+)
+
+// ProfileProblemPrefix is what a problem about file (ProfileAutoFile or
+// ProfileSlotsFile) starts with.
+func ProfileProblemPrefix(file string) string { return file + ":" }
+
+// ProfileFile is one profile file as the host holds it. Text is the file's
+// bytes exactly as written (comments, ordering, non-ASCII), so a client must
+// not clean it.
+type ProfileFile struct {
+	Text string `json:"text"`
+}
+
+// ProfileDoc is the answer of GET /control/v1/profiles: the host's two profile
+// files and a note for each one that could not be read or does not parse.
+// Problems is never null. A missing file is empty Text, not a problem.
+type ProfileDoc struct {
+	ProfilesVersion int         `json:"profiles_version"`
+	Automatic       ProfileFile `json:"automatic"`
+	Slots           ProfileFile `json:"slots"`
+	Problems        []string    `json:"problems"`
+}
+
 // UsageReport is the answer of GET /control/v1/usage: the traffic of every
 // alias and the models that served it over the window (AsOf - SinceSeconds,
 // AsOf], with AsOf an RFC 3339 UTC time read from the server's own clock.

@@ -3,6 +3,7 @@ package agents
 import (
 	"fmt"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 )
@@ -66,9 +67,9 @@ func (opencodeDriver) Build(m config.Model, yolo bool, r Route) LaunchCmd {
 // ProfileMechanisms declares opencode accepts env and config_file —
 // config_file is merged into the OPENCODE_CONFIG_CONTENT env payload
 // (internal/profiles' ApplyConfigContent), not written as a separate
-// file.
+// file. The table lives in agentcaps.
 func (opencodeDriver) ProfileMechanisms() []profiles.Mechanism {
-	return []profiles.Mechanism{profiles.MechanismEnv, profiles.MechanismConfigFile}
+	return agentcaps.ProfileMechanisms("opencode")
 }
 
 // opencodeGatewayProviderID names the custom provider wt declares in

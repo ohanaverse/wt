@@ -1,0 +1,35 @@
+# Automatic profiles: overlays applied to matching launches.
+# Hand-written; keep the notes.
+
+enabled = true  # the master switch
+
+# pi: run under a wrapper on local models.
+[[profiles]]
+agent = "pi"
+match = "location"
+location = "local"
+wrapper = { binary = "little-coder", args_template = ["{{args}}"] }
+# env lands on the wrapper process.
+env = { LITTLE_CODER_PERMISSION_MODE = "accept-all" }
+
+# claude: plain process-env settings.
+# Two lines of comment.
+[[profiles]]
+agent = "claude"
+match = "location"
+location = "local"
+env = { MAX_THINKING_TOKENS = "8192" }  # keep this note
+# The attribution header goes through settings, not env.
+config_defaults = { permissions = { defaultMode = "default" } }
+
+# codex: args are appended after wt's own.
+[[profiles]]
+agent = "codex"
+match = "location"
+location = "local"
+args = ["-c", "model_reasoning_effort=\"low\""]
+
+# ---- notes below belong to no entry ----
+# a commented-out entry:
+# [[profiles]]
+# agent = "opencode"

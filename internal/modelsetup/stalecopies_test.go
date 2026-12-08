@@ -1266,3 +1266,66 @@ func TestOsScanListResumesPastTheDirectoriesItFinished(t *testing.T) {
 		}
 	}
 }
+
+// TestScanStaleReadsTheProfileFilesAndTheirBackups checks a token placed in
+// each profile file wt-model and a session keep is reported stale: the host's
+// profiles.toml and slot-profiles.toml in the wt-model home, the session's
+// profiles.toml and its cached copy of the server's profiles, and the home's
+// dated backups of both host files (other backups in that directory are not
+// read). It matters because a profile's env can carry the server token, and
+// a rotate that names none of these copies leaves the old token in them
+// unreported.
+func TestScanStaleReadsTheProfileFilesAndTheirBackups(t *testing.T) {
+	model := plConfigHome + "/wt-model"
+	files := []string{
+		model + "/profiles.toml",
+		model + "/slot-profiles.toml",
+		plConfigHome + "/agent-wt/profiles.toml",
+		plConfigHome + "/agent-wt/profiles-cache.json",
+		model + "/backups/profiles.toml.bak-20261207-101010",
+		model + "/backups/slot-profiles.toml.bak-20261207-101010-2",
+	}
+	f := newFakeEnv(t)
+	for _, p := range files {
+		f.putScan(p, "env = { K = '"+scanOld+"' }", ScanRead)
+	}
+	other := model + "/backups/config.toml.bak-20261207-101010"
+	f.putScan(other, scanOld, ScanRead)
+	r := ScanStale(context.Background(), f.Env(), scanState(), scanOld, ScanOptions{})
+	for _, p := range files {
+		if !contains(r.Holding, p) {
+			t.Errorf("Holding = %v, want it to name %s", r.Holding, p)
+		}
+	}
+	if contains(r.Holding, other) || contains(scanCalls(f, "Scan.ReadCapped "), other) {
+		t.Errorf("a backup of another file was read: %v", r.Holding)
+	}
+	if out := fmt.Sprintf("%+v %#v", r, r); strings.Contains(out, scanOld) {
+		t.Errorf("the report holds the token: %s", out)
+	}
+	if !contains(r.Checked, model+"/backups") {
+		t.Errorf("Checked = %v, want the backups directory", r.Checked)
+	}
+}
+
+// TestOsScanDirNamesAndTheRealSeamUnderTest checks the real DirNames names a
+// directory's entries, names nothing for a missing directory without an
+// error, and that realScan refuses it in a test binary. It matters because
+// a missing backups directory is the common case and must not read as a
+// listing failure, and no test may list a developer's wt-model home.
+func TestOsScanDirNamesAndTheRealSeamUnderTest(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "profiles.toml.bak-1"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	names, err := osScan{}.DirNames(dir)
+	if err != nil || !slices.Equal(names, []string{"profiles.toml.bak-1"}) {
+		t.Errorf("DirNames = %v, %v", names, err)
+	}
+	if names, err := (osScan{}).DirNames(filepath.Join(dir, "missing")); err != nil || len(names) != 0 {
+		t.Errorf("missing dir: DirNames = %v, %v; want nothing and no error", names, err)
+	}
+	if _, err := (realScan{}).DirNames(dir); !errors.Is(err, errUnderTest) {
+		t.Errorf("realScan.DirNames err = %v, want errUnderTest", err)
+	}
+}

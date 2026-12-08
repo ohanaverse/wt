@@ -11,11 +11,10 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 )
 
-// TestNewAppLoadsProfilesStore verifies newApp populates a.profiles from
-// profiles.toml (via the same XDG_CONFIG_HOME resolution config.Dir()
-// uses), the same load path `wt profile ...` commands use — a.profiles
-// and the launch path's independent loadProfileStore call each load their
-// own copy (runAgentCmd does not take *app), not a shared one — a missing
+// TestNewAppLoadsProfilesStore verifies an app from newApp, with no model
+// server configured, populates a.profiles from this machine's profiles.toml
+// (via the same XDG_CONFIG_HOME resolution config.Dir() uses) on first use,
+// the same state `wt profile ...` commands and a launch read — a missing
 // file must not be an error.
 func TestNewAppLoadsProfilesStore(t *testing.T) {
 	dir := t.TempDir()
@@ -24,6 +23,7 @@ func TestNewAppLoadsProfilesStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newApp() error = %v", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if !a.profiles.Enabled {
 		t.Errorf("a.profiles.Enabled = false, want true (default, no profiles.toml yet)")
 	}
@@ -55,6 +55,7 @@ config_content = { x = "1" }
 	if err != nil {
 		t.Fatalf("newApp() error = %v, want nil (profilesValidateErr carries the problem, like cfgErr does)", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.profilesLoadErr != nil {
 		t.Errorf("a.profilesLoadErr = %v, want nil (the file parsed fine — this is a Validate failure, not a Load failure)", a.profilesLoadErr)
 	}
@@ -79,6 +80,7 @@ func TestNewAppLoadFailureLeavesProfilesEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newApp() error = %v, want nil (profilesLoadErr carries the problem)", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.profilesLoadErr == nil {
 		t.Fatal("a.profilesLoadErr = nil, want a parse error")
 	}
@@ -134,6 +136,7 @@ opus = "openrouter/a"
 	if err != nil {
 		t.Fatalf("newApp() error = %v", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.slotLoadErr != nil {
 		t.Fatalf("a.slotLoadErr = %v, want nil", a.slotLoadErr)
 	}
@@ -157,6 +160,7 @@ func TestNewAppWithoutSlotProfilesFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newApp() error = %v", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.slotChecks != nil || a.slotLoadErr != nil {
 		t.Errorf("slotChecks = %+v, slotLoadErr = %v, want nil and nil", a.slotChecks, a.slotLoadErr)
 	}
@@ -173,6 +177,7 @@ func TestNewAppKeepsUnknownSlotKeys(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newApp() error = %v", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.slotLoadErr != nil || a.slotChecks != nil {
 		t.Fatalf("slotLoadErr = %v slotChecks = %+v, want a file that loads with no profile", a.slotLoadErr, a.slotChecks)
 	}
@@ -208,6 +213,7 @@ default = 3
 	if err != nil {
 		t.Fatalf("newApp() error = %v", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.slotChecks != nil {
 		t.Errorf("a.slotChecks = %+v, want none: a file that does not parse gives no profile", a.slotChecks)
 	}
@@ -295,6 +301,7 @@ func TestNewAppSlotParseErrorDoesNotStopWt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newApp() error = %v, want nil (slotLoadErr carries the problem)", err)
 	}
+	a.ensureProfiles() // newApp leaves the profiles to their first use
 	if a.slotLoadErr == nil || !strings.Contains(a.slotLoadErr.Error(), "parse slot-profiles.toml") {
 		t.Fatalf("a.slotLoadErr = %v, want the parse error", a.slotLoadErr)
 	}

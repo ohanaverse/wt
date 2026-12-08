@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 )
@@ -68,19 +69,18 @@ func (piDriver) Build(m config.Model, yolo bool, r Route) LaunchCmd {
 // (the little-coder integration) and env. There is no pi-specific env
 // lever, but profile env lands on the launched process (cmd/wt-session applies
 // env before the wrapper), and with the little-coder wrapper that process
-// is little-coder itself — which reads LITTLE_CODER_* env vars.
+// is little-coder itself — which reads LITTLE_CODER_* env vars. The table
+// lives in agentcaps.
 func (piDriver) ProfileMechanisms() []profiles.Mechanism {
-	return []profiles.Mechanism{profiles.MechanismWrapper, profiles.MechanismEnv}
+	return agentcaps.ProfileMechanisms("pi")
 }
 
 // RequiredMechanism declares that env has no effect on pi without wrapper
 // on the same profile entry: bare pi has no env lever of its own, only the
-// little-coder wrapper reads LITTLE_CODER_* vars. See profiles.Validate.
+// little-coder wrapper reads LITTLE_CODER_* vars. See profiles.Validate;
+// the rule lives in agentcaps.RequiredMechanism.
 func (piDriver) RequiredMechanism(m profiles.Mechanism) (profiles.Mechanism, bool) {
-	if m == profiles.MechanismEnv {
-		return profiles.MechanismWrapper, true
-	}
-	return "", false
+	return agentcaps.RequiredMechanism("pi", m)
 }
 
 // piSessionDirChars are what pi's session manager turns into a dash when it

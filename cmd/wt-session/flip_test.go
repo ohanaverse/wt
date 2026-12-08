@@ -164,9 +164,7 @@ func TestEachModelNeedingPathRefuses(t *testing.T) {
 		{"smoke", []string{"smoke", "openrouter/x/y"}, false, smokeStill},
 		{"model list --server", []string{"model", "list", "--server"}, false, "nothing was listed"},
 		{"usage", []string{"usage"}, false, "usage is not shown"},
-		{"profile slots add", []string{"profile", "slots", "add", "mine", "--slot", "sonnet=openrouter/x/y"}, false, slotEditStill},
 		{"profile slots candidates", []string{"profile", "slots", "candidates"}, false, candidatesStill},
-		{"profile slots set", []string{"profile", "slots", "set", "base", "--slot", "haiku=openrouter/x/y"}, false, slotEditStill},
 		{"profile show -M profile/NAME", []string{"profile", "show", "-A", "claude", "-M", "profile/base"}, false, showStill},
 		{"profile show -M MODEL", []string{"profile", "show", "-A", "claude", "-M", "openrouter/x/y"}, false, showStill},
 		{"stop with no argument", []string{"stop"}, false, "nothing was stopped"},
@@ -205,8 +203,8 @@ func TestEachModelNeedingPathRefuses(t *testing.T) {
 
 // TestPathsThatNeedNoServerStillRun walks the paths that need no model server
 // with none configured: a command agent's launch, `wt worktrees`, `wt remove`,
-// `wt rescue` and `wt restore-root` (dry runs), `profile list|status|on|off`,
-// `profile slots rm|usage`, `config path`, `--init` and `--no-guard` all still
+// `wt rescue` and `wt restore-root` (dry runs), `profile list|status`,
+// `profile slots usage`, `config path`, `--init` and `--no-guard` all still
 // run and exit 0, and none of them names the missing server. Refusing them
 // would lock a machine with no server out of wt's own files and of a plain
 // shell launch.
@@ -231,19 +229,16 @@ func TestPathsThatNeedNoServerStillRun(t *testing.T) {
 			t.Chdir(cleanupRepo(t))
 			return []string{"worktrees", "--json", "--no-fetch"}
 		}},
-		{name: "profile slots rm", setup: func(t *testing.T, home string) []string {
+		{name: "profile slots usage", setup: func(t *testing.T, home string) []string {
 			p := filepath.Join(home, ".config", "agent-wt", "slot-profiles.toml")
 			if err := os.WriteFile(p, []byte(slotsBase), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			return []string{"profile", "slots", "rm", "base"}
+			return []string{"profile", "slots", "usage"}
 		}},
-		{name: "profile slots usage", args: []string{"profile", "slots", "usage"}},
 		{name: "config path", args: []string{"config", "path"}},
 		{name: "profile list", args: []string{"profile", "list"}},
 		{name: "profile status", args: []string{"profile", "status"}},
-		{name: "profile on", args: []string{"profile", "on"}},
-		{name: "profile off", args: []string{"profile", "off"}},
 		{name: "--init", setup: inTestRepo, args: []string{"--init"}},
 		{name: "--no-guard", setup: inTestRepo, args: []string{"--no-guard"}},
 		{name: "remove --dry-run", gh: true, setup: func(t *testing.T, _ string) []string {

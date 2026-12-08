@@ -11,17 +11,35 @@ single-model launch that matches them. A **slot profile** is a different
 kind: a named entry you pick in the model picker, which assigns a registry
 model to each of Claude Code's model slots. Slot profiles have their own
 file and page: [slot-profiles.md](slot-profiles.md). `wt profile list` and
-`wt profile show` report both kinds (a slot profile's context window, the `context` key included, is in [slot-profiles.md](slot-profiles.md)); `wt profile on|off|status` and
+`wt profile show` report both kinds (a slot profile's context window, the `context` key included, is in [slot-profiles.md](slot-profiles.md)); `wt profile status` and
 everything else on this page are about automatic profiles only.
 
-**Nothing is enabled out of the box.** `~/.config/agent-wt/profiles.toml`
+**Where the file lives.** Profiles belong to the model host:
+`~/.config/wt-model/profiles.toml` (and `slot-profiles.toml`), with a `.lock`
+file and `backups/` (the newest 20) beside them. `wt-model serve` serves their
+raw text at `GET /control/v1/profiles`. A session with a model server
+configured fetches them at every launch (first, 2 s timeout, no TTL) and reads
+no local profile file; it caches the last good copy in
+`~/.config/agent-wt/profiles-cache.json`, keyed by the server URL, and uses it
+with a stale label when the server does not answer (a copy the host could not
+fully read is used but not cached). Native or unset mode reads
+`~/.config/agent-wt/profiles.toml` as before, and a server that predates the
+endpoint (404) makes a session read the local files once, with a note.
+`WT_PROFILES=off` switches automatic profiles off for one run. Anyone holding
+the model-server token can change what every session launches, and profile
+values are applied exactly as written. A host that has profiles in
+`~/.config/agent-wt/` copies them once with `wt-model profile import`
+(`--dry-run` first; it refuses a target that exists unless `--force`, never
+merges and never deletes the source).
+
+**Nothing is enabled out of the box.** `profiles.toml`
 starts absent (equivalent to `enabled = true`, zero profiles) — the
 example config below is a worked, verified local-model starting point,
 drawn from
 `docs/minimal-agent-harnesses/optimizing-coding-agents-for-local-models.md`.
 It has been resolved end to end with `wt profile show` and cross-checked
-against the installed agent binaries; it is meant to be copied into that
-file by hand and adjusted, not shipped as a default.
+against the installed agent binaries; it is meant to be copied into the host's
+`profiles.toml` by hand and adjusted, not shipped as a default.
 
 ## Commands
 
@@ -29,8 +47,15 @@ file by hand and adjusted, not shipped as a default.
 wt profile list                       # every defined profile
 wt profile show -A claude -M <id>     # dry-run resolution, no launch
 wt profile status                     # on/off
-wt profile on / wt profile off        # global kill switch
+wt-model profile list                 # on the model host: both files
+wt-model profile on / wt-model profile off   # global kill switch, on the host
 ```
+
+Edit on the host: `wt-model profile on|off`, the Profiles tab of `wt-model
+model` (a save is refused when the file changed since the tab read it), or by
+hand. On a session `wt profile on|off` only prints a pointer to `wt-model
+profile on|off` (exit 1, nothing changed). The host checks every edit against
+the shared agent capability tables (`internal/agentcaps`).
 
 ## Mechanisms by agent
 
@@ -61,7 +86,8 @@ none. **Note:** `wt profile status` does NOT run this check — it only
 reports the `enabled` flag, so a profiles.toml with a mechanism/agent
 mismatch still reports on/off normally; the mismatch surfaces on the next
 launch attempt instead (and on `wt -A <agent> ...` at startup, as a
-stderr warning). `wt profile on`/`off`/`list`/`show` still work on such a
+stderr warning). `wt profile list`/`show` and the host's `wt-model profile
+on|off|list` still work on such a
 file too — see below.
 
 ## Malformed or invalid profiles.toml
@@ -70,7 +96,7 @@ Two different problems can affect profiles.toml, and they're handled
 differently:
 
 - **A load error** — the file doesn't parse (a TOML syntax error) or can't
-  be read. `wt profile on`/`off`/`list`/`show`/`status` all refuse and
+  be read. `wt profile list`/`show`/`status` and `wt-model profile on|off` all refuse and
   report the error, rather than silently treating the broken file as
   empty: `on`/`off` in particular NEVER writes over a file it couldn't
   parse, since doing so would silently replace every hand-authored
@@ -80,7 +106,7 @@ differently:
   never blocks the agent.
 - **A validation error** — the file parsed fine, but some profile names a
   mechanism its agent doesn't declare support for. The data is intact, so
-  `wt profile on`/`off`/`list`/`show` all still work normally (nothing was
+  `wt profile list`/`show` and `wt-model profile on|off` all still work normally (nothing was
   lost). The practical consequence is at launch time: `applyProfileForLaunch`
   also runs this same validation and, on failure, degrades the WHOLE
   profile layer for that launch (not just the offending entry) to an
@@ -164,7 +190,7 @@ A verified starting point for a machine serving local models through
 ollama/omlx/mtplx and driving claude, codex, opencode, and pi. Every
 entry matches on `location = "local"`, so it applies to any local model
 from any local provider and never to a native or cloud route. Copy it
-into `~/.config/agent-wt/profiles.toml` and adjust; it is not a shipped
+into the host's `~/.config/wt-model/profiles.toml` and adjust; it is not a shipped
 default.
 
 ```toml
@@ -350,7 +376,7 @@ the same entry matches an `ollama`, `omlx`, or `mtplx` model.
   one model, add a `match = "model"` profile for it whose own `args` list
   replaces this one's — a later tier's non-empty `args` fully replaces an
   earlier tier's, so it must repeat any codex args you still want;
-  `wt profile off` disables the whole layer.
+  `wt-model profile off` (or `WT_PROFILES=off` for one run) disables the whole layer.
 
 ## Confirm prompt
 
@@ -369,6 +395,6 @@ resolves the profile from the same already-loaded profiles.toml state and
 applies it via `applyResolvedProfile` — the same function a real launch
 uses (`cmd/wt-session/smoke.go`) — so smoke and a real launch can't drift on
 apply/rollback semantics. It never prompts. If profiles.toml fails to load
-or validate, smoke warns on stderr and runs unprofiled; `wt profile off`
-disables it for smoke as well. A profile whose wrapper binary is missing
+or validate, smoke warns on stderr and runs unprofiled; `wt-model profile off`
+(or `WT_PROFILES=off`) disables it for smoke as well. A profile whose wrapper binary is missing
 fails that smoke row.

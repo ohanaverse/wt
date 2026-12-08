@@ -1,7 +1,6 @@
 package profiles
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -103,6 +102,13 @@ func Load() (Store, error) {
 	if err != nil {
 		return Store{}, err
 	}
+	return ParseStore(data)
+}
+
+// ParseStore decodes profiles.toml's bytes, wherever they came from (this
+// machine's file, the model server's copy or the session's cache of it).
+// Empty bytes are what a missing file means: Store{Enabled: true}.
+func ParseStore(data []byte) (Store, error) {
 	var fs fileSchema
 	if _, err := toml.Decode(string(data), &fs); err != nil {
 		return Store{}, fmt.Errorf("parse profiles.toml: %w", err)
@@ -112,16 +118,4 @@ func Load() (Store, error) {
 		enabled = *fs.Enabled
 	}
 	return Store{Enabled: enabled, Profiles: fs.Profiles}, nil
-}
-
-// Save writes store to profiles.toml as a whole-file atomic write
-// (config.WriteFileAtomic), the same convention config.Save uses for
-// config.toml. Used by `wt profile on|off`.
-func Save(store Store) error {
-	var buf bytes.Buffer
-	fs := fileSchema{Enabled: &store.Enabled, Profiles: store.Profiles}
-	if err := toml.NewEncoder(&buf).Encode(&fs); err != nil {
-		return err
-	}
-	return config.WriteFileAtomic(Path(), buf.Bytes(), 0o644)
 }

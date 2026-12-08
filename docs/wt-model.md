@@ -24,6 +24,7 @@ wt-model identity list|resolve|add|suggest   # which registry rows are the same 
                                   # (a scorer's scores.toml joins through it: wt-scores.md)
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
 wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
+wt-model profile list|on|off|slots|import   # the profile files sessions pull; see "wt-model profile" below
 wt-model token status|rotate|copy-to  # the server's token file: check it, replace it, send it to a client; see "wt-model token" below
 ```
 
@@ -791,7 +792,7 @@ warning says so), 1 a plain error or a refused file, 3 approval missing.
 What `apply` does not do: it **never removes** an alias the file omits (use
 `rm`), and it creates **no models**, no slot profile and no provider rows:
 register the targets first (`wt-model model add`, `wt-model cloud-sync`) and
-add a slot profile on each session machine with `wt profile slots add`.
+add a slot profile on this host with `wt-model profile slots add`.
 
 `rm` removes the aliases and, through the sync that follows, their rows; the
 models they target are not touched. It asks on the terminal (`--yes` skips;
@@ -846,13 +847,13 @@ redirect points at the old id: remove those with `alias rm --finished`
 first), the new id must not exist, and an alias that a redirect points at is
 not removed until the redirect is (`alias rm alias/new` names the redirects;
 one `rm` of both works in either order). `--dry-run` prints the plan and the
-rows the sync would write. The output ends with the line for the session
-machines, `next, on each machine that launches slot profiles: wt profile slots
-repoint alias/old alias/new`: `wt-model` cannot reach another machine's
-`slot-profiles.toml`, so [repointing](wt-agents/slot-profiles.md#repointing-a-renamed-alias)
+rows the sync would write. The output ends with the line `next, move the slot
+profiles that use it: wt-model profile slots repoint alias/old alias/new`: the
+one slot-profiles file lives in this host's wt-model home, but a rename never
+edits it, so [repointing](wt-agents/slot-profiles.md#repointing-a-renamed-alias)
 is explicit. A slot launch on a redirect prints `wt: note: alias/old is
-renamed to alias/new; run 'wt profile slots repoint alias/old alias/new'` and
-goes on. Once no profile uses the old id, `wt-model alias rm --finished`
+renamed to alias/new; run 'wt-model profile slots repoint alias/old alias/new'
+on the model server's host` and goes on. Once no profile uses the old id, `wt-model alias rm --finished`
 removes every redirect no client session uses (it keeps and names the ones in
 use; with the running server's sessions unreadable it refuses, exit 3,
 unless `--force-in-use`, which also removes redirects in use); a plain
@@ -1039,6 +1040,62 @@ through the server. Exit 0 when the report was printed, 1 for a bad `--since`
 or usage it could not read (the chains still print, with no counts). Flags,
 the reading guide, the JSON document and exit codes: [wt-usage.md](wt-usage.md).
 
+## `wt-model profile`
+
+```text
+wt-model profile list
+wt-model profile on|off
+wt-model profile slots add <name> --slot SLOT=ID... [--default SLOT] [--env K=V]... [--comment TEXT] [--context N]
+wt-model profile slots set <name> [--slot SLOT=ID]... [--default SLOT] [--env K=V]... [--unset-env K]... [--context N]
+wt-model profile slots rm <name>
+wt-model profile slots repoint <alias/old> <alias/new> [--dry-run]
+wt-model profile import [--from DIR] [--dry-run] [--yes] [--force]
+```
+
+The wt-model home holds the one copy of the two profile files that sessions
+pull from the model server: `profiles.toml` (automatic profiles) and
+`slot-profiles.toml` (slot profiles). `list` prints both. `on|off` switch
+automatic profiles for every session. `slots add|set|rm|repoint` take the
+flags `wt profile slots` used to take (it is now a pointer to these
+commands, exit 1), and they edit the host file; a slot id must be a model or
+an alias of this host's registry (no model server is asked). Every edit keeps the file's comments, is checked against the agents'
+capability tables (`internal/agentcaps`), backs the old file up into
+`<home>/backups` (the newest 20 are kept) and is refused when the file changed
+while the command ran. Exit 0 written (or, for `repoint`, no change needed), 1 nothing was changed; these commands never exit 3.
+
+The same files are edited by the Profiles and Slot profiles tabs of
+`wt-model model` (tab order Models, Aliases, Profiles, Slot profiles, Setup):
+each lists the entries with their status, shows one in detail (environment
+keys only, never values) and offers add, edit and remove with a y/N prompt;
+the Profiles tab also toggles the global `enabled` switch. A save is refused,
+and the file read again, when its modification time changed since the tab read
+it.
+
+`wt-model serve` serves the two files' raw text at `GET /control/v1/profiles`
+([wt-model-server.md](wt-model-server.md)); a session with a model server
+fetches them at every launch. Anyone holding the server token can change what
+every session launches, and values are applied exactly as written.
+`wt profile list`, `show`, `status` and `slots usage|candidates` read the
+served copy on a session.
+
+`import` copies the session-side `~/.config/agent-wt/profiles.toml` and
+`slot-profiles.toml` (or the two files in `--from DIR`) into the home once.
+It never merges. A target that exists is refused unless `--force`, which backs
+it up first. A source that is not a regular file (a symlink to one is read) or
+not valid TOML stops the whole import; those are the only checks it makes.
+The host files are written mode 0600 whatever the source's mode (profile
+`env` can carry tokens). The source files are never changed or deleted.
+Start with `--dry-run`. Without `--yes` it asks on the terminal. Exit 0
+copied, 1 refused or failed, 3 approval missing.
+
+**Upgrade order.** When upgrading to the build that moved profiles here, run
+the import on the machine that holds the profile files **before** `make
+install` and the `wt-model serve` restart; for files on a session machine,
+copy them to the host and run `wt-model profile import --from DIR` there.
+Once the new server runs, sessions stop reading their own files: until the
+import, every session loses its slot-profile rows and automatic profiles,
+with only the note that the local files are ignored.
+
 ## `wt-model gateway`
 
 ```text
@@ -1135,9 +1192,15 @@ client copies on this machine
   setup left `~/.config/agent-wt/model-server.token`, which nothing reads.
 
 The fixed scan list is: the `[model-server]` token file (when it is another
-path), the remote client file, pi's `~/.pi/agent/models.json`, the slot
-profiles `~/.config/agent-wt/slot-profiles.toml` and
-`~/.config/agent-wt/config.toml`. Each file is read up to 4 MiB at each end
+path), the remote client file, pi's `~/.pi/agent/models.json`, the session's
+`~/.config/agent-wt/slot-profiles.toml`, `config.toml`, `profiles.toml` (the
+legacy or native-mode profile copies stay in the scan after `wt-model profile
+import`, which never deletes them) and `profiles-cache.json` (the session's
+cached copy of the server's profiles), the host's
+`~/.config/wt-model/profiles.toml` and `slot-profiles.toml` (a profile's `env`
+can carry the token), and their dated backups in `~/.config/wt-model/backups/`
+(`profiles.toml.bak-*`, `slot-profiles.toml.bak-*`; the directory is named in
+the checked list). Each file is read up to 4 MiB at each end
 (first and last); a larger or unreadable one is named as not fully scanned.
 Names only, never a line of any file.
 

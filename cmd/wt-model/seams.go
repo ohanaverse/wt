@@ -78,6 +78,12 @@ type seams struct {
 	// itself and returns cli.ErrNoTerminal with no terminal), so piped input
 	// can never authorise it. testHost refuses it unanswered.
 	confirmChange func(question string) (bool, error)
+	// confirmProfileImport asks before `wt-model profile import` copies the
+	// session-side profile files into the wt-model home: the y/N prompt on
+	// the controlling terminal (realConfirmRemove; cli.ErrNoTerminal with no
+	// terminal, which the command turns into exit 3). testHost refuses it
+	// unanswered.
+	confirmProfileImport func(question string) (bool, error)
 	// serviceEnv is the machine the service commands plan and act on
 	// (setupEnv in a real run). testHost keeps it: DefaultEnv's launchctl
 	// seams refuse in a test binary, so it fails closed.
@@ -283,6 +289,7 @@ func newHost() *host {
 	h.syncRoutesAfterAliasRemoval = h.realSyncRoutesAfterAliasRemoval
 	h.confirmRemove = h.realConfirmRemove
 	h.confirmChange = h.realConfirmRemove
+	h.confirmProfileImport = h.realConfirmRemove
 	h.serviceEnv = h.setupEnv
 	h.confirmCloudSync = h.promptCloudSync
 	h.ollamaCLI = h.realOllamaCLI

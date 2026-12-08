@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,27 +9,18 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
 )
 
 // slotsFixture points XDG_CONFIG_HOME at a scratch dir whose config.toml
-// names a fake model server serving the slot fixture's models (the ids a
-// slot may name come from its catalog since the flip) and returns an app for
-// it; slot-profiles.toml holds initial.
+// names a fake model server serving the slot fixture's models, with initial
+// as its slot-profiles.toml (the copy a session reads), and returns an app
+// for it.
 func slotsFixture(t *testing.T, initial string) *app {
 	t.Helper()
 	f := slotsServer(t)
-	a := pointAtFake(t, f, "")
-	if initial != "" {
-		if err := os.MkdirAll(filepath.Dir(profiles.SlotPath()), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(profiles.SlotPath(), []byte(initial), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return a
+	f.Profiles = &modelapi.ProfileDoc{ProfilesVersion: 1, Slots: modelapi.ProfileFile{Text: initial}, Problems: []string{}}
+	return pointAtFake(t, f, "")
 }
 
 // slotsServer is a fake model server whose catalog is the slot fixture's
@@ -67,15 +56,6 @@ func candidatesFromServer(generated string) modelapi.CandidateList {
 	}}
 }
 
-func readSlotFile(t *testing.T) string {
-	t.Helper()
-	b, err := os.ReadFile(profiles.SlotPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 const slotsBase = `[[profile]]
 name = "base"
 agent = "claude"
@@ -85,229 +65,6 @@ default = "sonnet"
 sonnet = "openrouter/a"
 haiku = "openrouter/b"
 `
-
-// TestSlotsAddWritesProfile checks `slots add` end to end on a machine with
-// no file: the entry is created with the given slots and env, the comment is
-// written above it, and the command prints "created" plus the profile list
-// section, which is what the skill reads back to confirm the write.
-func TestSlotsAddWritesProfile(t *testing.T) {
-	a := slotsFixture(t, "")
-	out, err := runProfileCmd(t, a, "slots", "add", "mine", "--slot", "sonnet=openrouter/a", "--slot", "haiku=omlx/q", "--env", "FOO=bar", "--comment", "my note")
-	if err != nil {
-		t.Fatalf("add: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "created") || !strings.Contains(out, "claude: profile/mine ok") {
-		t.Errorf("output = %q", out)
-	}
-	st, err := profiles.LoadSlots()
-	if err != nil || len(st.Profiles) != 1 {
-		t.Fatalf("LoadSlots = %+v, %v", st, err)
-	}
-	p := st.Profiles[0]
-	if p.Agent != "claude" || p.Default != "sonnet" || p.Slots["haiku"] != "omlx/q" || p.Env["FOO"] != "bar" {
-		t.Errorf("profile = %+v", p)
-	}
-	if !strings.Contains(readSlotFile(t), "# my note") {
-		t.Error("comment not written")
-	}
-}
-
-// TestSlotsAddPrintsBackupPath checks that adding to an existing file
-// reports the .bak-<stamp> path rather than "created", so the user knows
-// where their previous file lives.
-func TestSlotsAddPrintsBackupPath(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	out, err := runProfileCmd(t, a, "slots", "add", "two", "--slot", "sonnet=openrouter/a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "backup: ") || !strings.Contains(out, ".bak-") {
-		t.Errorf("output = %q", out)
-	}
-	if !strings.Contains(out, "profile/base ok") || !strings.Contains(out, "profile/two ok") {
-		t.Errorf("list missing: %q", out)
-	}
-}
-
-// TestSlotsAddRejectsUnknownModel checks that a slot naming an id the
-// registry does not hold is refused and creates no file: the registry check
-// is what makes a written profile launchable.
-func TestSlotsAddRejectsUnknownModel(t *testing.T) {
-	a := slotsFixture(t, "")
-	_, err := runProfileCmd(t, a, "slots", "add", "mine", "--slot", "sonnet=nope/x")
-	if err == nil || !strings.Contains(err.Error(), "nope/x") {
-		t.Fatalf("err = %v", err)
-	}
-	if _, serr := os.Stat(profiles.SlotPath()); serr == nil {
-		t.Error("file was created")
-	}
-}
-
-// TestSlotsAddRejectsBadName checks the name gate: a malformed name is
-// refused up front, since `-M profile/<name>` must never read as a flag.
-func TestSlotsAddRejectsBadName(t *testing.T) {
-	a := slotsFixture(t, "")
-	for _, n := range []string{"Bad", "-x", "a b", "a/b"} {
-		if _, err := runProfileCmd(t, a, "slots", "add", n, "--slot", "sonnet=openrouter/a"); err == nil {
-			t.Errorf("name %q accepted", n)
-		}
-	}
-}
-
-// TestSlotsAddRejectsBadSlotFlags checks the --slot/--env flag parsing: an
-// undeclared slot, a value without "=", and a default that names an unfilled
-// slot all error before the file is touched.
-func TestSlotsAddRejectsBadSlotFlags(t *testing.T) {
-	a := slotsFixture(t, "")
-	for _, args := range [][]string{
-		{"--slot", "bogus=openrouter/a"},
-		{"--slot", "sonnet"},
-		{"--slot", "sonnet=openrouter/a", "--env", "NOEQUALS"},
-		{"--slot", "opus=openrouter/a"}, // no sonnet slot, default sonnet
-	} {
-		if _, err := runProfileCmd(t, a, append([]string{"slots", "add", "mine"}, args...)...); err == nil {
-			t.Errorf("args %v accepted", args)
-		}
-	}
-}
-
-// TestSlotsNoConfig checks that the write commands refuse to run without a
-// loaded registry: with no model ids to check slots against, a write could
-// not be validated.
-func TestSlotsNoConfig(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if _, err := runProfileCmd(t, &app{}, "slots", "add", "x", "--slot", "sonnet=a"); err == nil {
-		t.Error("nil cfg accepted")
-	}
-}
-
-// TestSlotsSetChangesOneSlot checks that `set --slot` changes only the named
-// slot's line: the other slots keep their ids, which is the surgical-edit
-// guarantee the docs promise.
-func TestSlotsSetChangesOneSlot(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	out, err := runProfileCmd(t, a, "slots", "set", "base", "--slot", "haiku=omlx/q")
-	if err != nil {
-		t.Fatalf("set: %v\n%s", err, out)
-	}
-	st, _ := profiles.LoadSlots()
-	p := st.Profiles[0]
-	if p.Slots["haiku"] != "omlx/q" || p.Slots["sonnet"] != "openrouter/a" {
-		t.Errorf("slots = %v", p.Slots)
-	}
-	if !strings.Contains(out, "backup: ") || !strings.Contains(out, "profile/base ok") {
-		t.Errorf("output = %q", out)
-	}
-}
-
-// TestSlotsSetUnsetEnv checks the env round trip: --env adds keys to
-// [profile.env] and --unset-env removes exactly the named one, so a swap
-// can also retire an env entry.
-func TestSlotsSetUnsetEnv(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	if _, err := runProfileCmd(t, a, "slots", "set", "base", "--env", "A=1", "--env", "B=2"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runProfileCmd(t, a, "slots", "set", "base", "--unset-env", "A"); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := profiles.LoadSlots()
-	env := st.Profiles[0].Env
-	if _, ok := env["A"]; ok || env["B"] != "2" {
-		t.Errorf("env = %v", env)
-	}
-}
-
-// TestSlotsSetDefault checks that --default rewrites the entry's default
-// and the write still validates (the new default names a filled slot).
-func TestSlotsSetDefault(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	if _, err := runProfileCmd(t, a, "slots", "set", "base", "--default", "haiku"); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := profiles.LoadSlots()
-	if st.Profiles[0].Default != "haiku" {
-		t.Errorf("default = %q", st.Profiles[0].Default)
-	}
-}
-
-// TestSlotsSetUnknownName checks that `set` on a name the file does not
-// hold is an error, never a silent no-op.
-func TestSlotsSetUnknownName(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	if _, err := runProfileCmd(t, a, "slots", "set", "nope", "--default", "haiku"); err == nil {
-		t.Error("unknown name accepted")
-	}
-}
-
-// TestSlotsRmRemovesEntryKeepsOthers checks that `rm` deletes only the named
-// entry: its neighbours survive and the printed list no longer names the
-// removed profile.
-func TestSlotsRmRemovesEntryKeepsOthers(t *testing.T) {
-	a := slotsFixture(t, slotsBase+"\n[[profile]]\nname = \"other\"\nagent = \"claude\"\ndefault = \"sonnet\"\n\n[profile.slots]\nsonnet = \"openrouter/b\"\n")
-	out, err := runProfileCmd(t, a, "slots", "rm", "base")
-	if err != nil {
-		t.Fatalf("rm: %v\n%s", err, out)
-	}
-	st, _ := profiles.LoadSlots()
-	if len(st.Profiles) != 1 || st.Profiles[0].Name != "other" {
-		t.Errorf("profiles = %+v", st.Profiles)
-	}
-	if !strings.Contains(out, "backup: ") || strings.Contains(out, "profile/base") || !strings.Contains(out, "profile/other ok") {
-		t.Errorf("output = %q", out)
-	}
-}
-
-// TestSlotsRmUnknownName checks that `rm` of a name the file does not hold
-// errors and leaves every byte of the file alone.
-func TestSlotsRmUnknownName(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	if _, err := runProfileCmd(t, a, "slots", "rm", "nope"); err == nil {
-		t.Error("unknown name accepted")
-	}
-	if readSlotFile(t) != slotsBase {
-		t.Error("file changed")
-	}
-}
-
-// TestSlotsWriteRefusedLeavesFileUnchanged checks a refused `set` from the
-// CLI down to disk: the file is byte-identical and no backup was written,
-// because the backup must exist only when the file actually changed.
-func TestSlotsWriteRefusedLeavesFileUnchanged(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	_, err := runProfileCmd(t, a, "slots", "set", "base", "--slot", "haiku=nope/x")
-	if err == nil {
-		t.Fatal("refused write returned nil")
-	}
-	if readSlotFile(t) != slotsBase {
-		t.Error("file changed")
-	}
-	if m, _ := filepath.Glob(profiles.SlotPath() + ".bak-*"); len(m) != 0 {
-		t.Errorf("backup written: %v", m)
-	}
-}
-
-// TestSlotsSetWithNothingToChangeRefusesBeforeTouchingFile checks the
-// "nothing to change" guard: with no --slot/--default/--env/--unset-env,
-// `set` errors before Apply runs, so the config dir gains nothing.
-func TestSlotsSetWithNothingToChangeRefusesBeforeTouchingFile(t *testing.T) {
-	a := slotsFixture(t, slotsBase)
-	before := readSlotFile(t)
-	out, err := runProfileCmd(t, a, "slots", "set", "base")
-	if err == nil || !strings.Contains(err.Error(), "nothing to change") {
-		t.Fatalf("err = %v, out = %q", err, out)
-	}
-	if readSlotFile(t) != before {
-		t.Error("file changed")
-	}
-	entries, _ := os.ReadDir(filepath.Dir(profiles.SlotPath()))
-	for _, e := range entries {
-		// config.toml is the fixture's (it names the model server).
-		if e.Name() != "slot-profiles.toml" && e.Name() != "config.toml" {
-			t.Errorf("backup written: %v", entries)
-		}
-	}
-}
 
 const slotsTwo = `# the base note
 # second line
@@ -369,6 +126,29 @@ func TestSlotsUsageCountsAndLastLaunch(t *testing.T) {
 	table, err := runProfileCmd(t, a, "slots", "usage")
 	if err != nil || !strings.Contains(table, "base") || !strings.Contains(table, "idle") {
 		t.Errorf("table = %q, %v", table, err)
+	}
+}
+
+// TestSlotsUsageReadsTheServedCopy checks that with a model server serving
+// profiles, `slots usage` lists the server's slot profiles and their leading
+// comments, not this machine's file (here malformed, so a read would fail
+// the command): the rows must be the profiles a launch can actually pick.
+func TestSlotsUsageReadsTheServedCopy(t *testing.T) {
+	f := slotsServer(t)
+	f.Profiles = &modelapi.ProfileDoc{ProfilesVersion: 1, Slots: modelapi.ProfileFile{Text: slotsTwo}, Problems: []string{}}
+	a := pointAtFake(t, f, "")
+	writeLocalProfileFiles(t, "", "[[profile\n")
+	captureStderr(t)
+	out, err := runProfileCmd(t, a, "slots", "usage", "--json")
+	if err != nil {
+		t.Fatalf("usage: %v\n%s", err, out)
+	}
+	var rows []usageTestRow
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if len(rows) != 2 || rows[0].Name != "base" || rows[0].Comment != "the base note\nsecond line" || rows[1].Name != "idle" {
+		t.Errorf("rows = %+v, want the served base and idle", rows)
 	}
 }
 
@@ -546,31 +326,5 @@ func TestSlotsUsageJSONEmptySlotsIsObject(t *testing.T) {
 	}
 	if !strings.Contains(out, `"slots": {}`) || strings.Contains(out, `"slots": null`) {
 		t.Errorf("out = %s", out)
-	}
-}
-
-// TestSlotsContextFlag pins #689: `slots add --context` writes the key,
-// `slots set --context` changes it (0 derives again), a negative value is
-// refused before the file is touched, and --context alone is a change.
-func TestSlotsContextFlag(t *testing.T) {
-	a := slotsFixture(t, "")
-	if out, err := runProfileCmd(t, a, "slots", "add", "mine", "--slot", "sonnet=openrouter/a", "--context", "131072"); err != nil || !strings.Contains(out, "claude: profile/mine ok, context 131k") {
-		t.Fatalf("add: %v\n%s", err, out)
-	}
-	if st, _ := profiles.LoadSlots(); st.Profiles[0].Context != 131072 {
-		t.Errorf("context = %d", st.Profiles[0].Context)
-	}
-	if out, err := runProfileCmd(t, a, "slots", "set", "mine", "--context", "64000"); err != nil || !strings.Contains(out, "context 64k") {
-		t.Fatalf("set: %v\n%s", err, out)
-	}
-	before := readSlotFile(t)
-	if _, err := runProfileCmd(t, a, "slots", "set", "mine", "--context", "-5"); err == nil {
-		t.Error("a negative --context was accepted")
-	}
-	if readSlotFile(t) != before {
-		t.Error("a refused --context changed the file")
-	}
-	if out, err := runProfileCmd(t, a, "slots", "set", "mine", "--context", "0"); err != nil || strings.Contains(readSlotFile(t), "context") {
-		t.Fatalf("reset: %v\n%s\n%s", err, out, readSlotFile(t))
 	}
 }

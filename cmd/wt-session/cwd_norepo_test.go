@@ -173,14 +173,15 @@ func wantCwdBookkeeping(t *testing.T, res cwdLaunch) {
 }
 
 // cwdStateFiles is every entry a single-model launch adds under wt's config
-// directory: the two state files, the usage lock and the profile
-// self-heal's backup directory. A client session of the model server writes
+// directory: the two state files, the usage lock, the profile
+// self-heal's backup directory and the cache of the model server's profiles
+// (profiles-cache.json, written on every profile fetch). A client session of the model server writes
 // no refcount file and runs no config.toml migration (config.LoadSession
 // migrates in memory), so neither those nor their locks appear. The
 // inside-a-repository and outside-a-repository tests compare against the
 // same list, so the two launches cannot drift apart.
 var cwdStateFiles = []string{
-	"last-picked.state", "profile-backups",
+	"last-picked.state", "profile-backups", "profiles-cache.json",
 	"usage.jsonl", "usage.jsonl.lock",
 }
 

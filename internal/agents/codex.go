@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 )
@@ -63,9 +64,9 @@ func (codexDriver) Build(m config.Model, yolo bool, r Route) LaunchCmd {
 // ProfileMechanisms declares codex accepts env, args (inline -c
 // overrides — what the Phase-1 codex profile uses), and config_file (a
 // dedicated ~/.codex/agent-wt-profile.config.toml, available but unused
-// by the Phase-1 example).
+// by the Phase-1 example). The table lives in agentcaps.
 func (codexDriver) ProfileMechanisms() []profiles.Mechanism {
-	return []profiles.Mechanism{profiles.MechanismEnv, profiles.MechanismArgs, profiles.MechanismConfigFile}
+	return agentcaps.ProfileMechanisms("codex")
 }
 
 // OneShotArgs runs a single prompt non-interactively and exits — used by

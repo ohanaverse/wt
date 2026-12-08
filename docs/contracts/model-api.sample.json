@@ -73,6 +73,12 @@
     "rows": [{"model": "omlx/qwen3.8-35b", "requests": 12, "prompt_tokens": 40210, "completion_tokens": 9876, "spend": 0}],
     "unattributed": 2
   },
+  "profiles": {
+    "profiles_version": 1,
+    "automatic": {"text": "# automatic profiles\nenabled = true\n\n[[profiles]]\nagent = \"codex\"\nmatch = \"location\"\nlocation = \"local\"\nargs = [\"-c\", \"model_reasoning_effort=low\"]\n"},
+    "slots": {"text": "# slot profiles\n[[profile]]\nname = \"work\"\nagent = \"claude\"\ndefault = \"opus\"\n\n[profile.slots]\nopus = \"alias/claude-opus\"\n"},
+    "problems": []
+  },
   "usage": {
     "version": 1,
     "as_of": "2026-11-28T12:00:00Z",

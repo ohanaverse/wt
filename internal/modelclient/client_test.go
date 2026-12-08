@@ -462,6 +462,7 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	serve("/control/v1/jobs", "jobs")
 	serve("/control/v1/candidates", "candidates")
 	serve("/control/v1/usage", "usage")
+	serve("/control/v1/profiles", "profiles")
 	f.mux.HandleFunc("GET /control/v1/resolve", func(w http.ResponseWriter, _ *http.Request) {
 		var c modelapi.Catalog
 		_ = json.Unmarshal(doc["catalog"], &c)
@@ -490,6 +491,9 @@ func TestCatalogDecodesTheFixture(t *testing.T) {
 	}
 	if u, err := c.Usage(ctx(), time.Hour); err != nil || u.UsageStatus != "ok" || u.SinceSeconds != 3600 || len(u.Aliases) != 4 || u.Aliases[0].Targets[0].Served != "anthropic/claude-sonnet-5-5" || len(u.Models) == 0 {
 		t.Fatalf("usage: %+v %v", u, err)
+	}
+	if p, err := c.Profiles(ctx()); err != nil || p.ProfilesVersion != 1 || p.Slots.Text == "" || p.Problems == nil {
+		t.Fatalf("profiles: %+v %v", p, err)
 	}
 	if row, err := c.Resolve(ctx(), "omlx/qwen3.8-35b"); err != nil || row.ID != "omlx/qwen3.8-35b" {
 		t.Fatalf("resolve: %+v %v", row, err)
@@ -962,6 +966,11 @@ func walkStrings(t *testing.T, path string, v reflect.Value) {
 			walkStrings(t, path, v.Elem())
 		}
 	case reflect.Struct:
+		if v.Type() == reflect.TypeOf(modelapi.ProfileFile{}) {
+			// The one string left uncleaned on purpose: a profile file's
+			// bytes must stay exact (TestProfilesCleansProblemsNotText).
+			return
+		}
 		for i := 0; i < v.NumField(); i++ {
 			walkStrings(t, path+"."+v.Type().Field(i).Name, v.Field(i))
 		}
@@ -1000,7 +1009,14 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	serve("/control/v1/jobs", modelapi.JobList{Jobs: []modelapi.JobStatus{*job}})
 	serve("/control/v1/candidates", cl)
 	serve("/control/v1/usage", us)
+	pd := filled(&modelapi.ProfileDoc{}).(*modelapi.ProfileDoc)
+	serve("/control/v1/profiles", pd)
 	c := f.client()
+	gotPd, err7 := c.Profiles(ctx())
+	if err7 != nil {
+		t.Fatal(err7)
+	}
+	walkStrings(t, "Profiles", reflect.ValueOf(gotPd))
 	gotCat, err1 := c.Catalog(ctx())
 	gotRow, err2 := c.Resolve(ctx(), "x")
 	gotJob, err3 := c.Job(ctx(), "j")
@@ -1022,6 +1038,44 @@ func TestEveryDecodedStringIsCleaned(t *testing.T) {
 	other := pingServer(t, `{"api_major":1,"schema":1,"server":"`+`a\nb\u001b[2J"}`)
 	if _, err := other.Ping(ctx()); err == nil || !isOneLine(err.Error()) {
 		t.Errorf("ping refusal = %q", err)
+	}
+}
+
+// TestProfilesCleansProblemsNotText pins that Problems come back as printable
+// lines while each file's Text stays byte-exact (an editor shows and saves the
+// file as written), and that a newer ProfilesVersion is returned unchanged.
+func TestProfilesCleansProblemsNotText(t *testing.T) {
+	f := newFixture(t)
+	f.mux.HandleFunc("GET /control/v1/profiles", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSONBody(w, 200, modelapi.ProfileDoc{
+			ProfilesVersion: 7,
+			Automatic:       modelapi.ProfileFile{Text: hostile},
+			Slots:           modelapi.ProfileFile{Text: "# café\r\n\tx = 1\n"},
+			Problems:        []string{hostile},
+		})
+	})
+	got, err := f.client().Profiles(ctx())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ProfilesVersion != 7 || got.Automatic.Text != hostile || got.Slots.Text != "# café\r\n\tx = 1\n" {
+		t.Errorf("text or version changed: %+v", got)
+	}
+	if len(got.Problems) != 1 || !isOneLine(got.Problems[0]) {
+		t.Errorf("problems = %q", got.Problems)
+	}
+}
+
+// TestProfilesOldServer404IsNotFound pins that a server without the endpoint
+// is told apart by IsCode(err, CodeNotFound).
+func TestProfilesOldServer404IsNotFound(t *testing.T) {
+	f := newFixture(t)
+	f.mux.HandleFunc("GET /control/v1/profiles", func(w http.ResponseWriter, _ *http.Request) {
+		apiErr(w, 404, modelapi.CodeNotFound, modelapi.MsgNotFound)
+	})
+	_, err := f.client().Profiles(ctx())
+	if err == nil || !IsCode(err, modelapi.CodeNotFound) {
+		t.Fatalf("err = %v", err)
 	}
 }
 

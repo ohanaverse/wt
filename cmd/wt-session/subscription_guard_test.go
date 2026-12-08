@@ -345,15 +345,11 @@ func TestSubscriptionOldClaudeRefused(t *testing.T) {
 	nothingRegistered(t, r.f)
 }
 
-// stubLaunchProfile makes profiles.toml one enabled claude profile matching
-// model, with env and config_content.
-func stubLaunchProfile(t *testing.T, model string, env map[string]string, cc map[string]any) {
+// stubLaunchProfile makes a's automatic profiles one enabled claude profile
+// matching model, with env and config_content.
+func stubLaunchProfile(t *testing.T, a *app, model string, env map[string]string, cc map[string]any) {
 	t.Helper()
-	old := loadProfileStore
-	t.Cleanup(func() { loadProfileStore = old })
-	loadProfileStore = func() (profiles.Store, error) {
-		return profiles.Store{Enabled: true, Profiles: []profiles.Profile{{Agent: "claude", Match: "model", Model: model, Env: env, ConfigContent: cc}}}, nil
-	}
+	a.profiles = profiles.Store{Enabled: true, Profiles: []profiles.Profile{{Agent: "claude", Match: "model", Model: model, Env: env, ConfigContent: cc}}}
 	oldConfirm := confirmProfile
 	t.Cleanup(func() { confirmProfile = oldConfirm })
 	confirmProfile = func(profiles.ResolvedProfile) (bool, error) { return true, nil }
@@ -387,7 +383,7 @@ func TestSubscriptionLaunchProfileCannotOverrideHeaderEnv(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			st := goodLogin()
 			r, _ := subRig(t, true, true, &st, subRow("claude-haiku-5-5"))
-			stubLaunchProfile(t, "claude-haiku-5-5", c.env, c.cc)
+			stubLaunchProfile(t, r.a, "claude-haiku-5-5", c.env, c.cc)
 			err := r.launch(t, context.Background(), "claude-haiku-5-5", "", false)
 			if err == nil || exitCodeOf(err) != 1 || !strings.Contains(err.Error(), c.key) {
 				t.Fatalf("err = %v, want exit 1 naming %s", err, c.key)
@@ -744,10 +740,10 @@ func TestHeaderModeFlagReachesTheAppliers(t *testing.T) {
 				info.HeaderMode = true
 				return cmd, info, err
 			}
-			stubLaunchProfile(t, "openrouter/a", map[string]string{key: "x-user-tag: a"}, nil)
+			stubLaunchProfile(t, r.a, "openrouter/a", map[string]string{key: "x-user-tag: a"}, nil)
 			var err error
 			captureFile(t, &os.Stdout, func() {
-				err = launchFilteredRemote(context.Background(), r.a, "claude", t.TempDir(), false, "", "", "openrouter/a", true, nil, "", false, nil)
+				err = launchFilteredRemote(context.Background(), r.a, "claude", t.TempDir(), false, "", "", "openrouter/a", true, nil, "", false, r.a.profileState())
 			})
 			if err == nil || !strings.Contains(err.Error(), key) {
 				t.Fatalf("err = %v, want the applier's refusal naming %s", err, key)

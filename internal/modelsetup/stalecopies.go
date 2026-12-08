@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -192,6 +193,20 @@ func ScanStale(ctx context.Context, env Env, st ServiceState, token string, o Sc
 		return err == nil && matches(data)
 	}
 
+	// readFixed reads one listed file and reports it holding or skipped.
+	readFixed := func(p string) {
+		data, status, _ := scan.ReadCapped(p, ScanMaxFileBytes)
+		switch status {
+		case ScanRead:
+		case ScanSkipped, ScanFailed:
+			r.Skipped = append(r.Skipped, p)
+		default: // ScanAbsent: nothing there, nothing to report
+			return
+		}
+		if status != ScanFailed && (matches(data) || (status == ScanSkipped && tailHolds(p))) {
+			r.Holding = append(r.Holding, p)
+		}
+	}
 	for _, p := range fixedScanList(env, st) {
 		if r.NoToken {
 			break
@@ -203,16 +218,28 @@ func ScanStale(ctx context.Context, env Env, st ServiceState, token string, o Sc
 			r.Skipped = append(r.Skipped, p+": scan not available")
 			continue
 		}
-		data, status, _ := scan.ReadCapped(p, ScanMaxFileBytes)
-		switch status {
-		case ScanRead:
-		case ScanSkipped, ScanFailed:
-			r.Skipped = append(r.Skipped, p)
-		default: // ScanAbsent: nothing there, nothing to report
-			continue
-		}
-		if status != ScanFailed && (matches(data) || (status == ScanSkipped && tailHolds(p))) {
-			r.Holding = append(r.Holding, p)
+		readFixed(p)
+	}
+
+	// The wt-model home's dated backups of its two profile files
+	// (profilehome.Backup: <name>.bak-<stamp>, the newest 20 of each): a
+	// profile's env can carry the token, and a backup keeps it after the
+	// file itself is edited. The directory's names are read (ScanDirNamer,
+	// not List: the transcript walk's time bound is not spent on it); only
+	// those backups are read, in name order. A seam that cannot name a
+	// directory's entries (a test's) skips them without a line.
+	namer, canName := scan.(ScanDirNamer)
+	if dir := profileBackupDir(st); dir != "" && !r.NoToken && (!available || canName) && want(dir) {
+		if !available {
+			r.Skipped = append(r.Skipped, dir+": scan not available")
+		} else if names, err := namer.DirNames(dir); err != nil {
+			r.Skipped = append(r.Skipped, dir+": could not be listed")
+		} else {
+			for _, p := range profileBackups(dir, names) {
+				if want(p) {
+					readFixed(p)
+				}
+			}
 		}
 	}
 
@@ -436,9 +463,50 @@ func fixedScanList(env Env, st ServiceState) []string {
 	if st.ConfigHome != "" {
 		l = append(l,
 			filepath.Join(st.ConfigHome, "agent-wt", "slot-profiles.toml"),
-			filepath.Join(st.ConfigHome, "agent-wt", "config.toml"))
+			filepath.Join(st.ConfigHome, "agent-wt", "config.toml"),
+			// The session's own automatic profiles (native mode, or a copy
+			// from before the server held them) and its cached copy of the
+			// server's two files (profiles.CachePath).
+			filepath.Join(st.ConfigHome, "agent-wt", "profiles.toml"),
+			filepath.Join(st.ConfigHome, "agent-wt", "profiles-cache.json"),
+			// The host's two profile files, the one copy sessions are served
+			// (profilehome.AutoPath, SlotPath).
+			filepath.Join(st.ConfigHome, "wt-model", "profiles.toml"),
+			filepath.Join(st.ConfigHome, "wt-model", "slot-profiles.toml"))
 	}
 	return l
+}
+
+// profileBackupDir is the wt-model home's backups directory, where
+// profilehome.Backup keeps the profile files' dated copies; "" with no
+// config home.
+func profileBackupDir(st ServiceState) string {
+	if st.ConfigHome == "" {
+		return ""
+	}
+	return filepath.Join(st.ConfigHome, "wt-model", "backups")
+}
+
+// ScanDirNamer is the optional part of a ScanFS that names the entries of
+// one directory (no recursion, no read): the scan uses it for the wt-model
+// home's backups. A missing directory names nothing and is no error.
+type ScanDirNamer interface {
+	DirNames(dir string) ([]string, error)
+}
+
+// profileBackups is the paths, in name order, of dir's dated backups of
+// profiles.toml and slot-profiles.toml among names (config.BackupHomeFile's
+// <name>.bak-<stamp>[-N]); any other backup there (a config.toml one) is
+// not among them.
+func profileBackups(dir string, names []string) []string {
+	var out []string
+	for _, n := range names {
+		if strings.HasPrefix(n, "profiles.toml.bak-") || strings.HasPrefix(n, "slot-profiles.toml.bak-") {
+			out = append(out, filepath.Join(dir, n))
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // realScan is the real scan seam: osScan, except in a test binary, where it
@@ -464,6 +532,29 @@ func (realScan) ReadTail(p string, max int64) ([]byte, error) {
 		return nil, errUnderTest
 	}
 	return osScan{}.ReadTail(p, max)
+}
+
+func (realScan) DirNames(dir string) ([]string, error) {
+	if testing.Testing() {
+		return nil, errUnderTest
+	}
+	return osScan{}.DirNames(dir)
+}
+
+// DirNames names dir's entries (ScanDirNamer); a missing dir names none.
+func (osScan) DirNames(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names, nil
 }
 
 // osScan is the unguarded implementation, tested directly in a temp

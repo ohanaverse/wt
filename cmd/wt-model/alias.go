@@ -1057,10 +1057,11 @@ func aliasRenameCmd(h *host) *cobra.Command {
 			"Refused: an old id that is not an alias or is itself a redirect, an old id\n" +
 			"another redirect points at (run `alias rm --finished` first), and a new id\n" +
 			"that exists.\n\n" +
-			"The output ends with the line to run on each machine that launches slot\n" +
-			"profiles, `wt profile slots repoint alias/old alias/new`: wt-model cannot\n" +
-			"reach another machine's slot-profiles.toml, so repointing is explicit. When no\n" +
-			"session uses alias/old any more, `wt-model alias rm --finished` removes it.\n\n" +
+			"The output ends with the command that moves the slot profiles still naming\n" +
+			"alias/old, `wt-model profile slots repoint alias/old alias/new`: a rename does\n" +
+			"not edit the wt-model home's slot-profiles.toml (the one copy every session\n" +
+			"reads), so repointing is explicit. When no session uses alias/old any more,\n" +
+			"`wt-model alias rm --finished` removes it.\n\n" +
 			"Flags:\n" +
 			"  --dry-run   say what would happen and change nothing\n\n" +
 			"Exit codes:\n" +
@@ -1077,10 +1078,10 @@ func aliasRenameCmd(h *host) *cobra.Command {
 	return c
 }
 
-// repointLine is the last line of `alias rename`: the command to run on each
-// machine that launches slot profiles (wt profile slots repoint).
+// repointLine is the last line of `alias rename`: the command that moves the
+// slot profiles in the wt-model home onto the new id.
 func repointLine(old, nw string) string {
-	return fmt.Sprintf("next, on each machine that launches slot profiles: wt profile slots repoint %s %s", old, nw)
+	return fmt.Sprintf("next, move the slot profiles that use it: wt-model profile slots repoint %s %s", old, nw)
 }
 
 // runAliasRename is `wt-model alias rename`. A rename never changes the

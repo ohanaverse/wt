@@ -10,7 +10,10 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/profileadmin"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/profilehome"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
 )
 
@@ -26,6 +29,14 @@ const (
 	// checks as `wt-model alias set|rm`. It is a tab of its own, not a mode
 	// of the Models table, so that table stays what it is.
 	TabAliases
+	// TabProfiles manages the automatic profiles of the wt-model home's
+	// profiles.toml (the copy every session pulls): the same write and checks
+	// as `wt-model profile on|off`. It is not a registry change.
+	TabProfiles
+	// TabSlotProfiles manages the slot profiles of the wt-model home's
+	// slot-profiles.toml: the write and checks of `wt-model profile slots
+	// add|set|rm`. It is not a registry change.
+	TabSlotProfiles
 	// TabSetup sets up and controls wt-model on this machine (local mode:
 	// its LaunchAgent, token and the LiteLLM it fronts) or chooses native.
 	// Nothing is written until a plan is confirmed.
@@ -33,10 +44,10 @@ const (
 )
 
 // tabNames are the tabs in the order they are drawn and switched.
-var tabNames = []string{"Models", "Aliases", "Setup"}
+var tabNames = []string{"Models", "Aliases", "Profiles", "Slot profiles", "Setup"}
 
-// nextTab is the tab the tab key goes to: Models, Aliases, Setup, and round
-// to Models again.
+// nextTab is the tab the tab key goes to: Models, Aliases, Profiles, Slot
+// profiles, Setup, and round to Models again.
 func nextTab(t Tab) Tab { return Tab((int(t) + 1) % len(tabNames)) }
 
 // Options are what the Models screen is opened with.
@@ -50,6 +61,14 @@ type Options struct {
 	// beside Models.Load, which reads its config. Run fills in the defaults
 	// for any left nil.
 	Aliases AliasDeps
+	// Profiles are the functions the Profiles tab reads and writes the
+	// wt-model home's profiles.toml through. Run fills in the real ones.
+	Profiles ProfilesDeps
+	// SlotProfiles are the functions the Slot profiles tab reads and writes
+	// the wt-model home's slot-profiles.toml through, beside Models.Load,
+	// which reads the registry its slot ids are checked against. Run fills in
+	// the real ones.
+	SlotProfiles SlotProfilesDeps
 	// Setup are the functions the Setup tab reaches the machine through.
 	// Run fills in the real ones for any left nil.
 	Setup SetupDeps
@@ -143,6 +162,57 @@ func (d AliasDeps) withDefaults() AliasDeps {
 	return d
 }
 
+// ProfilesDeps are the Profiles tab's ways to the wt-model home's
+// profiles.toml. Each is called from a tea.Cmd, never from Update. They read
+// and write the host file itself, never the model server's served copy.
+type ProfilesDeps struct {
+	// Load reads the file with its modification time
+	// (profileadmin.Read(profilehome.AutoPath())).
+	Load func() (profileadmin.File, error)
+	// Save applies edit to the file, refusing with slotedit.ErrChanged when
+	// its modification time is no longer mtime (the one Load gave) and
+	// refusing an entry the edit leaves failing the agents' checks
+	// (profileadmin.SaveAuto). It returns the backup's path, "" when the file
+	// was created.
+	Save func(mtime time.Time, edit func([]byte) ([]byte, error)) (string, error)
+}
+
+func (d ProfilesDeps) withDefaults() ProfilesDeps {
+	if d.Load == nil {
+		d.Load = func() (profileadmin.File, error) { return profileadmin.Read(profilehome.AutoPath()) }
+	}
+	if d.Save == nil {
+		d.Save = func(mtime time.Time, edit func([]byte) ([]byte, error)) (string, error) {
+			return profileadmin.SaveAuto(profilehome.AutoPath(), mtime, edit)
+		}
+	}
+	return d
+}
+
+// SlotProfilesDeps are the Slot profiles tab's ways to the wt-model home's
+// slot-profiles.toml, read and written as the host file itself.
+type SlotProfilesDeps struct {
+	// Load reads the file with its modification time
+	// (profileadmin.Read(profilehome.SlotPath())).
+	Load func() (profileadmin.File, error)
+	// Save applies edit under o (profileadmin.SlotEditOptions or
+	// SlotRemoveOptions), refusing with slotedit.ErrChanged when the file's
+	// modification time is no longer mtime (profileadmin.SaveSlots).
+	Save func(mtime time.Time, edit func([]byte) ([]byte, error), o slotedit.Options) (string, error)
+}
+
+func (d SlotProfilesDeps) withDefaults() SlotProfilesDeps {
+	if d.Load == nil {
+		d.Load = func() (profileadmin.File, error) { return profileadmin.Read(profilehome.SlotPath()) }
+	}
+	if d.Save == nil {
+		d.Save = func(mtime time.Time, edit func([]byte) ([]byte, error), o slotedit.Options) (string, error) {
+			return profileadmin.SaveSlots(profilehome.SlotPath(), mtime, edit, o)
+		}
+	}
+	return d
+}
+
 // SetupDeps are the Setup tab's ways out of the program. Each is called from
 // a tea.Cmd, never from Update.
 type SetupDeps struct {
@@ -219,7 +289,8 @@ func (d SetupDeps) withDefaults() SetupDeps {
 
 // Result is what the screen did that its caller has to act on.
 type Result struct {
-	// RegistryChanged is true when the Models or Aliases tab wrote registry.toml. The
+	// RegistryChanged is true when the Models or Aliases tab wrote
+	// registry.toml (a write of the Profiles or Slot profiles tab is not one). The
 	// tab does not sync the LiteLLM routes itself — several changes in a row
 	// would restart the proxy once each — so the caller runs one sync now.
 	RegistryChanged bool
@@ -230,4 +301,15 @@ type Result struct {
 // current on a terminal without any.
 func tabBar(theme themes.Theme, current Tab) string {
 	return editorkit.TabBar(theme, tabNames, int(current))
+}
+
+// tabShortNames are the names a narrow terminal's tab bar uses ("" keeps the
+// name).
+var tabShortNames = []string{"", "", "", "Slots", ""}
+
+// tabBar is the screen's tab bar fitted to the terminal's width: five tabs
+// are wider than 40 columns, so a narrow terminal gets a shorter form
+// (editorkit.TabBarFit). Before a size arrives it is tabBar.
+func (m *model) tabBar(current Tab) string {
+	return editorkit.TabBarFit(m.theme, tabNames, tabShortNames, int(current), m.width)
 }

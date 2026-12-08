@@ -242,7 +242,7 @@ func TestSlotRedirectNotesNameEachRenamedSlotOnce(t *testing.T) {
 	}
 	slots := map[string]string{"sonnet": "alias/old", "opus": "alias/old", "haiku": "openrouter/a", "fable": "alias/ghost"}
 	got := SlotRedirectNotes(rows, slotCheck(0, "p", "sonnet", slots))
-	want := []string{"alias/old is renamed to alias/new; run 'wt profile slots repoint alias/old alias/new'"}
+	want := []string{"alias/old is renamed to alias/new; run 'wt-model profile slots repoint alias/old alias/new' on the model server's host"}
 	if !slices.Equal(got, want) {
 		t.Errorf("notes = %q, want %q", got, want)
 	}

@@ -144,6 +144,7 @@ func (s *Server) routes() http.Handler {
 	ctl.HandleFunc("GET /control/v1/catalog", s.catalog)
 	ctl.HandleFunc("GET /control/v1/resolve", s.resolve)
 	ctl.HandleFunc("GET /control/v1/candidates", s.candidates)
+	ctl.HandleFunc("GET /control/v1/profiles", s.profiles)
 	ctl.HandleFunc("GET /control/v1/spend", s.spend)
 	ctl.HandleFunc("GET /control/v1/usage", s.usage)
 	ctl.HandleFunc("POST /control/v1/start", s.start)

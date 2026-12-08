@@ -419,8 +419,8 @@ func TestTargetsScreenKeysMoveEscAndQuit(t *testing.T) {
 	m = openTargets(t, m, "alias/review")
 	next, _ = m.Update(keyMsg("tab"))
 	m = next.(*model)
-	if m.tab != TabSetup {
-		t.Errorf("tab should switch to the Setup tab, tab = %d", m.tab)
+	if m.tab != TabProfiles {
+		t.Errorf("tab should switch to the next tab (Profiles), tab = %d", m.tab)
 	}
 	m.tab = TabAliases
 	if m.aliases.phase != aliasesTargets || !strings.Contains(ansi.Strip(m.View()), "ORD") {

@@ -17,22 +17,38 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/survey"
 )
 
-// loadProfileStore is a seam for tests: production reads
-// ~/.config/agent-wt/profiles.toml (via profiles.Load); tests swap it so
-// no test depends on the developer's real file.
-var loadProfileStore = profiles.Load
-
 // precomputedProfiles carries a.profiles/a.profilesLoadErr/
-// a.profilesValidateErr (newApp() already loaded and validated
-// profiles.toml once at startup) through to applyProfileForLaunch, so a
-// launch never re-reads and re-parses the file a second time in the same
-// process. nil means "not precomputed" — every direct test call, and any
-// caller with no *app in scope — and applyProfileForLaunch falls back to
-// loadProfileStore()/profiles.Validate exactly as before.
+// a.profilesValidateErr (the command's one read of its profiles, through
+// profileSource, already parsed and validated) through to
+// applyProfileForLaunch, so a launch never reads its profiles a second time
+// in the same process. nil means no profile state at all: nothing matches
+// (no file is read; a session's profiles come only through the app). file
+// names profiles.toml in an error: where the text came from.
 type precomputedProfiles struct {
 	store       profiles.Store
 	loadErr     error
 	validateErr error
+	file        string
+}
+
+// fileName is the name an error gives profiles.toml: pp.file, or the plain
+// name.
+func (pp *precomputedProfiles) fileName() string {
+	if pp == nil || pp.file == "" {
+		return "profiles.toml"
+	}
+	return pp.file
+}
+
+// errText is how a warning words err, one of pp's two errors, naming the file
+// once: the load error already names it (ensureProfiles), a validation error
+// does not and gets fileName in front. The text quotes the model server's
+// profiles, so it is cleaned for display (cli.VisibleID).
+func (pp *precomputedProfiles) errText(err error) string {
+	if pp != nil && err == pp.loadErr {
+		return cli.VisibleID(err.Error())
+	}
+	return cli.VisibleID(pp.fileName() + ": " + err.Error())
 }
 
 // confirmProfile is a seam for tests: production asks on /dev/tty whether
@@ -54,7 +70,7 @@ func promptProfile(rp profiles.ResolvedProfile) (bool, error) {
 		return true, nil
 	}
 	defer f.Close()
-	if _, err := fmt.Fprintf(f, "wt: local-model profile available for this launch (%s) — apply? [Y/n] ", strings.Join(rp.Sources, ", ")); err != nil {
+	if _, err := fmt.Fprintf(f, "wt: local-model profile available for this launch (%s) — apply? [Y/n] ", cli.VisibleID(strings.Join(rp.Sources, ", "))); err != nil {
 		return false, err
 	}
 	return cli.ReadYesNo(f, true)
@@ -159,7 +175,7 @@ func applyProfileForLaunch(cmd *exec.Cmd, agent string, m config.Model, cfg *con
 	selfHealAgentConfigContentTarget(agent, cmd.Dir)
 	rp, matched, perr := resolveLaunchProfile(agent, m, cfg, pp)
 	if perr != nil {
-		fmt.Fprintf(os.Stderr, "wt: profiles.toml: %v (profiles disabled for this launch)\n", perr)
+		fmt.Fprintf(os.Stderr, "wt: %s (profiles disabled for this launch)\n", pp.errText(perr))
 		return noop, nil
 	}
 	if !matched {
@@ -192,18 +208,12 @@ func resolveLaunchProfile(agent string, m config.Model, cfg *config.Config, pp *
 	if m.ID == "" || m.Native || cfg == nil {
 		return profiles.ResolvedProfile{}, false, nil
 	}
-	var store profiles.Store
-	var perr error
-	if pp != nil {
-		store, perr = pp.store, pp.loadErr
-		if perr == nil {
-			perr = pp.validateErr
-		}
-	} else {
-		store, perr = loadProfileStore()
-		if perr == nil {
-			perr = profiles.Validate(store, agentProfileMechanisms, agentRequiredMechanism)
-		}
+	if pp == nil {
+		return profiles.ResolvedProfile{}, false, nil
+	}
+	store, perr := pp.store, pp.loadErr
+	if perr == nil {
+		perr = pp.validateErr
 	}
 	if perr != nil {
 		return profiles.ResolvedProfile{}, false, perr

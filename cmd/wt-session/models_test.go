@@ -98,6 +98,12 @@ type fakeModelServer struct {
 	UsageCode string
 	// Candidates is what GET candidates answers.
 	Candidates modelapi.CandidateList
+	// Profiles is what GET profiles answers; nil answers an empty document
+	// (profiles_version 1, no text: a host with neither file). ProfilesCode,
+	// when set, answers it with a 404 carrying that code instead (an older
+	// server, which has no such endpoint, answers not_found).
+	Profiles     *modelapi.ProfileDoc
+	ProfilesCode string
 	// GatewayCodes are the statuses GET /v1/models (the gateway's model list)
 	// answers in order, 200 after them; GatewayStatus, when not 0, is what it
 	// answers once they are used up (a gateway that stays down).
@@ -187,6 +193,16 @@ func (f *fakeModelServer) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(f.Usage)
+	case "/control/v1/profiles":
+		if f.ProfilesCode != "" {
+			f.apiErr(w, http.StatusNotFound, f.ProfilesCode, modelapi.MsgNotFound)
+			return
+		}
+		doc := modelapi.ProfileDoc{ProfilesVersion: modelapi.ProfilesVersion, Problems: []string{}}
+		if f.Profiles != nil {
+			doc = *f.Profiles
+		}
+		_ = json.NewEncoder(w).Encode(doc)
 	case "/control/v1/candidates":
 		cl := f.Candidates
 		if cl.StaleSources == nil {

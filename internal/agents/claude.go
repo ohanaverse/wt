@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
 )
@@ -70,7 +71,7 @@ func (claudeDriver) Build(m config.Model, yolo bool, r Route) LaunchCmd {
 	// applied automatic profile appends its env after this (see
 	// profiles.ApplyEnvAndArgs), and the last entry wins, so a profile that
 	// sets one of these still overrides wt's value.
-	lc.ClearEnv = claudeSlotKeys()
+	lc.ClearEnv = agentcaps.ClaudeSlotKeys()
 	if r.Subscription {
 		// Header mode (#597): no ANTHROPIC_AUTH_TOKEN, so Claude Code keeps
 		// its own claude.ai login; an empty ANTHROPIC_API_KEY so a stray key
@@ -114,13 +115,10 @@ func (claudeDriver) Build(m config.Model, yolo bool, r Route) LaunchCmd {
 	return lc
 }
 
-// ProfileMechanisms declares which profile mechanisms claude accepts:
-// env (the attribution-header/thinking-token tweaks, and any override of the
-// ANTHROPIC_DEFAULT_*_MODEL variables wt itself sets on a single-model
-// launch), config_file (settings written to .claude/settings.local.json), and
-// config_defaults (the same settings, applied only where a leaf is absent).
+// ProfileMechanisms declares which profile mechanisms claude accepts: env,
+// config_file and config_defaults (the table and why: agentcaps).
 func (claudeDriver) ProfileMechanisms() []profiles.Mechanism {
-	return []profiles.Mechanism{profiles.MechanismEnv, profiles.MechanismConfigFile, profiles.MechanismConfigDefaults}
+	return agentcaps.ProfileMechanisms("claude")
 }
 
 // OneShotArgs runs a single prompt non-interactively and exits — used by

@@ -327,7 +327,7 @@ env = { WT_TEST_PROFILE_APPLIED = "1" }
 	cfg := &config.Config{Providers: []config.Provider{{ID: "ollama", Location: config.LocationLocal}}}
 	m := config.Model{ID: "ollama/x", ProviderID: "ollama", ModelName: "x"}
 	cmd := exec.Command("true")
-	if err := runAgentCmd(cmd, "claude", m, cfg, nil, runTail{}); err != nil {
+	if err := runAgentCmd(cmd, "claude", m, cfg, localPP(t), runTail{}); err != nil {
 		t.Fatalf("runAgentCmd() error = %v", err)
 	}
 	if !slices.Contains(cmd.Env, "WT_TEST_PROFILE_APPLIED=1") {
@@ -548,18 +548,11 @@ env = { WT_TEST_PROFILE_APPLIED = "1" }
 }
 
 // TestApplyProfileForLaunchUsesPrecomputedStoreWithoutReloading verifies a
-// non-nil pp is used directly instead of calling loadProfileStore() again
-// — newApp() already loaded and validated profiles.toml once at startup,
-// and applyProfileForLaunch used to always reload/re-validate it a second
-// time regardless. loadProfileStore is stubbed to fail the test if called
-// at all, so this only passes if pp's store is what actually got resolved.
+// non-nil pp is used directly and no file is read: the command's one read of
+// its profiles (profileSource) is what a launch applies. A profiles.toml on
+// disk that would not parse shows that it is never read.
 func TestApplyProfileForLaunchUsesPrecomputedStoreWithoutReloading(t *testing.T) {
-	oldLoad := loadProfileStore
-	loadProfileStore = func() (profiles.Store, error) {
-		t.Fatal("loadProfileStore() called despite a precomputed pp being supplied")
-		return profiles.Store{}, nil
-	}
-	t.Cleanup(func() { loadProfileStore = oldLoad })
+	writeProfilesTOML(t, "[[profiles\n")
 
 	oldConfirm := confirmProfile
 	confirmProfile = func(profiles.ResolvedProfile) (bool, error) { return true, nil }
@@ -1563,14 +1556,14 @@ func TestResolveLaunchProfileGuards(t *testing.T) {
 	if _, ok, err := resolveLaunchProfile("claude", m, nil, nil); ok || err != nil {
 		t.Errorf("nil cfg: (%v, %v), want no match", ok, err)
 	}
-	rp, ok, err := resolveLaunchProfile("claude", m, cfg, nil)
+	rp, ok, err := resolveLaunchProfile("claude", m, cfg, localPP(t))
 	if !ok || err != nil || rp.Empty() {
 		t.Errorf("matching store: (%+v, %v, %v), want a match", rp, ok, err)
 	}
-	oldLoad := loadProfileStore
-	loadProfileStore = func() (profiles.Store, error) { return profiles.Store{}, errors.New("bad toml") }
-	t.Cleanup(func() { loadProfileStore = oldLoad })
-	if _, ok, err := resolveLaunchProfile("claude", m, cfg, nil); ok || err == nil {
+	if _, ok, err := resolveLaunchProfile("claude", m, cfg, nil); ok || err != nil {
+		t.Errorf("no profile state: (%v, %v), want no match and no file read", ok, err)
+	}
+	if _, ok, err := resolveLaunchProfile("claude", m, cfg, &precomputedProfiles{loadErr: errors.New("bad toml")}); ok || err == nil {
 		t.Errorf("load error: (%v, %v), want the error", ok, err)
 	}
 }
@@ -1590,7 +1583,7 @@ env = { CLAUDE_CODE_MAX_CONTEXT_TOKENS = "100000" }
 `)
 	cfg := &config.Config{Providers: []config.Provider{{ID: "ollama", Location: config.LocationLocal}}}
 	m := config.Model{ID: "ollama/x", ProviderID: "ollama", ModelName: "x", HostContext: 262144, HostContextSource: "default"}
-	env := launchProfileWindowEnv("claude", m, cfg, nil)
+	env := launchProfileWindowEnv("claude", m, cfg, localPP(t))
 	if !slices.Equal(env, []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=100000"}) {
 		t.Fatalf("launchProfileWindowEnv = %v", env)
 	}
@@ -1620,7 +1613,7 @@ func TestCloudFirstAliasIsNotALocalLaunch(t *testing.T) {
 	local := modelapi.AliasTarget{ID: "omlx/l", ProviderID: "omlx", Location: "local", State: modelapi.StateRunning}
 	cloud.Order, local.Order = 1, 2
 	cloudFirst := alias("cloud", cloud, local)
-	if _, ok, err := resolveLaunchProfile("claude", catalog.ToModel(cloudFirst), cfg, nil); ok || err != nil {
+	if _, ok, err := resolveLaunchProfile("claude", catalog.ToModel(cloudFirst), cfg, localPP(t)); ok || err != nil {
 		t.Errorf("cloud-first alias: profile match (%v, %v), want none", ok, err)
 	}
 	if got := smokeTimeoutAt(catalog.FromWire(cloudFirst).Location, 0); got != smokeCloudTimeout {
@@ -1628,7 +1621,7 @@ func TestCloudFirstAliasIsNotALocalLaunch(t *testing.T) {
 	}
 	local.Order, cloud.Order = 1, 2
 	localFirst := alias("local", local, cloud)
-	if _, ok, err := resolveLaunchProfile("claude", catalog.ToModel(localFirst), cfg, nil); !ok || err != nil {
+	if _, ok, err := resolveLaunchProfile("claude", catalog.ToModel(localFirst), cfg, localPP(t)); !ok || err != nil {
 		t.Errorf("local-first alias: profile match (%v, %v), want the local profile", ok, err)
 	}
 	if got := smokeTimeoutAt(catalog.FromWire(localFirst).Location, 0); got != smokeLocalTimeout {
@@ -1647,7 +1640,7 @@ func TestApplyProfileForLaunchCarried(t *testing.T) {
 	confirmed := 0
 	confirmProfile = func(profiles.ResolvedProfile) (bool, error) { confirmed++; return true, nil }
 	t.Cleanup(func() { confirmProfile = oldConfirm })
-	rp, ok, err := resolveLaunchProfile("claude", m, cfg, nil)
+	rp, ok, err := resolveLaunchProfile("claude", m, cfg, localPP(t))
 	if !ok || err != nil {
 		t.Fatalf("resolve: (%v, %v)", ok, err)
 	}
@@ -1668,7 +1661,7 @@ func TestApplyProfileForLaunchCarried(t *testing.T) {
 		t.Errorf("confirmProfile called %d times on a carried answer; want 0", confirmed)
 	}
 	cmd = exec.Command("true")
-	if _, err := applyProfileForLaunchCarried(cmd, "claude", m, cfg, nil, nil, false, false); err != nil || confirmed != 1 || !slices.Contains(cmd.Env, "WT_TEST_PROFILE_APPLIED=1") {
+	if _, err := applyProfileForLaunchCarried(cmd, "claude", m, cfg, localPP(t), nil, false, false); err != nil || confirmed != 1 || !slices.Contains(cmd.Env, "WT_TEST_PROFILE_APPLIED=1") {
 		t.Errorf("no carry: err %v confirmed %d env %v; want the legacy resolve+confirm", err, confirmed, cmd.Env)
 	}
 }

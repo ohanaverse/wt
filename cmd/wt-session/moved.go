@@ -51,6 +51,15 @@ var movedCommands = []movedCommand{
 	{"token rotate", "token rotate"},
 	{"token status", "token status"},
 	{"token copy-to", "token copy-to"},
+	// The profile writes: the one copy of profiles.toml and
+	// slot-profiles.toml lives in the wt-model home, and sessions read it
+	// through the model server.
+	{"profile slots add", "profile slots add"},
+	{"profile slots set", "profile slots set"},
+	{"profile slots rm", "profile slots rm"},
+	{"profile slots repoint", "profile slots repoint"},
+	{"profile on", "profile on"},
+	{"profile off", "profile off"},
 }
 
 // movedError is the one wording of a command that moved to wt-model: exit 1, one line, nothing changed.
