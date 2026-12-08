@@ -109,6 +109,10 @@ type fakeModelServer struct {
 	// answers once they are used up (a gateway that stays down).
 	GatewayCodes  []int
 	GatewayStatus int
+	// PingVersion, PingCommit and PingEpoch are the build members the ping
+	// reports; empty and 0 are an older server's ping.
+	PingVersion, PingCommit string
+	PingEpoch               int
 
 	polls     map[string]int
 	jobs      map[string]*modelapi.Problem
@@ -184,7 +188,7 @@ func (f *fakeModelServer) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = w.Write([]byte(`{"data":[]}`))
 	case "/control/v1/ping":
-		_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: f.APIMajor, Schema: f.Schema, Server: "wt-model", SubscriptionPassthrough: f.Passthrough, TLSOff: f.TLSOff})
+		_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: f.APIMajor, Schema: f.Schema, Server: "wt-model", SubscriptionPassthrough: f.Passthrough, TLSOff: f.TLSOff, Version: f.PingVersion, Commit: f.PingCommit, Epoch: f.PingEpoch})
 	case "/control/v1/catalog":
 		_ = json.NewEncoder(w).Encode(modelapi.Catalog{Schema: f.Schema, Generated: f.Generated, Providers: f.Providers, Rows: f.Rows, Pricing: f.Pricing, Scores: f.Scores})
 	case "/control/v1/usage":

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
@@ -19,11 +20,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/spf13/cobra"
 )
-
-// version is set at build time via -ldflags, as wt's is:
-//
-//	go build -ldflags "-X main.version=1.2.3" ./cmd/wt-model
-var version = "0.1.0"
 
 // serveRuntime holds the per-call seams of the commands: tests pass a scratch
 // store. Record is where serve keeps its runtime record (serve.json).
@@ -56,13 +52,13 @@ func rootCmdOver(mk depsFactory, h *host, rt serveRuntime) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "wt-model",
 		Short:         "Serve wt's models and administer the registry, routes and this machine's setup",
-		Version:       version,
+		Version:       buildinfo.Current().String(),
 		SilenceErrors: true,
 	}
 	root.SetVersionTemplate("wt-model {{.Version}}\n")
 	// One host config for the whole tree: every admin command reads the
 	// registry through the same h.
-	root.AddCommand(serveCmd(mk, rt, h), litellmCmd(h), modelCmd(h, rt.Record), setupCmd(h, rt.Record), servedCmd(h), warmCmd(h), cloudSyncCmd(h), stopCmd(h, rt.Record), tokenCmd(h, rt.Record), restartCmd(h, rt.Record), aliasCmd(h, rt.Record), gatewayCmd(h), usageCmd(h), identityCmd(h), profileCmd(h))
+	root.AddCommand(serveCmd(mk, rt, h), litellmCmd(h), modelCmd(h, rt.Record), setupCmd(h, rt.Record), servedCmd(h), warmCmd(h), cloudSyncCmd(h), stopCmd(h, rt.Record), tokenCmd(h, rt.Record), restartCmd(h, rt.Record), aliasCmd(h, rt.Record), gatewayCmd(h), usageCmd(h), identityCmd(h), versionCmd(), updateCmd(h, rt.Record), profileCmd(h))
 	silenceUsageOnError(root)
 	return root
 }

@@ -14,6 +14,19 @@ import (
 	"testing"
 )
 
+// TestOldPingStillDecodes pins that a ping from a server that predates the
+// build and epoch fields decodes with zero values, which is how a client
+// recognizes an older server.
+func TestOldPingStillDecodes(t *testing.T) {
+	var p Ping
+	if err := json.Unmarshal([]byte(`{"api_major":1,"schema":3,"server":"wt-model"}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Version != "" || p.Commit != "" || p.Epoch != 0 {
+		t.Errorf("old ping = %+v", p)
+	}
+}
+
 // TestFixtureMatchesTypes checks that every member of the contract fixture
 // docs/contracts/model-api.sample.json decodes strictly into its wire type and
 // re-marshals to the same JSON. It matters because the fixture is the one

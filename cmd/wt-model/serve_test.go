@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
@@ -385,8 +386,9 @@ func TestAnnounceLine(t *testing.T) {
 // TestVersionFlag pins S6: --version prints "wt-model <version>" and succeeds.
 func TestVersionFlag(t *testing.T) {
 	out, err := run(t, "--version")
-	if err != nil || out != "wt-model "+version+"\n" {
-		t.Errorf("--version = %q, %v, want %q", out, err, "wt-model "+version+"\n")
+	want := "wt-model " + buildinfo.Current().String() + "\n"
+	if err != nil || out != want {
+		t.Errorf("--version = %q, %v, want %q", out, err, want)
 	}
 }
 

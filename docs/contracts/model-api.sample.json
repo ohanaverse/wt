@@ -1,5 +1,5 @@
 {
-  "ping": {"api_major": 1, "schema": 3, "server": "wt-model", "subscription_passthrough": true, "tls_off": "certificate expired 2026-11-01"},
+  "ping": {"api_major": 1, "schema": 3, "server": "wt-model", "subscription_passthrough": true, "tls_off": "certificate expired 2026-11-01", "version": "v0.1.0-5-gabcdef1", "commit": "abcdef1234567890abcdef1234567890abcdef12", "epoch": 1},
   "catalog": {
     "schema": 3,
     "generated": "2026-11-15T10:00:00Z",

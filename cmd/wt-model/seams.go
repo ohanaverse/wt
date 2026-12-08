@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/hoststop"
@@ -26,9 +27,11 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/selfupdate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/spf13/cobra"
 )
 
 // seams are the hooks of wt-model's admin commands, carried per call on the
@@ -78,6 +81,13 @@ type seams struct {
 	// itself and returns cli.ErrNoTerminal with no terminal), so piped input
 	// can never authorise it. testHost refuses it unanswered.
 	confirmChange func(question string) (bool, error)
+	// updateEnv builds the Env of one `wt-model update` run (selfupdate.RealEnv
+	// in a real run); updateRoot is the checkout this binary was built in;
+	// offerRestart offers `wt-model restart` after a successful update.
+	// testHost fails all three closed.
+	updateEnv    func(cmd *cobra.Command, yes bool) selfupdate.Env
+	updateRoot   func() string
+	offerRestart func(cmd *cobra.Command, rec servestate.Store) error
 	// confirmProfileImport asks before `wt-model profile import` copies the
 	// session-side profile files into the wt-model home: the y/N prompt on
 	// the controlling terminal (realConfirmRemove; cli.ErrNoTerminal with no
@@ -291,6 +301,9 @@ func newHost() *host {
 	h.confirmChange = h.realConfirmRemove
 	h.confirmProfileImport = h.realConfirmRemove
 	h.serviceEnv = h.setupEnv
+	h.updateEnv = h.realUpdateEnv
+	h.updateRoot = func() string { return buildinfo.Current().RepoRoot }
+	h.offerRestart = h.realOfferRestart
 	h.confirmCloudSync = h.promptCloudSync
 	h.ollamaCLI = h.realOllamaCLI
 	h.stopSessions = func() map[string]int { return nil }

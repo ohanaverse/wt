@@ -66,7 +66,7 @@ func TestBothBinariesReportTheSameVersion(t *testing.T) {
 	want := ""
 	for _, name := range []string{"wt-session", "wt"} {
 		out := filepath.Join(dir, name)
-		build := exec.Command("go", "build", "-ldflags", "-X main.version=9.9.9", "-o", out, ".")
+		build := exec.Command("go", "build", "-ldflags", "-X github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo.Version=9.9.9", "-o", out, ".")
 		if b, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("go build %s: %v\n%s", name, err, b)
 		}

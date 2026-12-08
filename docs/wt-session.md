@@ -85,6 +85,7 @@ importer over ssh. The host commands are described in
 | `WT_MODEL_TOKEN_FILE` | `token_file` (and `WT_MODEL_TOKEN`) |
 | `WT_MODEL_CA_FILE` | `ca_file`; a relative path here is taken from the current directory (you typed it in your shell), and an empty value is the same as unset |
 | `WT_MODEL_TOKEN` | the token itself, as a literal; used when `WT_MODEL_TOKEN_FILE` is unset, and wins over `token_file` |
+| `WT_NO_VERSION_WARN` | any non-empty value silences the build-difference warning (see [Client and server builds](#client-and-server-builds)); it overrides no setting |
 
 The environment wins over the file, highest first: `WT_MODEL_URL`, then
 `WT_MODEL_TOKEN_FILE`, then `WT_MODEL_TOKEN`.
@@ -239,6 +240,28 @@ instead, since the server no longer speaks TLS.
 For claude and pi over an `https://` gateway with `ca_file` set, wt also sets
 `NODE_EXTRA_CA_CERTS` to the `ca_file` path, so the agent trusts the same
 certificate ([claude-wt.md](wt-agents/claude-wt.md#authentication--credentials)).
+
+## Client and server builds
+
+When the server's ping reports a build that differs from this client's, wt
+prints one line on stderr, once per process, from every command that asks the
+model server (launches, TUI picker launches included, `wt smoke`,
+`wt start|stop`, `wt job`, `wt usage`, `wt model list --server`), from the ping it already
+has (no extra request; nothing when the ping failed, the server reports no
+version and no differing epoch, the client build is unstamped, or no model
+server is configured). A different commit says to run `wt update`; a server
+whose compatibility epoch the client lacks says so more strongly:
+
+```
+wt: warning: the model server runs v1.4-2-g0123456789ab, a different build than this client; update with 'wt update' (client) and 'wt-model update' (server)
+wt: warning: this client and the model server (v1.5, epoch 2) are incompatible; run 'wt update' (client) and 'wt-model update' (server) before relying on it
+```
+
+(Illustrative versions.) The server's version and commit are cleaned before
+they are printed (control and escape bytes dropped, line breaks folded to a
+space), so the line stays one line. Stdout is never touched, so `--json`
+output stays valid. Set `WT_NO_VERSION_WARN` to any non-empty value to
+silence it; `wt version` shows the comparison on demand.
 
 ## Claude subscription (header mode)
 
@@ -430,6 +453,32 @@ These run with no model server configured:
 - `wt profile list|status`, `wt profile slots usage`; `wt profile on|off` and `wt profile slots add|set|rm|repoint` are pointers to `wt-model profile`;
 - `wt litellm status|set` (the proxy pair's twins, below), and every
   pointer to a command that moved to `wt-model` (below).
+
+## wt version
+
+`wt version [--json]` prints this client's build (`wt <version> (<commit>, <date>)`,
+the same text as `wt --version`), then asks the configured model server for
+its build through the ping alone and says whether they match. It starts no
+client session, registers nothing and never opens the first-run mode screen:
+native mode, or no mode chosen, is "no server" and only the client line
+prints (exit 0).
+
+Exit 0 whatever the comparison says (a different build, an epoch mismatch, a
+server that "does not report a version", an unstamped build are information),
+1 when a configured server cannot be asked (the error names the reason).
+`--json` prints `{"version":1,"client":{version,commit,built},"server":{version,commit,epoch}|null,"result":R,"message":"…"}`
+with `result` one of `match`, `builds_differ`, `epoch_differs`, `not_reported`,
+`unknown`, `no_server`, `unreachable` (`server` is null for the last two).
+
+## wt update
+
+`wt update [--check] [--yes] [--ref REF]` rebuilds and reinstalls wt, wt-session and
+wt-model from the checkout this binary was built in (`make -C <checkout>
+install-all`); `--check` changes nothing. With no usable checkout (a client
+installed by `install.sh`) it downloads and runs that ref's `install.sh` after
+asking (`--check` compares the stamped commit with the ref's head; exit 0 for
+current and for available alike, so read the `Update available` line).
+Reference: [wt-update.md](wt-update.md).
 
 ## wt token import
 

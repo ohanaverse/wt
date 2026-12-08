@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
@@ -126,6 +127,51 @@ func TestPingReportsAPIMajor(t *testing.T) {
 	}
 	if p.APIMajor != modelapi.APIMajor || p.Schema != modelapi.SchemaVersion {
 		t.Errorf("ping = %+v", p)
+	}
+}
+
+// pingRaw serves one ping from a server built with the given build and
+// returns the raw body, so a test can check both the decoded fields and the
+// keys that are absent.
+func pingRaw(t *testing.T, b buildinfo.Info) []byte {
+	t.Helper()
+	srv, err := NewServer(Options{Listen: "127.0.0.1:0", Token: "t", IdleGrace: time.Minute, Build: b},
+		(&fakeLife{}).deps(serverCfg()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/control/v1/ping", nil)
+	req.Header.Set("Authorization", "Bearer t")
+	srv.Handler().ServeHTTP(rec, req)
+	return rec.Body.Bytes()
+}
+
+// TestPingReportsBuildAndEpoch pins that the ping carries the server's build
+// version and commit and the compatibility epoch, so a client can tell a
+// stale wt-model from a current one without a schema bump.
+func TestPingReportsBuildAndEpoch(t *testing.T) {
+	var p modelapi.Ping
+	if err := json.Unmarshal(pingRaw(t, buildinfo.Info{Version: "v-abc", Commit: "abcdef1234567890"}), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Version != "v-abc" || p.Commit != "abcdef1234567890" || p.Epoch != modelapi.ClientServerEpoch {
+		t.Errorf("ping = %+v", p)
+	}
+}
+
+// TestPingOmitsUnknownBuild pins that an unstamped build leaves version and
+// commit out of the ping (never the word "unknown") while the epoch, which
+// does not depend on the build, is still sent.
+func TestPingOmitsUnknownBuild(t *testing.T) {
+	b := pingRaw(t, buildinfo.Info{Version: "unknown", Commit: "deadbeef"})
+	for _, k := range []string{`"version"`, `"commit"`} {
+		if bytes.Contains(b, []byte(k)) {
+			t.Errorf("ping %s carries %s for an unknown build", b, k)
+		}
+	}
+	if !bytes.Contains(b, []byte(`"epoch"`)) {
+		t.Errorf("ping %s lacks epoch", b)
 	}
 }
 

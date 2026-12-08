@@ -24,6 +24,15 @@ const (
 	// absent there) as well as one newer. Schema 3 replaced the tier fields
 	// of a row and a candidate with the score_* fields.
 	SchemaVersion = 3
+	// ClientServerEpoch is the compatibility epoch of the session client and
+	// the model server. Raise it by one in any change that needs both sides
+	// updated and does not already raise APIMajor or SchemaVersion; a client
+	// and a server whose epochs differ are out of step. The ping carries it
+	// (an older server omits it, read as 0). While it is 1, an absent epoch
+	// is not judged; when ClientServerEpoch is raised above 1, change the
+	// `p.Epoch != 0` guard in versioncheck.Compare to treat 0 as differing
+	// (a server that predates epochs cannot speak the new epoch's API).
+	ClientServerEpoch = 1
 )
 
 // Ping is the reply to the server's liveness/version probe.
@@ -41,6 +50,12 @@ type Ping struct {
 	// 2026-11-01", "certificate not valid until …"), a date, never
 	// certificate bytes. A client then knows its connection is plain http.
 	TLSOff string `json:"tls_off,omitempty"`
+	// Version and Commit identify the server's build; both are omitted for an
+	// unstamped (unknown) build and by an older server.
+	Version string `json:"version,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+	// Epoch is the server's ClientServerEpoch; omitted by an older server.
+	Epoch int `json:"epoch,omitempty"`
 }
 
 // Price is a model's per-token price, in the unit config.PriceInForce uses.

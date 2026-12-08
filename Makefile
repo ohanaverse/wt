@@ -21,11 +21,44 @@ help:                   # Show available targets
 BINDIR := $(HOME)/.local/bin
 SRCDIR := bin
 
+# Build identity stamped into every binary (internal/buildinfo). Every git call
+# tolerates no .git (a tarball build): then LOCAL_AI_COMMIT, from install.sh,
+# stands in, and with neither the binary reports "unknown".
+BUILDINFO := github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo
+# git is trusted only when wt/'s own repository holds it (its toplevel is wt/'s parent): a
+# tarball unpacked inside another repository (HOME as a dotfiles repo) must not take that
+# repository's describe, commit or root.
+GIT_ROOT := $(shell top=$$(git rev-parse --show-toplevel 2>/dev/null) && [ "$$top" = "$$(cd .. && pwd -P)" ] && printf '%s' "$$top" || true)
+# Both paths abbreviate a commit to 12 characters (git describe's g<sha> and LOCAL_AI_COMMIT's prefix).
+GIT_DESCRIBE := $(if $(GIT_ROOT),$(shell git describe --tags --always --dirty --abbrev=12 2>/dev/null || true))
+GIT_COMMIT := $(if $(GIT_ROOT),$(shell git rev-parse HEAD 2>/dev/null || true))
+BUILD_VERSION := $(or $(GIT_DESCRIBE),$(shell printf '%.12s' '$(LOCAL_AI_COMMIT)'))
+BUILD_COMMIT := $(or $(GIT_COMMIT),$(LOCAL_AI_COMMIT))
+BUILD_DATE := $(shell date -u +%Y-%m-%d)
+# go splits -ldflags on spaces, so each -X value is single-quoted (a path with a space survives);
+# a value holding a single quote is left out of the stamp. The flags travel in the environment
+# ("$$WT_LDFLAGS" in the recipes) so the shell never re-reads them. xflag takes the variable's
+# NAME and expands it inside, so a value holding a comma is not cut at it by $(call).
+SQ := '
+xflag = $(if $(findstring $(SQ),$($(2))),,-X $(SQ)$(BUILDINFO).$(1)=$($(2))$(SQ))
+export WT_LDFLAGS := $(call xflag,Version,BUILD_VERSION) $(call xflag,Commit,BUILD_COMMIT) \
+	$(call xflag,Built,BUILD_DATE) $(call xflag,Ref,LOCAL_AI_REF)
+# RepoRoot is stamped only by `build` (make install / install-all): `wt update` on such a build
+# updates from its checkout. A client (`build-client`: make install-client, install.sh) carries
+# none, so it updates by re-running install.sh into the directory it runs from, never with a
+# whole-machine install-all.
+# The stamp names the primary checkout (the parent of the shared .git directory), not a linked
+# worktree: this repo works in .worktrees/, and a stamped worktree is gone once its PR merges,
+# which would leave `wt update` and `wt-model update` with no checkout. Empty (no stamp) when the
+# shared git directory is not named .git (a bare repository).
+STAMP_ROOT := $(if $(GIT_ROOT),$(shell c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ "$$(basename "$$c")" = .git ] && dirname "$$c" || true))
+export WT_LDFLAGS_ROOT := $(call xflag,RepoRoot,STAMP_ROOT)
+
 build:                  # Build wt-session, wt (a copy of it) and wt-model
 	@echo "Building wt-session, wt and wt-model..."
-	go build -o bin/wt-session ./cmd/wt-session
+	go build -ldflags "$$WT_LDFLAGS $$WT_LDFLAGS_ROOT" -o bin/wt-session ./cmd/wt-session
 	cp bin/wt-session bin/wt
-	go build -o bin/wt-model ./cmd/wt-model
+	go build -ldflags "$$WT_LDFLAGS $$WT_LDFLAGS_ROOT" -o bin/wt-model ./cmd/wt-model
 ifeq ($(shell uname -s),Darwin)
 	@# Re-seal the ad-hoc code signature so AMFI doesn't SIGKILL the binary
 	@# on launch (a stale/drifted linker signature is rejected with
@@ -37,7 +70,15 @@ endif
 	@echo "Built bin/wt-session, bin/wt (the same binary) and bin/wt-model"
 
 install: build          # Build then install scripts to ~/.local/bin/
-	cp -r $(SRCDIR)/* $(BINDIR)/
+	mkdir -p "$(BINDIR)"
+	@# Remove before copying, as install-client does: `wt update` runs this from the
+	@# installed binary, and rewriting a running executable in place gets the process
+	@# killed (AMFI on macOS) or fails with "Text file busy" (Linux). A new inode avoids both.
+	@for f in $(SRCDIR)/*; do \
+		f=$$(basename "$$f"); \
+		rm -f "$(BINDIR)/$$f" || exit 1; \
+		cp "$(SRCDIR)/$$f" "$(BINDIR)/$$f" || exit 1; \
+	done
 	chmod +x $(BINDIR)/*-wt
 ifeq ($(shell uname -s),Darwin)
 	@# The cp above leaves the copied binary with a signature AMFI rejects
@@ -54,7 +95,7 @@ endif
 
 build-client:           # Build wt-session and wt (a copy of it); never wt-model
 	@echo "Building wt-session and wt..."
-	go build -o bin/wt-session ./cmd/wt-session
+	go build -ldflags "$$WT_LDFLAGS" -o bin/wt-session ./cmd/wt-session
 	cp bin/wt-session bin/wt
 ifeq ($(shell uname -s),Darwin)
 	@# Same re-seal as `build`: AMFI rejects a stale linker signature.

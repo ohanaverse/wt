@@ -8,7 +8,7 @@
 # the Makefile use, stub go/uname/codesign, fake agents. It never touches the real ~/.local, ~/.claude,
 # ~/.agents or ~/.codex.
 #
-# Cases: happy (Linux aarch64), amd64, darwin, xcode (Command Line Tools), platform, prereq, badref,
+# Cases: happy (Linux aarch64), commit and badcommit (the LOCAL_AI_COMMIT stamp), amd64, darwin, xcode (Command Line Tools), platform, prereq, badref,
 # notree, upgrade, flags, agents, path, truncated (every prefix of the last line), srcguard, tmpenv,
 # gocache (Go's caches beside the source tree), wtmodel, optval (an option where a value belongs),
 # the Go toolchain download (oldgo, nogo, badsum, reuse, stale, gotwo/gothree for the go.mod version
@@ -20,7 +20,7 @@
 # When run from `make test-all`, make's own variables would otherwise reach the inner make; a caller's
 # exported PREFIX/AGENTS would leak into the Makefile's `?=` defaults.
 unset MAKEFLAGS MFLAGS MAKELEVEL GNUMAKEFLAGS PREFIX AGENTS
-unset LOCAL_AI_REF LOCAL_AI_PREFIX LOCAL_AI_SRC LOCAL_AI_AGENTS LOCAL_AI_TARBALL_URL LOCAL_AI_GO_BASE
+unset LOCAL_AI_REF LOCAL_AI_PREFIX LOCAL_AI_SRC LOCAL_AI_AGENTS LOCAL_AI_TARBALL_URL LOCAL_AI_GO_BASE LOCAL_AI_COMMIT
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 real_tar=$(command -v tar) || { echo "test-install-sh: tar not on PATH" >&2; exit 2; }
@@ -44,14 +44,17 @@ make_tools() {
     local dir=$1; shift
     local t skip s
     mkdir -p "$dir"
+    # printf and date: wt/Makefile's $(shell printf ...) and $(shell date ...) run them without a
+    # shell (make execs a simple command directly), so they must be files on PATH, as on any machine.
     for t in sh cp rm mkdir chmod mv cmp tr sed awk grep head sort cat dirname basename find ls ln env \
-        curl tar gzip gunzip mktemp wc make rmdir sha256sum shasum; do
+        curl tar gzip gunzip mktemp wc make rmdir printf date sha256sum shasum; do
         skip=0
         for s in "$@"; do [ "$s" = "$t" ] && skip=1; done
         [ "$skip" = 1 ] && continue
         # A machine has one of the two checksum tools, not necessarily both.
         case $t in (sha256sum|shasum) command -v "$t" > /dev/null 2>&1 || continue ;; esac
-        p=$(command -v "$t") || { echo "test-install-sh: $t not found" >&2; exit 2; }
+        # type -P: the file, never a shell builtin of the same name (printf).
+        p=$(type -P "$t") || { echo "test-install-sh: $t not found" >&2; exit 2; }
         ln -s "$p" "$dir/$t"
     done
     # Stub go: `build -o X ...` writes a stub program to X; `version` prints a version line.
@@ -281,6 +284,26 @@ case $out in (*"remote-model-server.token"*) ;; (*) fail "happy: next steps do n
 # The next steps give the --remote-wt hint with this run's prefix, and why (ssh's non-login PATH).
 case $out in (*"--remote-wt $p/wt"*) ;; (*) fail "happy: next steps do not name --remote-wt $p/wt: $out" ;; esac
 case $out in (*"ssh's non-login PATH on this machine may not include $p)"*) ;; (*) fail "happy: next steps do not give the ssh non-login PATH reason with the prefix $p: $out" ;; esac
+
+# --- commit: a hex LOCAL_AI_COMMIT from the environment is stamped (Commit in full, Version as its
+# first 12 characters, as git describe --abbrev=12 abbreviates); a non-hex one is ignored as unset and
+# the install still succeeds. The stub go builds no real binary, so the -X flags it was given (its log)
+# stand in for the stamped --version. Neither client build stamps RepoRoot (only `make install` does).
+commit_sha=0123456789abcdef0123456789abcdef01234567
+setup_case commit "claude"
+run_sh commit "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    LOCAL_AI_COMMIT="$commit_sha"
+[ "$(rc_of commit)" = 0 ] || fail "commit: exit $(rc_of commit): $(out_of commit)"
+grep -q "buildinfo.Version=${commit_sha:0:12}' " "$scratch/commit/go.log" || fail "commit: Version is not the commit's first 12 characters: $(grep '^build' "$scratch/commit/go.log")"
+grep -q "buildinfo.Commit=$commit_sha'" "$scratch/commit/go.log" || fail "commit: Commit is not the full sha: $(grep '^build' "$scratch/commit/go.log")"
+if grep -q 'RepoRoot=' "$scratch/commit/go.log"; then fail "commit: a client build stamped RepoRoot: $(grep '^build' "$scratch/commit/go.log")"; fi
+setup_case badcommit "claude"
+# shellcheck disable=SC2016 # the $( ) is the payload: make must never see it
+run_sh badcommit "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_a" \
+    LOCAL_AI_COMMIT='abc$(shell mkdir pwned) x'
+[ "$(rc_of badcommit)" = 0 ] || fail "badcommit: a non-hex LOCAL_AI_COMMIT failed the install: exit $(rc_of badcommit): $(out_of badcommit)"
+if grep -q "buildinfo.Commit=[^']\\|buildinfo.Version=[^']" "$scratch/badcommit/go.log"; then fail "badcommit: a non-hex LOCAL_AI_COMMIT was stamped: $(grep '^build' "$scratch/badcommit/go.log")"; fi
+[ ! -e "$scratch/badcommit/home/.local/share/local-ai-setup/wt/pwned" ] && [ ! -e "$scratch/badcommit/home/.local/share/local-ai-setup/pwned" ] || fail "badcommit: make expanded the LOCAL_AI_COMMIT payload"
 
 # --- amd64: x86_64 maps to amd64.
 setup_case amd64 "claude"

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
@@ -475,7 +476,8 @@ func TestFixtureRowsAgreeWithServerRules(t *testing.T) {
 	// The fixture's ping shows the mode on and TLS off on its certificate's
 	// dates (both fields are omitted otherwise).
 	srv, err := NewServer(Options{Listen: "127.0.0.1:0", Token: "t", IdleGrace: time.Minute, SubscriptionPassthrough: true,
-		TLSOff: "certificate expired 2026-11-01"}, (&fakeLife{}).deps(serverCfg()))
+		TLSOff: "certificate expired 2026-11-01",
+		Build:  buildinfo.Info{Version: "v0.1.0-5-gabcdef1", Commit: "abcdef1234567890abcdef1234567890abcdef12"}}, (&fakeLife{}).deps(serverCfg()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
@@ -505,6 +506,7 @@ func serverOptions(listen, token string, idle time.Duration, upstream *url.URL, 
 		ErrorLog:                errLog,
 		TLS:                     st.Config,
 		TLSOff:                  st.Off,
+		Build:                   buildinfo.Current(),
 	}
 }
 

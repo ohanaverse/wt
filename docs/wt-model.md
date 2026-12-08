@@ -1096,6 +1096,25 @@ Once the new server runs, sessions stop reading their own files: until the
 import, every session loses its slot-profile rows and automatic profiles,
 with only the note that the local files are ignored.
 
+## `wt-model version`
+
+`wt-model version [--json]` prints this binary's build and the client-server
+compatibility epoch its ping reports (the same values `wt version` compares
+against). It reads nothing from the machine and starts nothing. `--json`
+prints `{"version":1,"build":{version,commit,built},"epoch":N}`. Exit 0.
+`wt-model --version` still prints the build line alone.
+
+## `wt-model update`
+
+`wt-model update [--check] [--yes]` updates this machine from the repo checkout
+the binary was built in: `make -C <checkout> install-all`. After a successful
+update on a terminal it offers `wt-model restart` (its own plan and question,
+naming live client sessions), because the running server keeps the old binary
+until restarted; with no terminal it says to run `wt-model restart`. Full
+reference, exit codes and `--check`: [wt-update.md](wt-update.md). With no
+usable checkout it exits 1: this build records no checkout, so an
+update needs the checkout (`wt update` has the repo-less path, for `wt` alone).
+
 ## `wt-model gateway`
 
 ```text

@@ -14,12 +14,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/sessioneditor"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/versioncheck"
 )
 
 // modelSession is the client session's handle on the model server: the client
@@ -40,6 +42,23 @@ type modelSession struct {
 	// tlsOffNoted makes the tls_off note (decision 2) print once per
 	// session, whichever of openModels and the guard reads the ping first.
 	tlsOffNoted sync.Once
+	// versionNoted makes the build-difference warning print once per session.
+	versionNoted sync.Once
+}
+
+// noteVersion prints the one-line warning when the server's build differs from
+// this client's (versioncheck), at most once per session, to w (stderr: never
+// stdout). It adds no request: p is the ping the caller already has. The env
+// WT_NO_VERSION_WARN, when non-empty, silences it.
+func (ms *modelSession) noteVersion(w io.Writer, p modelapi.Ping) {
+	if os.Getenv("WT_NO_VERSION_WARN") != "" {
+		return
+	}
+	line := versioncheck.Compare(buildinfo.Current(), p).Warning()
+	if line == "" {
+		return
+	}
+	ms.versionNoted.Do(func() { fmt.Fprintln(w, line) })
 }
 
 // noteTLSOff prints decision 2's one note when the server's ping says its
@@ -104,6 +123,7 @@ func (a *app) openModels(ctx context.Context, still string) (*modelSession, erro
 		return nil, modelclient.Still(pingHint(err, ms), still)
 	}
 	ms.noteTLSOff(osStderr, p)
+	ms.noteVersion(osStderr, p)
 	a.models = ms
 	return a.models, nil
 }

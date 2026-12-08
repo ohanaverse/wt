@@ -135,6 +135,10 @@ Details and pinned tests: [docs/internals/local-models.md](docs/internals/local-
 
 `cmd/wt-session/model_cmds.go` (`wt start`, `wt stop <model>`; a provider or `--all` is a pointer) and `cmd/wt-model/stop.go` (`wt-model stop <provider>|--all`); [docs/wt-start-stop.md](docs/wt-start-stop.md); code notes: [docs/internals/local-models.md](docs/internals/local-models.md#startstop-wt-start-wt-stop).
 
+## Version and update
+
+`internal/buildinfo` is the one reading of the stamped build (`Version`, `Commit`, `Built`, `RepoRoot`, `Ref`, set by `-ldflags -X` in `wt/Makefile`), `internal/versioncheck` the one comparison, and `internal/selfupdate` the update (`RunCheckout` for a checkout, `RunClient` for a machine with none): it runs no VCS command, holds no package state and does every effect through `selfupdate.Env`'s per-call funcs. A ref is validated (`ValidRef`) before it reaches a URL or an environment variable. [docs/wt-update.md](docs/wt-update.md).
+
 ## Guard, init seeding, sessions
 
 - `internal/guard` manages the `block-main-commit` hook (v2 blocks commits to `main`/`master` anywhere, and commits on any named branch in the primary checkout, where `--absolute-git-dir` equals the physical `--git-common-dir`; a detached HEAD and linked worktrees are allowed; the message names `wt restore-root` and `wt -W <name>`; `Install` is idempotent, appends, and upgrades a v1 hook in place, keeping a preserved tail, which `Check` already reports Installed and `Uninstall` removes; the upgrade prints the same first-install line; `git rev-parse --git-common-dir` covers all worktrees). A first-time install prints `wt: installed the block-main-commit hook (--no-guard to skip)` on stderr on every install path (launch-time and `wt --init`); a hook already present is silent.

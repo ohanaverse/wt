@@ -89,6 +89,41 @@ check_prereqs() {
     fi
 }
 
+# learn_commit TARBALL -> sets LOCAL_AI_COMMIT to the full sha of the fetched source, or leaves it
+# empty. It is only stamped into the build as its identity, so a failure never fails the install.
+# codeload names the tarball top directory local-ai-setup-<sha> only for a commit ref; for a tag
+# or a branch it is local-ai-setup-<tag or branch>, and then one API call asks for the sha.
+learn_commit() {
+    local top sha
+    LOCAL_AI_COMMIT=${LOCAL_AI_COMMIT:-}
+    # A value from the environment reaches make's command line and the build stamp: anything but
+    # hex digits is ignored, as if unset (never a failed install).
+    case "$LOCAL_AI_COMMIT" in
+        (*[!0-9a-fA-F]*) LOCAL_AI_COMMIT="" ;;
+    esac
+    [ -n "$LOCAL_AI_COMMIT" ] && return 0
+    top=$(tar -tzf "$1" < /dev/null 2> /dev/null | awk 'NR==1 {print; exit}') || top=""
+    sha=${top%%/*}
+    sha=${sha##*-}
+    case "$sha" in
+        (*[!0-9a-f]*|"") sha="" ;;
+    esac
+    if [ "${#sha}" -ne 40 ]; then
+        sha=""
+        # A custom LOCAL_AI_TARBALL_URL (tests, mirrors) has no GitHub ref to ask about.
+        if [ -z "${LOCAL_AI_TARBALL_URL:-}" ]; then
+            sha=$(curl -fsSL --max-time 10 -H 'Accept: application/vnd.github.sha' \
+                "https://api.github.com/repos/ohanaverse/local-ai-setup/commits/$LOCAL_AI_REF" < /dev/null 2> /dev/null) || sha=""
+            case "$sha" in
+                (*[!0-9a-f]*|"") sha="" ;;
+            esac
+            [ "${#sha}" -eq 40 ] || sha=""
+        fi
+    fi
+    LOCAL_AI_COMMIT=$sha
+    return 0
+}
+
 # fetch_source -> downloads the ref's tarball and replaces LOCAL_AI_SRC with it. The download is
 # untrusted data: it is extracted into a fresh empty directory, nothing in it is run, and the old
 # tree is replaced only after the download and the extraction both succeeded.
@@ -103,6 +138,7 @@ fetch_source() {
 
     printf 'Downloading %s\n' "$url"
     curl -fsSL --retry 3 -o "$tarball" "$url" < /dev/null || die "download failed: $url"
+    learn_commit "$tarball"
     mkdir "$extract" || die "cannot create $extract"
     tar -xzf "$tarball" -C "$extract" --strip-components=1 < /dev/null \
         || die "the download is not a tar.gz of a source tree: $url"
@@ -275,7 +311,7 @@ run_make() {
     GOCACHE="$LOCAL_AI_CACHE/build"
     GOFLAGS="${GOFLAGS:+$GOFLAGS }-modcacherw"
     export GOTOOLCHAIN GOMODCACHE GOCACHE GOFLAGS
-    make -C "$LOCAL_AI_SRC" install-client PREFIX="$LOCAL_AI_PREFIX" AGENTS="$LOCAL_AI_AGENTS" < /dev/null \
+    make -C "$LOCAL_AI_SRC" install-client LOCAL_AI_COMMIT="$LOCAL_AI_COMMIT" LOCAL_AI_REF="$LOCAL_AI_REF" PREFIX="$LOCAL_AI_PREFIX" AGENTS="$LOCAL_AI_AGENTS" < /dev/null \
         || die "make install-client failed (see the output above)"
 }
 

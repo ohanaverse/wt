@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
@@ -21,11 +22,6 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
 	"github.com/spf13/cobra"
 )
-
-// version is set at build time via -ldflags:
-//
-//	go build -ldflags "-X main.version=1.2.3" ./cmd/wt-session
-var version = "0.1.0"
 
 // tuiRun is the entry point for the interactive TUI. It is a package-level
 // variable so tests can stub it (see TestWorktreeWithAgentWithoutModelShowsModelPicker)
@@ -417,7 +413,7 @@ func rootCmdWith(h hooks) *cobra.Command {
 			}
 
 			if showVersion {
-				fmt.Println("wt", version)
+				fmt.Println("wt", buildinfo.Current().String())
 				return nil
 			}
 
@@ -661,7 +657,7 @@ func rootCmdWith(h hooks) *cobra.Command {
 	cmd.Flags().Bool("check-guard", false, "Check if the main guard is installed and exit")
 	cmd.Flags().Bool("no-guard", false, "Uninstall the main guard and exit")
 
-	cmd.AddCommand(removedRotateCmd(), configCmd(a), removedStatsCmd(), usageCmd(a), smokeCmd(a), stopCmd(a), startCmd(a), litellmCmd(), profileCmd(a), modelCmd(a), worktreesCmd(a), removeCmd(a), rescueCmd(a), restoreRootCmd(a), jobCmd(a), tokenCmd(a))
+	cmd.AddCommand(removedRotateCmd(), configCmd(a), removedStatsCmd(), usageCmd(a), smokeCmd(a), stopCmd(a), startCmd(a), litellmCmd(), profileCmd(a), modelCmd(a), worktreesCmd(a), removeCmd(a), rescueCmd(a), restoreRootCmd(a), jobCmd(a), tokenCmd(a), versionCmd(a), updateCmd(realUpdateEnv, realUpdateRoot))
 	addMovedStubs(cmd, movedCommands)
 	silenceUsageOnError(cmd)
 	return cmd

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
@@ -49,6 +50,10 @@ type Options struct {
 	// SubscriptionPassthrough turns on the gateway's header mode and is
 	// advertised by the ping; serve sets it from the home's [gateway] table.
 	SubscriptionPassthrough bool
+	// Build is the server's build identity, reported by the ping (an unknown
+	// build reports no version or commit). The zero value has an empty
+	// Version, which Known reports as known, so serve always sets it.
+	Build buildinfo.Info
 	// ErrorLog receives the gateway proxy's transport errors; nil is the
 	// standard logger. With TLS set it is also the http.Server's ErrorLog
 	// (handshake errors, which name the client's address only).
@@ -195,11 +200,16 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func (s *Server) ping(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, modelapi.Ping{
+	p := modelapi.Ping{
 		APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model",
 		SubscriptionPassthrough: s.subscription.Load(),
 		TLSOff:                  s.o.TLSOff,
-	})
+		Epoch:                   modelapi.ClientServerEpoch,
+	}
+	if s.o.Build.Known() {
+		p.Version, p.Commit = s.o.Build.Version, s.o.Build.Commit
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 // routed is the set of ids the gateway lists, or nil when LiteLLM cannot be
