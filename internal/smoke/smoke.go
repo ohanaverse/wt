@@ -170,7 +170,9 @@ func runAgent(ctx context.Context, agentName string, m config.Model, prompt stri
 	// --prompt override therefore runs unsupervised too, not just the
 	// fixed sentinel prompt. That is why cmd/wt-session hands each row a fresh
 	// temporary directory (NewRowDir) unless --cwd was passed.
-	yolo := agentName != "codex"
+	// opencode is the other exception: its flag is accepted only after "run",
+	// so OneShotArgs carries it (issue #849).
+	yolo := agentName != "codex" && agentName != "opencode"
 	cmd, info, err := build(yolo)
 	if err != nil {
 		return execOutcome{StartErr: err}

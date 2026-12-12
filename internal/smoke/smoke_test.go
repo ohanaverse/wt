@@ -179,7 +179,7 @@ func TestRealGatewayRunSkipsYoloForCodex(t *testing.T) {
 }
 
 // TestRealGatewayRunOpencodeYolo pins the one-shot argv wt smoke hands
-// opencode: "--auto=true run <prompt>", the skip-permissions flag exactly
+// opencode: "run --auto=true <prompt>", the skip-permissions flag exactly
 // once and with its value attached. opencode declares the flag per command,
 // so a bare "--auto" in front of "run" parses "run" as the flag's value and
 // falls into the default (TUI) command; and the flag it replaced,
@@ -189,8 +189,13 @@ func TestRealGatewayRunOpencodeYolo(t *testing.T) {
 	writeFakeAgentBinary(t, "opencode")
 	var cleanup func() error
 	outcome := gatewayRunForTest(context.Background(), "opencode", config.Model{Native: true}, "the prompt", FixedDir(t.TempDir()), 10*time.Second, nil, &cleanup)
-	if !strings.HasSuffix(outcome.Command, "opencode --auto=true run the prompt") {
-		t.Fatalf("Command = %q, want it to end with \"opencode --auto=true run the prompt\"", outcome.Command)
+	if !strings.HasSuffix(outcome.Command, "opencode run --auto=true the prompt") {
+		t.Fatalf("Command = %q, want it to end with \"opencode run --auto=true the prompt\"", outcome.Command)
+	}
+	// runAgent skips the yolo flag for opencode because OneShotArgs adds it: a
+	// second copy means the two have drifted apart (v2.4.6 rejects it before "run").
+	if n := strings.Count(outcome.Command, "--auto"); n != 1 {
+		t.Fatalf("Command = %q holds --auto %d times, want exactly once", outcome.Command, n)
 	}
 }
 

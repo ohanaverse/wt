@@ -17,7 +17,7 @@ func TestOneShotArgs(t *testing.T) {
 		{"claude", []string{"-p", "hello"}},
 		{"codex", []string{"exec", "hello"}},
 		{"copilot", []string{"-p", "hello"}},
-		{"opencode", []string{"run", "hello"}},
+		{"opencode", []string{"run", "--auto=true", "hello"}},
 		{"pi", []string{"-p", "hello"}},
 		{"agy", []string{"-p", "hello"}},
 	}

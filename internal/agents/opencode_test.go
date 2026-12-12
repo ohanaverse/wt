@@ -149,10 +149,10 @@ func TestOpenCodeYoloFlagIsAuto(t *testing.T) {
 }
 
 // TestOpenCodeYoloPassthroughSubcommand pins the argv of a yolo launch whose
-// passthrough args start with a subcommand (`wt --yolo -A opencode -- run
-// "do X"`): the flag must carry its own value, so opencode still resolves
-// "run". With a bare "--auto" there, opencode printed its root help instead
-// of running the prompt.
+// passthrough args start with "run" (`wt --yolo -A opencode -- run "do X"`):
+// the flag must follow "run" (opencode v2.4.6 rejects it before, issue #849)
+// and carry its own value ("=true"; a bare "--auto" before a subcommand
+// swallowed it on 1.18).
 func TestOpenCodeYoloPassthroughSubcommand(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "opencode"), []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -163,7 +163,48 @@ func TestOpenCodeYoloPassthroughSubcommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildLaunchCmdGateway: %v", err)
 	}
-	if got := cmd.Args[1:]; !slices.Equal(got, []string{"--auto=true", "run", "do X"}) {
-		t.Errorf("args = %v, want [--auto=true run \"do X\"]", got)
+	if got := cmd.Args[1:]; !slices.Equal(got, []string{"run", "--auto=true", "do X"}) {
+		t.Errorf("args = %v, want [run --auto=true \"do X\"]", got)
+	}
+	// Another subcommand keeps the flag leading: only "run" is known to need it after.
+	cmd, _, err = BuildLaunchCmdGateway("opencode", config.Model{Native: true, ModelName: "native"}, t.TempDir(), true, Gateway{}, nil, []string{"models"})
+	if err != nil {
+		t.Fatalf("BuildLaunchCmdGateway: %v", err)
+	}
+	if got := cmd.Args[1:]; !slices.Equal(got, []string{"--auto=true", "models"}) {
+		t.Errorf("args = %v, want [--auto=true models]", got)
+	}
+}
+
+// TestOpenCodeReorderYolo pins where ReorderYolo puts the flag: behind "run"
+// even after the root's known global options, never twice when the user passed
+// --auto, and nowhere for an argv it cannot place (an unknown option's arity
+// is unknown, so "run" might be its value). Why it matters: opencode v2.4.6
+// rejects the flag before "run" (issue #849).
+func TestOpenCodeReorderYolo(t *testing.T) {
+	d := opencodeDriver{}
+	const y = "--auto=true"
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"run first", []string{y, "run", "x"}, []string{"run", y, "x"}},
+		{"run only", []string{y, "run"}, []string{"run", y}},
+		{"bool global before run", []string{y, "--print-logs", "run", "x"}, []string{"--print-logs", "run", y, "x"}},
+		{"value global before run", []string{y, "--model", "m", "run", "x"}, []string{"--model", "m", "run", y, "x"}},
+		{"equals global before run", []string{y, "--log-level=INFO", "run", "x"}, []string{"--log-level=INFO", "run", y, "x"}},
+		{"user --auto after run", []string{y, "run", "--auto", "x"}, []string{"run", "--auto", "x"}},
+		{"user --auto=false after run", []string{y, "run", "--auto=false", "x"}, []string{"run", "--auto=false", "x"}},
+		{"unknown option before run", []string{y, "--weird", "run", "x"}, []string{y, "--weird", "run", "x"}},
+		{"other subcommand", []string{y, "models"}, []string{y, "models"}},
+		{"no yolo flag", []string{"run", "x"}, []string{"run", "x"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := d.ReorderYolo(tc.in); !slices.Equal(got, tc.want) {
+				t.Errorf("ReorderYolo(%v) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
@@ -18,14 +19,22 @@ type opencodeDriver struct{}
 // (opencode 1.18 has no "--dangerously-skip-permissions"; passing it is a
 // usage error, exit 1.)
 //
-// The "=true" is load-bearing. The flag is declared per command, not
-// globally, so opencode's parser only knows it is a boolean once the command
-// is resolved: a bare "--auto" in front of a subcommand ("opencode --auto run
-// <prompt>") takes "run" as the flag's VALUE and lands in the default (TUI)
-// command. "--auto=true" cannot swallow the next argument, so Build emits it
-// leading for every argv form — the interactive launch, wt smoke's one-shot
-// ("opencode --auto=true run <prompt>") and a passthrough subcommand
-// ("wt --yolo -A opencode -- run <prompt>").
+// Where the flag goes depends on the command. opencode v2.4.6 declares it on
+// "run" only: "opencode --auto=true run <prompt>" fails with "Unrecognized
+// flag: --auto in command opencode run" (issue #849), while "opencode run
+// --auto=true <prompt>" works there and on 1.18, which accepts it in both
+// places. So the flag follows "run" when "run" is the command (the first passthrough
+// argument, after at most the root's known global options): OneShotArgs
+// carries it itself (wt smoke does not hand opencode the yolo flag, see
+// smoke.runAgent) and ReorderYolo moves it behind a passthrough "run".
+//
+// Unverified: that v2.4.6 accepts the flag on the root command (the interactive
+// launch, and any passthrough subcommand other than "run", still lead with it).
+// No v2.4.6 binary was available when #849 was fixed; only 1.18 was run.
+//
+// The "=true" stays: a bare "--auto" in front of a subcommand takes the
+// subcommand as its VALUE on 1.18 ("opencode --auto run <prompt>" lands in the
+// default TUI command). An interactive launch still emits it leading.
 func (opencodeDriver) YoloFlag() string { return "--auto=true" }
 
 // OpenCode routes through a wt-declared custom provider
@@ -81,4 +90,64 @@ const opencodeGatewayProviderID = "agent-wt"
 
 // OneShotArgs runs a single prompt non-interactively and exits — used by
 // wt smoke to verify a model works through this agent.
-func (opencodeDriver) OneShotArgs(prompt string) []string { return []string{"run", prompt} }
+// The skip-permissions flag follows "run" (see YoloFlag): a one-shot prompt has
+// no TTY to answer a permission prompt, so it is always on.
+func (d opencodeDriver) OneShotArgs(prompt string) []string {
+	return []string{"run", d.YoloFlag(), prompt}
+}
+
+// opencodeBoolFlags and opencodeValueFlags are the root command's global
+// options (opencode 1.18 --help) that may sit before "run": the first never
+// takes a value, the second takes the next argument. ReorderYolo skips them
+// to find "run"; any other leading option leaves the argv alone, since its
+// arity is unknown and guessing could swallow "run" as a value.
+var (
+	opencodeBoolFlags  = map[string]bool{"--print-logs": true, "--pure": true}
+	opencodeValueFlags = map[string]bool{"--log-level": true, "-m": true, "--model": true}
+)
+
+// ReorderYolo moves the leading yolo flag behind a passthrough "run"
+// ("--auto=true run X" becomes "run --auto=true X"), the only place opencode
+// v2.4.6 accepts it for that command. "run" is found after any global options
+// listed in opencodeBoolFlags/opencodeValueFlags, which stay in front
+// ("--auto=true --print-logs run X" becomes "--print-logs run --auto=true X").
+// A passthrough that already carries its own --auto
+// form gets no second one. args is the argv after the binary.
+func (d opencodeDriver) ReorderYolo(args []string) []string {
+	if len(args) < 2 || args[0] != d.YoloFlag() {
+		return args
+	}
+	rest := args[1:]
+	i := 0
+	for i < len(rest) {
+		a := rest[i]
+		switch {
+		case opencodeBoolFlags[a], strings.HasPrefix(a, "--") && strings.Contains(a, "="):
+			i++
+		case opencodeValueFlags[a]:
+			i += 2
+		default:
+			goto found
+		}
+	}
+found:
+	if i >= len(rest) || rest[i] != "run" {
+		return args
+	}
+	out := append([]string{}, rest[:i+1]...)
+	if !hasAutoFlag(rest[i+1:]) {
+		out = append(out, args[0])
+	}
+	return append(out, rest[i+1:]...)
+}
+
+// hasAutoFlag reports whether args already name opencode's --auto (bare or
+// with a value) or its negation.
+func hasAutoFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--auto" || a == "--no-auto" || strings.HasPrefix(a, "--auto=") {
+			return true
+		}
+	}
+	return false
+}

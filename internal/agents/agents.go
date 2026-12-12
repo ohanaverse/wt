@@ -57,6 +57,14 @@ type ArgSetter interface {
 	SetArgs(args []string)
 }
 
+// YoloReorderer is an optional Driver capability for agents whose yolo flag
+// is accepted only after a subcommand the user passed through (opencode's
+// "run", issue #849). launchWithRoute calls it with the argv after the binary,
+// once Build's args and the passthrough args are joined, for a yolo launch.
+type YoloReorderer interface {
+	ReorderYolo(args []string) []string
+}
+
 // Commanded is an optional Driver capability: a driver that implements
 // it marks itself as a command (no model layer) rather than an agent.
 // Drivers that do not implement Commanded default to IsCommand() == false.
@@ -306,6 +314,9 @@ func launchWithRoute(d Driver, m config.Model, worktreePath string, yolo bool, r
 	// Append passthrough args for regular agents.
 	if len(extraArgs) > 0 {
 		cmd.Args = append(cmd.Args, extraArgs...)
+		if yr, ok := d.(YoloReorderer); ok && yolo {
+			cmd.Args = append(cmd.Args[:1:1], yr.ReorderYolo(cmd.Args[1:])...)
+		}
 	}
 	return cmd, info, nil
 }

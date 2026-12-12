@@ -199,8 +199,8 @@ subcommand already never prompts for approval, so it never had this
 failure mode, and its yolo flag
 (`--dangerously-bypass-approvals-and-sandbox`) would additionally strip
 its own sandbox for no benefit. opencode's flag is `--auto`, passed with
-its value attached (`opencode --auto=true run <prompt>` — a bare `--auto` in
-front of `run` would swallow the subcommand); it approves permissions that
+its value attached and placed after `run` (`opencode run --auto=true <prompt>`;
+opencode v2.4.6 rejects it before `run`, issue #849); it approves permissions that
 are "not explicitly denied", so a permission the opencode config sets to
 `deny` stays denied.
 
