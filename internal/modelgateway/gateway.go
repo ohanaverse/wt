@@ -20,7 +20,6 @@ package modelgateway
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"log"
 	"net"
@@ -34,13 +33,17 @@ import (
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
 // Config configures a gateway.
 type Config struct {
 	Upstream    *url.URL // the LiteLLM proxy base URL
 	UpstreamKey string   // sent upstream as a bearer; never shown to clients
-	Token       string   // what a caller must present
+	Token       string   // what a caller must present (the default entry), unless Tokens is set
+	// Tokens, when set, is what authenticates; nil builds a default-only
+	// store from Token.
+	Tokens tokenfile.Source
 	// AllowPaths is the paths served: an entry ending in "/" serves every
 	// path below it, any other entry exactly itself. Nil or empty serves
 	// nothing, so a caller that forgets it shuts the gateway instead of
@@ -86,6 +89,32 @@ const (
 	authHeader                    // x-wt-model-token: forward the login
 )
 
+// tokenNameKey is the unexported context key of the matched token's name.
+type tokenNameKey struct{}
+
+// WithTokenName returns ctx carrying the matched token's name.
+func WithTokenName(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, tokenNameKey{}, name)
+}
+
+// TokenName returns the name of the token that authenticated the request.
+func TokenName(ctx context.Context) string {
+	n, _ := ctx.Value(tokenNameKey{}).(string)
+	return n
+}
+
+// store returns the current token store (never nil).
+func (c Config) store() *tokenfile.Store {
+	src := c.Tokens
+	if src == nil {
+		src = tokenfile.StaticSource(tokenfile.NewDefaultStore(c.Token))
+	}
+	if st := src.Current(); st != nil {
+		return st
+	}
+	return tokenfile.NewDefaultStore("")
+}
+
 // authKindKey is the unexported context key of authKind.
 type authKindKey struct{}
 
@@ -128,6 +157,9 @@ var InferencePaths = []string{
 // authenticated before the path is checked, so a wrong token is a 401 on any
 // path.
 func New(c Config) http.Handler {
+	if c.Tokens == nil {
+		c.Tokens = tokenfile.StaticSource(tokenfile.NewDefaultStore(c.Token))
+	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(c.Upstream)
@@ -168,23 +200,30 @@ func New(c Config) http.Handler {
 
 // authenticated runs the check order of the plan's decision 4. Without
 // TokenHeader it is today's validToken and nothing else. With it: the header
-// is exactly one value equal to the token (401), the mode is on (403
+// is exactly one value equal to a current token (401), the mode is on (403
 // subscription_off), the peer is trusted (403 subscription_insecure),
-// Authorization is not the wt token (401) and, when present, is one
+// Authorization is not any current wt token (401) and, when present, is one
 // `Bearer sk-ant-oat…` value (403 subscription_no_login); then the request
 // goes on marked authHeader.
 func authenticated(c Config, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		st := c.store()
 		hdr, header := r.Header[http.CanonicalHeaderKey(TokenHeader)]
 		if !header {
-			if !validToken(r, c.Token) {
+			e, ok := validToken(r, st)
+			if !ok {
 				writeUnauthorized(w)
 				return
 			}
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenNameKey{}, e.Name)))
 			return
 		}
-		if len(hdr) != 1 || !tokenEqual(hdr[0], c.Token) {
+		if len(hdr) != 1 {
+			writeUnauthorized(w)
+			return
+		}
+		me, ok := tokenEqual(hdr[0], st)
+		if !ok {
 			writeUnauthorized(w)
 			return
 		}
@@ -199,7 +238,9 @@ func authenticated(c Config, next http.Handler) http.Handler {
 		auth, hasAuth := r.Header["Authorization"]
 		for _, v := range auth {
 			bearer, _ := strings.CutPrefix(v, "Bearer ")
-			if tokenEqual(v, c.Token) || tokenEqual(bearer, c.Token) {
+			_, bare := tokenEqual(v, st)
+			_, bearerOK := tokenEqual(bearer, st)
+			if bare || bearerOK {
 				writeUnauthorized(w)
 				return
 			}
@@ -208,7 +249,7 @@ func authenticated(c Config, next http.Handler) http.Handler {
 			writeForbidden(w, modelapi.MsgSubscriptionNoLogin, modelapi.CodeSubscriptionNoLogin)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authKindKey{}, authHeader)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(context.WithValue(r.Context(), authKindKey{}, authHeader), tokenNameKey{}, me.Name)))
 	})
 }
 
@@ -361,17 +402,21 @@ func writeError(w http.ResponseWriter, status int, e modelapi.GatewayErrorObject
 	_ = json.NewEncoder(w).Encode(modelapi.GatewayError{Error: e})
 }
 
-// validToken accepts the token as a bearer or as x-api-key, in constant time.
-func validToken(r *http.Request, token string) bool {
+// validToken accepts a current token as a bearer or as x-api-key, in
+// constant time, and returns the matched entry.
+func validToken(r *http.Request, st *tokenfile.Store) (tokenfile.Entry, bool) {
 	got := r.Header.Get("x-api-key")
 	if rest, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 		got = rest
 	}
-	return token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+	return tokenEqual(got, st)
 }
 
-// tokenEqual compares a header-mode value with the token in constant time;
-// an empty token matches nothing.
-func tokenEqual(got, token string) bool {
-	return token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(token)) == 1
+// tokenEqual matches a presented value against the current tokens in constant
+// time; an empty value matches nothing.
+func tokenEqual(got string, st *tokenfile.Store) (tokenfile.Entry, bool) {
+	if got == "" {
+		return tokenfile.Entry{}, false
+	}
+	return st.Match(got)
 }

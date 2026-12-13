@@ -23,6 +23,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelgateway"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modeljobs"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionreg"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
 const (
@@ -42,8 +43,10 @@ const (
 
 // Options configures a Server.
 type Options struct {
-	Listen      string        // host:port to listen on
-	Token       string        // bearer token; required
+	Listen string // host:port to listen on
+	Token  string // bearer token (the default entry); required unless Tokens is set
+	// Tokens, when set, is what authenticates. Nil builds a default-only store from Token.
+	Tokens      tokenfile.Source
 	IdleGrace   time.Duration // how long an unused model survives before auto-stop
 	Upstream    *url.URL      // the LiteLLM proxy the gateway forwards to
 	UpstreamKey string        // the gateway's upstream credential
@@ -102,8 +105,21 @@ type serverOption func(*Server)
 // address: the control API starts and stops models and the gateway spends the
 // host's upstream key, so neither is ever open.
 func NewServer(o Options, d Deps, opts ...serverOption) (*Server, error) {
-	if o.Token == "" {
+	if o.Tokens == nil && o.Token == "" {
 		return nil, fmt.Errorf("a token is required; create one with '%s' and pass --token-file PATH", tokenCreateCmd)
+	}
+	if o.Tokens != nil {
+		st := o.Tokens.Current()
+		if st == nil || len(st.Entries()) == 0 {
+			return nil, fmt.Errorf("a token is required; create one with '%s' and pass --token-file PATH", tokenCreateCmd)
+		}
+		for _, e := range st.Entries() {
+			if e.Token == "" {
+				return nil, fmt.Errorf("token %q is empty; a token must not be empty", e.Name)
+			}
+		}
+	} else {
+		o.Tokens = tokenfile.StaticSource(tokenfile.NewDefaultStore(o.Token))
 	}
 	if o.IdleGrace <= 0 {
 		return nil, fmt.Errorf("the idle grace must be greater than zero, got %s", o.IdleGrace)
@@ -162,10 +178,10 @@ func (s *Server) routes() http.Handler {
 	ctl.HandleFunc("DELETE /control/v1/sessions/{id}", s.endSession)
 
 	root := http.NewServeMux()
-	root.Handle("/control/v1/", requireToken(s.o.Token, controlErrors(ctl)))
+	root.Handle("/control/v1/", requireToken(s.o.Tokens, controlErrors(ctl)))
 	// The gateway authenticates itself; it is not wrapped again.
 	root.Handle("/v1/", modelgateway.New(modelgateway.Config{
-		Upstream: s.o.Upstream, UpstreamKey: s.o.UpstreamKey, Token: s.o.Token,
+		Upstream: s.o.Upstream, UpstreamKey: s.o.UpstreamKey, Token: s.o.Token, Tokens: s.o.Tokens,
 		AllowPaths:         modelgateway.InferencePaths,
 		SubscriptionSwitch: &s.subscription,
 		ErrorLog:           s.o.ErrorLog,

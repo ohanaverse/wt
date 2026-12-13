@@ -1,7 +1,7 @@
 package modelserver
 
 import (
-	"crypto/subtle"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelgateway"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
@@ -45,15 +46,30 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(modelapi.APIError{Error: modelapi.ErrorObject{Message: msg, Code: code}})
 }
 
-// requireToken wraps next so a request without the bearer token is a 401 and
-// next never runs. The token is never empty (NewServer refuses that).
-func requireToken(token string, next http.Handler) http.Handler {
+// TokenName returns the name of the token that authenticated the request
+// ("" when none did), on the control API and on /v1 alike: both store it under
+// modelgateway's one context key.
+func TokenName(ctx context.Context) string { return modelgateway.TokenName(ctx) }
+
+// requireToken wraps next so a request without a current token is a 401 and
+// next never runs. The matched entry's name goes in the request context.
+func requireToken(src tokenfile.Source, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+		var e tokenfile.Entry
+		// An empty value never authenticates, as in the gateway.
+		ok = ok && got != ""
+		if ok {
+			if st := src.Current(); st != nil {
+				e, ok = st.Match(got)
+			} else {
+				ok = false
+			}
+		}
+		if !ok {
 			writeError(w, http.StatusUnauthorized, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(modelgateway.WithTokenName(r.Context(), e.Name)))
 	})
 }

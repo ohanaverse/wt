@@ -190,6 +190,32 @@ func defaultOnly(def string, dirErr string) *Store {
 	return s
 }
 
+// NewDefaultStore returns a store whose only entry is the default token with
+// every grant. An empty token gives a store with no entry, which matches
+// nothing (an empty presented value never authenticates).
+func NewDefaultStore(token string) *Store {
+	if token == "" {
+		return newStore(nil)
+	}
+	return defaultOnly(token, "")
+}
+
+// NewStaticStore returns a store of exactly the given entries, as a fixed set
+// for a caller or test that has no token files. Entries are used as given.
+func NewStaticStore(entries ...Entry) *Store {
+	return newStore(append([]Entry(nil), entries...))
+}
+
+// Source yields the current token store; a *Reloader is one.
+type Source interface{ Current() *Store }
+
+type staticSource struct{ s *Store }
+
+func (s staticSource) Current() *Store { return s.s }
+
+// StaticSource is a Source that always returns s.
+func StaticSource(s *Store) Source { return staticSource{s} }
+
 // LoadStore reads the default token file and the token directory dir. An
 // empty dir, or one that does not exist, gives a store of the default alone.
 // A default that fails Load is an error and no store. When the directory
