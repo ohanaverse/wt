@@ -476,6 +476,15 @@ func cleanCatalog(c *modelapi.Catalog) {
 		}
 		c.Providers = ps
 	}
+	if c.SessionTokens != nil {
+		// A name the server sent is a remote string: clean each key, and keep a
+		// nil map nil (unknown) apart from an empty one (none live).
+		ts := make(map[string]int, len(c.SessionTokens))
+		for k, v := range c.SessionTokens {
+			ts[clean(k)] += v
+		}
+		c.SessionTokens = ts
+	}
 	for i := range c.Rows {
 		cleanRow(&c.Rows[i])
 	}

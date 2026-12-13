@@ -415,6 +415,19 @@ func TestEnvNilServeSeamsTakeTheirDefaults(t *testing.T) {
 	if released != 1 || env.pidAlive(os.Getpid()) || got["m"] != 1 {
 		t.Errorf("set seams not used: released=%d got=%v", released, got)
 	}
+	// A faked Sessions with no SessionTokens means "not reported": it must not
+	// dial the record (a dial error or stale record would also read unknown,
+	// so the seam is checked directly, with a record that would be dialled).
+	toks, terr := env.sessionTokens(context.Background(), servestate.Record{PID: os.Getpid(), Listen: "127.0.0.1:1"})
+	if toks != nil || terr != nil {
+		t.Errorf("faked Sessions, nil SessionTokens: got %v, %v; want nil, nil (not reported, no dial)", toks, terr)
+	}
+	env.SessionTokens = func(context.Context, servestate.Record) (map[string]int, error) {
+		return map[string]int{"peer": 1}, nil
+	}
+	if toks, _ := env.sessionTokens(context.Background(), servestate.Record{}); toks["peer"] != 1 {
+		t.Errorf("a set SessionTokens seam was not used: %v", toks)
+	}
 }
 
 // TestParseLaunchdArgumentsLiveCapture runs the parser over the lines of a

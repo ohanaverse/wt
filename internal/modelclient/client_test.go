@@ -1195,3 +1195,26 @@ func TestClientWithBadCAFileNeverDials(t *testing.T) {
 		t.Errorf("the listener saw %d connections, want none", n)
 	}
 }
+
+// TestCleanCatalogKeepsUnknownApartFromNoneLive pins that cleaning the
+// catalog's session_tokens keeps a nil map nil (the server did not report
+// names: unknown) and an empty one empty (none live), and sums counts of two
+// names that clean to the same key. It matters because the host reads nil as
+// "unknown", never "no session uses this token".
+func TestCleanCatalogKeepsUnknownApartFromNoneLive(t *testing.T) {
+	c := modelapi.Catalog{}
+	cleanCatalog(&c)
+	if c.SessionTokens != nil {
+		t.Errorf("nil became %v", c.SessionTokens)
+	}
+	c.SessionTokens = map[string]int{}
+	cleanCatalog(&c)
+	if c.SessionTokens == nil || len(c.SessionTokens) != 0 {
+		t.Errorf("empty became %v (nil %v)", c.SessionTokens, c.SessionTokens == nil)
+	}
+	c.SessionTokens = map[string]int{"peer\x07": 1, "peer": 2}
+	cleanCatalog(&c)
+	if len(c.SessionTokens) != 1 || c.SessionTokens["peer"] != 3 {
+		t.Errorf("cleaned = %v, want peer:3", c.SessionTokens)
+	}
+}

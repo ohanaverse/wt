@@ -1297,6 +1297,18 @@ an agent whose `config.toml` listed its providers never saw it (that older behav
 A newer client against an older server may declare a window for claude that
 no registry value set, so update the server before its clients.
 
+The catalog's `session_tokens` object counts the live client sessions by the
+name of the token that registered each (`{"default": 1, "vm-build": 2}`; a
+session counts once, however many models it lists, and one registered without a
+name is left out). The server takes the name from the authenticated request,
+never from the body, and sends the object (empty when no session is live)
+whenever it reports names; a server that predates it omits the member, which a
+client reads as unknown, not none. It is a name only, never a value or a
+fingerprint (but any valid token can read the catalog, so a non-admin named
+token sees which names hold live sessions, as it already sees `spend` and `usage`), and it is held in memory with the sessions: a restart empties it.
+`wt-model token revoke` and `rotate --name` read it to say which sessions the
+token's end can cut off. No schema or epoch bump: the member is additive.
+
 The catalog's `scores` object is always present: `{"scorer", "generated_at",
 "problem"}`, each key omitted when empty, so `{}` means there is nothing to report
 (a host with no scores file sends `{"problem": "no scores file"}`). `scorer` and `generated_at` come from the scores file's header

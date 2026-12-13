@@ -99,9 +99,13 @@ type fakeEnv struct {
 	// sessionsErr its error; sessionsCalls counts the calls. pidsAlive is
 	// the PidAlive answer by pid (a pid not in the map is alive).
 	sessionsReply map[string]int
-	sessionsErr   error
-	sessionsCalls int
-	pidsAlive     map[int]bool
+	// sessionTokensReply is what the SessionTokens seam answers (nil: the
+	// server does not report names), sessionTokensErr its error.
+	sessionTokensReply map[string]int
+	sessionTokensErr   error
+	sessionsErr        error
+	sessionsCalls      int
+	pidsAlive          map[int]bool
 	// shieldCalls and releaseCalls count the shield taken and lifted.
 	shieldCalls, releaseCalls int
 
@@ -351,6 +355,20 @@ func (f *fakeEnv) Env() Env {
 			}
 			m := make(map[string]int, len(f.sessionsReply))
 			for k, v := range f.sessionsReply {
+				m[k] = v
+			}
+			return m, nil
+		},
+		SessionTokens: func(context.Context, servestate.Record) (map[string]int, error) {
+			f.rec("SessionTokens")
+			if f.sessionTokensErr != nil {
+				return nil, f.sessionTokensErr
+			}
+			if f.sessionTokensReply == nil {
+				return nil, nil
+			}
+			m := make(map[string]int, len(f.sessionTokensReply))
+			for k, v := range f.sessionTokensReply {
 				m[k] = v
 			}
 			return m, nil

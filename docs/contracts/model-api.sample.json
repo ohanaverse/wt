@@ -16,7 +16,8 @@
       {"id": "alias/old-coder", "gateway_id": "alias/old-coder", "order": 8, "routed": true, "family": "alias", "provider_id": "alias", "model_name": "old-coder", "location": "cloud", "tags": [], "registered": true, "discovered": false, "state": "running", "action": "launch", "score_display": "9", "score_sort": 9.3, "score_label": "unrated", "score_summary": "score 9 (2 sources)", "context": 131072, "context_source": "derived", "protocols": ["openai"], "sessions": 0, "kind": "alias", "targets": [{"id": "openrouter/minimax-m2.5", "order": 1, "provider_id": "openrouter", "location": "cloud", "state": "stopped", "context": 200000, "context_source": "set"}, {"id": "omlx/qwen3.8-35b", "order": 2, "provider_id": "omlx", "location": "local", "state": "running", "context": 131072, "context_source": "set"}], "redirect_to": "alias/coder"}
     ],
     "pricing": {"updated": "2026-11-12T08:30:00Z"},
-    "scores": {"scorer": "modeltiers", "generated_at": "2026-11-14T08:00:00Z"}
+    "scores": {"scorer": "modeltiers", "generated_at": "2026-11-14T08:00:00Z"},
+    "session_tokens": {"default": 1, "vm-build": 2}
   },
   "job": {
     "id": "job-0001",

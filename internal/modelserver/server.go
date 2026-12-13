@@ -375,7 +375,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.sessions.Register(req.ID, req.Models); err != nil {
+	if err := s.sessions.RegisterAs(req.ID, TokenName(r.Context()), req.Models); err != nil {
 		writeError(w, http.StatusBadRequest, modelapi.CodeBadRequest, err.Error())
 		return
 	}

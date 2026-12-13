@@ -704,3 +704,34 @@ func TestNewTokenIsBase64OfRandReadWithoutNewline(t *testing.T) {
 		t.Errorf("applyToken wrote mode %04o and a file that is not newToken plus a newline", g.modes[svcToken])
 	}
 }
+
+// TestObserveServiceSessionsTokenNames pins what the engine reads beside the
+// counts: per-token counts with TokensKnown when the seam reports them, and
+// unknown (not zero) when it answers nil or errors, never failing the
+// observation. It matters because "unknown" must not read as "no session uses
+// this token".
+func TestObserveServiceSessionsTokenNames(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		reply map[string]int
+		err   error
+		known bool
+	}{
+		{"reported", map[string]int{"peer": 2}, nil, true},
+		{"reported empty", map[string]int{}, nil, true},
+		{"not reported", nil, nil, false},
+		{"ask failed", nil, errors.New("boom"), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := svcManaged(t, svcToken)
+			f.putFile(svcToken, "tok\n", 0o600)
+			f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken})
+			f.sessionsReply = map[string]int{"omlx/a": 1}
+			f.sessionTokensReply, f.sessionTokensErr = c.reply, c.err
+			s := ObserveService(context.Background(), f.Env(), ServiceObserve{}).Sessions
+			if s.Outcome != SessionsCounted || s.TokensKnown != c.known || (c.known && s.Tokens["peer"] != c.reply["peer"]) {
+				t.Errorf("Sessions = %+v, want counted with TokensKnown %v", s, c.known)
+			}
+		})
+	}
+}

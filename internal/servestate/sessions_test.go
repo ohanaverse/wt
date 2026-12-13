@@ -327,3 +327,45 @@ func TestSessionsTrustTheCertificateAsServeDidAtStart(t *testing.T) {
 		t.Fatalf("expired before start: sessions = %v, %v; want an error", got, err)
 	}
 }
+
+// TestSessionTokensReadsTheCatalogMember pins the three answers a server can
+// give: counts by token name, an empty non-nil map for "reports names, none
+// live", and nil for a server that omits the member (one that predates it),
+// which a caller must read as unknown. It matters because "none" would tell an
+// operator nothing needs relaunching.
+func TestSessionTokensReadsTheCatalogMember(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   map[string]int
+		want map[string]int
+	}{
+		{"counts", map[string]int{"peer": 2}, map[string]int{"peer": 2}},
+		{"none live", map[string]int{}, map[string]int{}},
+		{"not reported", nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/control/v1/ping" {
+					_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model"})
+					return
+				}
+				body := `{"schema":3,"providers":{},"rows":[],"scores":{}}`
+				if c.in != nil {
+					b, _ := json.Marshal(c.in)
+					body = `{"schema":3,"providers":{},"rows":[],"scores":{},"session_tokens":` + string(b) + `}`
+				}
+				_, _ = w.Write([]byte(body))
+			}))
+			t.Cleanup(srv.Close)
+			got, err := SessionTokens(context.Background(), rec(t, srv.Listener.Addr().String(), "tok"))
+			if err != nil || (got == nil) != (c.want == nil) || len(got) != len(c.want) {
+				t.Fatalf("SessionTokens = %v (nil %v), %v; want %v", got, got == nil, err, c.want)
+			}
+			for k, v := range c.want {
+				if got[k] != v {
+					t.Errorf("%s = %d, want %d", k, got[k], v)
+				}
+			}
+		})
+	}
+}

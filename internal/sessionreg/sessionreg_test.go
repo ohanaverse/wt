@@ -221,3 +221,34 @@ func TestRegistryForgetKeepsLiveUsers(t *testing.T) {
 		t.Fatalf("Seen after the session lapsed and Forget(a) = %v, want none", got)
 	}
 }
+
+// TestTokenCountsCountSessionsByRegisteringToken pins that TokenCounts counts
+// each live session once under the name that registered it, leaves unnamed
+// sessions out, lets a re-register by another token take the session over, and
+// drops a lapsed session. It matters because revoke and rotate read this count
+// to say which sessions a token's end can cut off.
+func TestTokenCountsCountSessionsByRegisteringToken(t *testing.T) {
+	r, c := newReg(time.Minute)
+	if got := r.TokenCounts(); got == nil || len(got) != 0 {
+		t.Fatalf("empty registry: %v (nil %v), want an empty non-nil map", got, got == nil)
+	}
+	for _, s := range []struct{ id, tok string }{{"s1", "peer"}, {"s2", "peer"}, {"s3", "default"}, {"s4", ""}} {
+		if err := r.RegisterAs(s.id, s.tok, []string{"a", "b"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := r.TokenCounts()
+	if len(got) != 2 || got["peer"] != 2 || got["default"] != 1 {
+		t.Fatalf("counts = %v, want peer:2 default:1 (two models per session count once, unnamed left out)", got)
+	}
+	if err := r.RegisterAs("s1", "default", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.TokenCounts(); got["peer"] != 1 || got["default"] != 2 {
+		t.Errorf("after s1 re-registered by default: %v, want peer:1 default:2", got)
+	}
+	c.t = c.t.Add(2 * time.Minute)
+	if got := r.TokenCounts(); len(got) != 0 {
+		t.Errorf("after the TTL: %v, want none", got)
+	}
+}

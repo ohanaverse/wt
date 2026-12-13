@@ -396,3 +396,44 @@ func TestTokenPollsUntilTheServerCatchesUp(t *testing.T) {
 		t.Errorf("revoke decided after %d pings, want it to keep asking until the server refused", n)
 	}
 }
+
+// TestRevokeAndRotateNameTheSessionsRegisteredUnderTheToken pins what the plan
+// says about live client sessions: with a server that reports token names, the
+// count registered under exactly this name (or that nothing needs relaunching),
+// with one that does not, the total and that any may be the token's, and with
+// no sessions, none. It matters because the old wording sent every operator to
+// relaunch every session for any token.
+func TestRevokeAndRotateNameTheSessionsRegisteredUnderTheToken(t *testing.T) {
+	cases := []struct {
+		name     string
+		sessions map[string]int
+		tokens   map[string]int
+		want     string
+		not      string
+	}{
+		{"registered under it", map[string]int{"omlx/a": 3}, map[string]int{"peer": 2, "other": 1}, "2 live client session(s) registered under this token", "any may be"},
+		{"none under it", map[string]int{"omlx/a": 1}, map[string]int{"other": 1}, "no live client session is registered under this token", "any may be"},
+		{"names not reported", map[string]int{"omlx/a": 3}, nil, "this server does not report which token each used", "registered under"},
+		{"no sessions", nil, nil, "no client session is live", "registered under"},
+	}
+	for _, c := range cases {
+		for _, verb := range []string{"revoke", "rotate"} {
+			t.Run(c.name+"/"+verb, func(t *testing.T) {
+				f, h, _ := namedRig(t, "")
+				if _, _, err := f.exec(t, h, "token", "add", "peer"); err != nil {
+					t.Fatal(err)
+				}
+				f.sessions, f.sessionTokens = c.sessions, c.tokens
+				f.answer = false
+				args := []string{"token", verb, "peer"}
+				if verb == "rotate" {
+					args = []string{"token", "rotate", "--name", "peer"}
+				}
+				stdout, _, _ := f.exec(t, h, args...)
+				if !strings.Contains(stdout, c.want) || strings.Contains(stdout, c.not) {
+					t.Errorf("stdout lacks %q or holds %q:\n%s", c.want, c.not, stdout)
+				}
+			})
+		}
+	}
+}

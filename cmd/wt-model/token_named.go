@@ -270,8 +270,9 @@ func tokenRevokeCmd(h *host, rec servestate.Store) *cobra.Command {
 			"running server until it refuses the old value (every 250 ms, at most\n" +
 			"3 seconds); no restart is needed. It asks first (--yes answers; with no\n" +
 			"terminal and no --yes: exit 3, nothing changed) and says how many client\n" +
-			"sessions are live: sessions are not tied to a token name, so any of them\n" +
-			"may be the token's. A request already streaming when the token is revoked\n" +
+			"sessions registered under the token's name are live (a server that does\n" +
+			"not report names gives the total instead, any of which may be the\n" +
+			"token's). A request already streaming when the token is revoked\n" +
 			"finishes; the next request gets 401. 'default' is the token file: use\n" +
 			"'wt-model token rotate'. An interrupted revoke is finished by running it\n" +
 			"again. A malformed index.toml is not rewritten: the file is removed (that\n" +
@@ -324,7 +325,7 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	}
 
 	fmt.Fprintf(out, "revoke token %s in %s\n", name, dir)
-	fmt.Fprintf(out, "  %s\n", revokeSessionsClause(st.Sessions))
+	fmt.Fprintf(out, "  %s\n", revokeSessionsClause(st.Sessions, name))
 	if !yes {
 		ok, err := h.confirmChange("revoke token " + name + ": its holders get 401 on the next request")
 		if err != nil {
@@ -362,11 +363,23 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	return nil
 }
 
-func revokeSessionsClause(s modelsetup.SessionsState) string {
+// revokeSessionsClause says which live client sessions a revoke or a rotate of
+// the token name can cut off. A server that reports per-token counts gives the
+// sessions registered under exactly this name (a name recorded when the
+// session registered: a session can still send another token on /v1, and one
+// whose token was rotated in place keeps its name); one that does not gives
+// the total and says any may be the token's.
+func revokeSessionsClause(s modelsetup.SessionsState, name string) string {
 	switch s.Outcome {
 	case modelsetup.SessionsCounted:
+		if s.TokensKnown {
+			if n := s.Tokens[name]; n >= 1 {
+				return fmt.Sprintf("%d live client session(s) registered under this token (its next request gets 401, a stream already open finishes); sessions registered under another name are unaffected", n)
+			}
+			return "no live client session is registered under this token (a client that sends it on /v1 without registering one is not counted, and gets 401 all the same)"
+		}
 		if s.Total >= 1 {
-			return fmt.Sprintf("%d client session(s) are live; sessions are not tied to a token name, so any may be using it (its next request gets 401, a stream already open finishes)", s.Total)
+			return fmt.Sprintf("%d client session(s) are live; this server does not report which token each used, so any may be using it (its next request gets 401, a stream already open finishes)", s.Total)
 		}
 		return "no client session is live"
 	case modelsetup.SessionsUnread, modelsetup.SessionsRefused:

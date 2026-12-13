@@ -28,22 +28,24 @@ func Sessions(ctx context.Context, r Record) (map[string]int, error) {
 	return sessions(ctx, r, PidAlive)
 }
 
+// SessionTokens is Sessions for the per-token counts: the live client sessions
+// by the name of the token that registered each (names only), a non-nil, empty
+// map when none is live. It reports nil, with no error, when the server does
+// not report them (one that predates the field): unknown, never "none". Its
+// errors are Sessions' and carry no token.
+func SessionTokens(ctx context.Context, r Record) (map[string]int, error) {
+	cat, err := catalog(ctx, r, PidAlive)
+	if err != nil {
+		return nil, err
+	}
+	return cat.SessionTokens, nil
+}
+
 // sessions is Sessions with the liveness check passed per call (a test seam,
 // never a package var).
 func sessions(ctx context.Context, r Record, alive func(int) bool) (map[string]int, error) {
-	if !alive(r.PID) {
-		return nil, &StaleError{PID: r.PID}
-	}
-	tok, err := tokenfile.Load(r.TokenFile)
+	cat, err := catalog(ctx, r, alive)
 	if err != nil {
-		return nil, err
-	}
-	ep, err := r.Endpoint(tok)
-	if err != nil {
-		return nil, err
-	}
-	var cat modelapi.Catalog
-	if err := modelping.GetJSON(ctx, ep, "/control/v1/catalog", &cat); err != nil {
 		return nil, err
 	}
 	out := map[string]int{}
@@ -53,6 +55,24 @@ func sessions(ctx context.Context, r Record, alive func(int) bool) (map[string]i
 		}
 	}
 	return out, nil
+}
+
+// catalog asks the server r names for its catalog (see Sessions for the rules).
+func catalog(ctx context.Context, r Record, alive func(int) bool) (modelapi.Catalog, error) {
+	var cat modelapi.Catalog
+	if !alive(r.PID) {
+		return cat, &StaleError{PID: r.PID}
+	}
+	tok, err := tokenfile.Load(r.TokenFile)
+	if err != nil {
+		return cat, err
+	}
+	ep, err := r.Endpoint(tok)
+	if err != nil {
+		return cat, err
+	}
+	err = modelping.GetJSON(ctx, ep, "/control/v1/catalog", &cat)
+	return cat, err
 }
 
 // StaleError is a record whose pid is not running: the server died without

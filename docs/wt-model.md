@@ -1411,8 +1411,11 @@ Remove a named token: the index entry first, then the file, so a crash between
 the two leaves a valid token with no grants rather than a grant with no token,
 and running `revoke` again finishes it. It asks first (`--yes` answers; no
 terminal without it is exit 3 with nothing removed) and says how many client
-sessions are live; sessions are not tied to a token name, so any of them may be
-using it. Then it asks the running server with the old value until it answers
+sessions are registered under that token's name (the server records the name of
+the token that registered each session, so a name is what `revoke` can count; a
+session can still send another token on `/v1`, and one whose token was rotated
+in place keeps its name). A server that does not report names (one that
+predates the catalog's `session_tokens`) gives the total instead and says any may be the token's. Then it asks the running server with the old value until it answers
 401, for at most 3 seconds. No restart is needed, and a request already
 streaming when the token is revoked finishes: its next request is 401. A
 restart cuts it at once.
@@ -1466,8 +1469,10 @@ the new value starts with none, and the plan says so (`add` the token again to
 grant them). A token with no index entry stays without one.
 
 It prints the directory, the current fingerprint, the grants that will be
-kept, how many client sessions are live (sessions are not tied to a token name,
-so any may hold it) and asks first (`--yes` answers; no terminal without it is
+kept, how many live client sessions are registered under this name (the total, with
+a note, from a server that does not report names; no relaunch is needed when it
+is none, which does not cover a client that sends the token on `/v1` without
+registering a session) and asks first (`--yes` answers; no terminal without it is
 exit 3 with nothing changed; `--dry-run` prints the plan only). It writes the
 new value, prints the new fingerprint and the **stale-copy report** (files that
 still hold the old value, and the holders no scan can look at; its resend

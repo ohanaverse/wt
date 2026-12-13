@@ -1,6 +1,7 @@
 package modelserver
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -130,4 +131,43 @@ func TestRequireAdminRefusesWithoutRequireToken(t *testing.T) {
 		t.Fatal("handler ran without the admin flag")
 	}
 	wantAPIError(t, rec.Code, rec.Body.Bytes(), http.StatusForbidden, modelapi.CodeForbiddenScope)
+}
+
+// TestRegisterRecordsTheAuthenticatedTokenName pins that a session registered
+// through POST /control/v1/sessions is counted in the catalog's session_tokens
+// under the name of the token that authenticated the request, that a name the
+// body claims is ignored (SessionRegister has no such field and an extra key is
+// not read), and that the member is an object even with no session. It matters
+// because revoke and rotate say which sessions a token's end affects from this
+// count, and a client must not be able to name itself as another token.
+func TestRegisterRecordsTheAuthenticatedTokenName(t *testing.T) {
+	ts, _ := adminScopeServer(t)
+	counts := func() map[string]int {
+		st, b := callAuth(t, ts, "GET", "/control/v1/catalog", "", "Bearer default-token")
+		var c modelapi.Catalog
+		if err := json.Unmarshal(b, &c); err != nil || st != 200 {
+			t.Fatalf("catalog = %d %s (%v)", st, b, err)
+		}
+		if c.SessionTokens == nil {
+			t.Fatal("session_tokens missing: a reporting server sends an object even when none is live")
+		}
+		return c.SessionTokens
+	}
+	if got := counts(); len(got) != 0 {
+		t.Fatalf("before any session: %v", got)
+	}
+	reg := func(tok, body string) {
+		t.Helper()
+		if st, b := callAuth(t, ts, "POST", "/control/v1/sessions", body, "Bearer "+tok); st != http.StatusNoContent {
+			t.Fatalf("register = %d %s", st, b)
+		}
+	}
+	reg("peer-token", `{"id":"s1","models":["omlx/a"]}`)
+	reg("peer-token", `{"id":"s2","models":["omlx/a"],"token":"default"}`)
+	reg("ops-token", `{"id":"s3","models":["omlx/a"]}`)
+	reg("default-token", `{"id":"s4","models":[]}`)
+	got := counts()
+	if len(got) != 3 || got["peer"] != 2 || got["ops"] != 1 || got["default"] != 1 {
+		t.Errorf("session_tokens = %v, want peer:2 ops:1 default:1", got)
+	}
 }

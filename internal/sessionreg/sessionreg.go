@@ -19,6 +19,11 @@ import (
 type session struct {
 	models   map[string]struct{}
 	lastBeat time.Time
+	// token is the name of the client token that registered the session ("" when
+	// unknown: a registration made without one). It is the registering token
+	// only: heartbeats do not rename it, and a register of the same id by
+	// another token replaces the session and so the name.
+	token string
 }
 
 // Registry tracks sessions and the models they use. Safe for concurrent use.
@@ -107,16 +112,23 @@ func (r *Registry) live(s *session, at time.Time) bool {
 	return at.Sub(s.lastBeat) <= r.ttl
 }
 
-// Register creates or replaces a session's model set and refreshes its beat.
-// Empty and duplicate model ids are dropped.
+// Register creates or replaces a session's model set and refreshes its beat,
+// recording no token name. Empty and duplicate model ids are dropped.
 func (r *Registry) Register(id string, models []string) error {
+	return r.RegisterAs(id, "", models)
+}
+
+// RegisterAs is Register that also records the name of the client token that
+// made the request (a name only, never a value; "" records none). The server
+// derives the name from the authenticated request, never from the body.
+func (r *Registry) RegisterAs(id, token string, models []string) error {
 	if id == "" {
 		return errors.New("the client session id is empty")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	at := r.now()
-	s := &session{models: map[string]struct{}{}, lastBeat: at}
+	s := &session{models: map[string]struct{}{}, lastBeat: at, token: token}
 	for _, m := range models {
 		if m == "" {
 			continue
@@ -227,6 +239,24 @@ func (r *Registry) Live() map[string]int {
 	for _, s := range r.sessions {
 		for m := range x.uses(s) {
 			out[m]++
+		}
+	}
+	return out
+}
+
+// TokenCounts returns the number of live sessions registered under each token
+// name (a session counts once, however many models it lists, and one that lists
+// none still counts, unlike in Live and Counts). Sessions with no
+// recorded name are left out. The map is never nil.
+func (r *Registry) TokenCounts() map[string]int {
+	out := map[string]int{}
+	x := r.snapshot()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(r.now(), x)
+	for _, s := range r.sessions {
+		if s.token != "" {
+			out[s.token]++
 		}
 	}
 	return out

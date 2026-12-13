@@ -163,6 +163,12 @@ type Env struct {
 	// sessions (model id -> count). It reads the token itself from
 	// r.TokenFile, so the engine passes none. Nil means servestate.Sessions.
 	Sessions func(ctx context.Context, r servestate.Record) (map[string]int, error)
+	// SessionTokens asks the same server for its live client sessions by the
+	// name of the token that registered each. Nil means servestate.SessionTokens
+	// when Sessions is nil too; with a faked Sessions it means "not reported",
+	// so a test never dials a record it did not mean to. A nil answer is
+	// unknown, never none.
+	SessionTokens func(ctx context.Context, r servestate.Record) (map[string]int, error)
 	// PidAlive says whether a process is running. Nil means
 	// servestate.PidAlive.
 	PidAlive func(pid int) bool
@@ -340,6 +346,18 @@ func (e Env) sessions(ctx context.Context, r servestate.Record) (map[string]int,
 		return servestate.Sessions(ctx, r)
 	}
 	return e.Sessions(ctx, r)
+}
+
+// sessionTokens is the SessionTokens seam with its default applied (see the
+// field): nil means "not reported" when Sessions is faked.
+func (e Env) sessionTokens(ctx context.Context, r servestate.Record) (map[string]int, error) {
+	switch {
+	case e.SessionTokens != nil:
+		return e.SessionTokens(ctx, r)
+	case e.Sessions == nil:
+		return servestate.SessionTokens(ctx, r)
+	}
+	return nil, nil
 }
 
 // pidAlive is the PidAlive seam with its nil default applied.

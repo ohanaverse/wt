@@ -74,6 +74,12 @@ type SessionsState struct {
 	// (SessionsCounted only; a model with no session is absent).
 	Total  int
 	Models map[string]int
+	// Tokens is the count of live sessions by the name of the token that
+	// registered each (SessionsCounted and TokensKnown only; a name with none is
+	// absent); TokensKnown is false when the server did not report it (one that
+	// predates it, or the ask failed), which reads as "unknown", never "none".
+	Tokens      map[string]int
+	TokensKnown bool
 	// Reason is one clean line, set only for SessionsUnread.
 	Reason string
 }
@@ -229,7 +235,9 @@ func namedServiceTokenPath(agent AgentState, recordToken string) string {
 	return path
 }
 
-// observeSessions asks the server for its client sessions, once.
+// observeSessions asks the server for its client sessions: the per-model counts
+// first, then (when that answered) the per-token counts, each its own catalog
+// request, so the two can differ by a session that registered between them.
 func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState {
 	switch {
 	case !r.Seen:
@@ -246,6 +254,9 @@ func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState 
 		for id, n := range counts {
 			s.Models[id] = n
 			s.Total += n
+		}
+		if toks, terr := env.sessionTokens(ctx, r.Record); terr == nil && toks != nil {
+			s.Tokens, s.TokensKnown = toks, true
 		}
 		return s
 	case errors.As(err, &stale):

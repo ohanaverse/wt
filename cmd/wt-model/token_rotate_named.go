@@ -65,7 +65,7 @@ func runTokenRotateNamed(ctx context.Context, h *host, rec servestate.Store, out
 	default:
 		fmt.Fprintln(out, "  grants       none: the index entry no longer matches the file, so the new value starts with no grants (add the token again to grant them)")
 	}
-	fmt.Fprintf(out, "  sessions     %s\n", revokeSessionsClause(st.Sessions))
+	fmt.Fprintf(out, "  sessions     %s\n", revokeSessionsClause(st.Sessions, name))
 	fmt.Fprintln(out, "  restart      not needed: the server reads the directory within a second; a request already streaming finishes, the next one with the old value gets 401")
 	if st.Record.Seen && st.Record.Record.TokenDir == "" {
 		fmt.Fprintln(out, "  note         the running server's record names no token directory: it was started with --token-dir \"\" or by an older build, and will not read this one until it is restarted with this build")

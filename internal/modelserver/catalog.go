@@ -44,6 +44,9 @@ func BuildCatalog(cfg *config.Config, snap localmodels.Snapshot, sc *Scoring, se
 		out.Scores = scoresInfoWire(sc.Result)
 	}
 	out.Rows = buildRows(rows, cfg, join, sessions, routed, now, opts)
+	if sessions != nil {
+		out.SessionTokens = sessions.TokenCounts()
+	}
 	if cfg.OpenRouterPricedModel() {
 		out.Pricing = &modelapi.Pricing{}
 		if at, ok := cfg.LastPriceRefresh(now); ok {

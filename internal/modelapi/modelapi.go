@@ -183,6 +183,12 @@ type Catalog struct {
 	// Scores says what the scores file gave: always present, empty when there
 	// is nothing to report.
 	Scores ScoresInfo `json:"scores"`
+	// SessionTokens counts the live client sessions by the name of the token
+	// that registered them (a name, never a value; the server derives it from
+	// the authenticated request). A server that reports it always sends the
+	// member, an empty object when no session is live; a server that predates
+	// it omits it, so a client reads absent (nil) as "unknown", never "none".
+	SessionTokens map[string]int `json:"session_tokens"`
 }
 
 // Caps on the score strings, in runes. The host clamps to them and a client
