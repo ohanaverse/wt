@@ -561,6 +561,10 @@ const (
 	CodeUnknownJob       = "unknown_job"
 	CodeUnknownSession   = "unknown_session"
 	CodeProxyUnavailable = "proxy_unavailable"
+	// CodeForbiddenScope: a valid named client token whose grants lack
+	// admin was refused a control call that acts on state shared with other
+	// clients (stop a model, cancel a job): 403 on the control API.
+	CodeForbiddenScope = "forbidden_scope"
 	// CodeSpendNotConfigured: nothing names the LiteLLM database, so no spend
 	// can be read; CodeSpendUnavailable: the database is named but could not
 	// be queried. Both answer 503, and neither message carries the connection
@@ -588,6 +592,9 @@ const (
 	// MsgNotFound and MsgMethodNotAllowed word the control API's routing errors.
 	MsgNotFound         = "no such control endpoint"
 	MsgMethodNotAllowed = "method not allowed for this control endpoint"
+	// MsgForbiddenScope words the control API's 403 for a token without the
+	// admin grant. Fixed text: no token name, no value.
+	MsgForbiddenScope = "this token may not stop models or cancel jobs; use the host's default token or ask the host for one made with --admin"
 	// MsgProxyUnavailable is the gateway's 503 wording.
 	MsgProxyUnavailable = "model proxy is restarting"
 	// MsgPathNotServed is the gateway's 404 wording for a path off its
@@ -655,7 +662,7 @@ var ErrorCodes = []string{
 	CodeOccupied, CodeOthers, CodeOccupancyUnknown, CodeStillFinishing, CodeInUse,
 	CodeStopped, CodeFailed, CodeCancelled, CodeUnknownModel, CodeBlocked,
 	CodeBadRequest, CodeUnauthorized, CodeNotFound, CodeMethodNotAllowed,
-	CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable,
+	CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable, CodeForbiddenScope,
 	CodeSpendNotConfigured, CodeSpendUnavailable,
 	CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin,
 	CodeSubscriptionTokenScope,

@@ -744,6 +744,13 @@ still finishing), `1` could not start (no terminal for a picker, a server that
 does not answer or refuses the token, a model it does not know), `2` the job
 failed or was detached with Ctrl+C, `3` declined or approval missing.
 
+A named client token without the `admin` grant is refused with 403
+`forbidden_scope`, exit 1, by `wt stop`, by `wt job ID --cancel` and by a
+start that stops other models (`--replace`, or `--others=stop` naming a model):
+the valid token is not the problem, the grant is. Use the host's default token,
+or ask the host for a token with `admin` ([Named client tokens](wt-model-server.md#named-client-tokens)).
+A plain `wt start` needs no grant.
+
 An error of `wt start` is printed once, on stderr, as `wt: <message>`. A
 failed mtplx start ends with the server's last log lines
 (`...; log tail: <lines>`): at most 512 bytes of the log, from the start of

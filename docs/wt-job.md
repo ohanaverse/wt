@@ -35,7 +35,7 @@ one prints nothing more, the result line says it.
 | Code | Meaning |
 |---|---|
 | 0 | The job is queued, running or succeeded (for `--cancel`: it succeeded before the cancel took effect). |
-| 1 | The model server does not know the job (it finished and was dropped from its list, or the server restarted), or it cannot be reached or refused the token. Nothing was cancelled. |
+| 1 | The model server does not know the job (it finished and was dropped from its list, or the server restarted), or it cannot be reached or refused the token (for `--cancel`, also a named token without the `admin` grant: 403 `forbidden_scope`, see [Named client tokens](wt-model-server.md#named-client-tokens)). Nothing was cancelled. |
 | 2 | The job failed or was cancelled (a cancel that worked ends here), or `--cancel` could not finish waiting after the cancel was sent (the wait failed, timed out or was interrupted): the error says so and `wt job ID` shows where the job is. |
 
 An unknown id reads as

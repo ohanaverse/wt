@@ -63,6 +63,7 @@ func TestFixtureMatchesTypes(t *testing.T) {
 		"error_unknown_model":             &APIError{},
 		"error_not_found":                 &APIError{},
 		"error_method_not_allowed":        &APIError{},
+		"error_forbidden_scope":           &APIError{},
 		"gateway_error_unauthorized":      &GatewayError{},
 		"gateway_error_proxy_unavailable": &GatewayError{},
 
@@ -182,6 +183,7 @@ func TestEveryProblemCodeIsDocumented(t *testing.T) {
 		"CodeCancelled":          CodeCancelled,
 		"CodeUnknownModel":       CodeUnknownModel,
 		"CodeBlocked":            CodeBlocked,
+		"CodeForbiddenScope":     CodeForbiddenScope,
 		"CodeBadRequest":         CodeBadRequest,
 		"CodeUnauthorized":       CodeUnauthorized,
 		"CodeNotFound":           CodeNotFound,
@@ -268,6 +270,7 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 		UnknownModel    APIError     `json:"error_unknown_model"`
 		NotFound        APIError     `json:"error_not_found"`
 		NotAllowed      APIError     `json:"error_method_not_allowed"`
+		ForbiddenScope  APIError     `json:"error_forbidden_scope"`
 		GwUnauth        GatewayError `json:"gateway_error_unauthorized"`
 		GwUnavailable   GatewayError `json:"gateway_error_proxy_unavailable"`
 		GwSubOff        GatewayError `json:"gateway_error_subscription_off"`
@@ -289,6 +292,9 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 	}
 	if doc.NotAllowed.Error != (ErrorObject{Message: MsgMethodNotAllowed, Code: CodeMethodNotAllowed}) {
 		t.Errorf("error_method_not_allowed = %+v", doc.NotAllowed)
+	}
+	if doc.ForbiddenScope.Error != (ErrorObject{Message: MsgForbiddenScope, Code: CodeForbiddenScope}) {
+		t.Errorf("error_forbidden_scope = %+v", doc.ForbiddenScope)
 	}
 	if doc.GwUnauth.Error != (GatewayErrorObject{Message: MsgUnauthorized, Type: TypeAuthentication, Code: CodeUnauthorized}) {
 		t.Errorf("gateway_error_unauthorized = %+v", doc.GwUnauth)
@@ -312,7 +318,7 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 			t.Errorf("%s = %+v, want %+v", name, got.Error, want)
 		}
 	}
-	for _, c := range []string{CodeBadRequest, CodeUnauthorized, CodeNotFound, CodeMethodNotAllowed, CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable,
+	for _, c := range []string{CodeBadRequest, CodeUnauthorized, CodeNotFound, CodeMethodNotAllowed, CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable, CodeForbiddenScope,
 		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin, CodeSubscriptionTokenScope} {
 		if !slices.Contains(ErrorCodes, c) {
 			t.Errorf("%q missing from ErrorCodes", c)

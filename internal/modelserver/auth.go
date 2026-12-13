@@ -51,6 +51,33 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 // modelgateway's one context key.
 func TokenName(ctx context.Context) string { return modelgateway.TokenName(ctx) }
 
+// adminKey is the request-context key requireToken stores the matched entry's
+// admin grant under. Absent means not admin: a handler that runs without
+// requireToken in front of it is refused by requireAdmin, never allowed.
+type adminKey struct{}
+
+// isAdmin reports whether the token that authenticated the request holds the
+// admin grant.
+func isAdmin(ctx context.Context) bool {
+	v, _ := ctx.Value(adminKey{}).(bool)
+	return v
+}
+
+// requireAdmin wraps a control handler that acts on state shared with other
+// clients (stop a model, cancel a job): a token without the admin grant gets
+// 403 forbidden_scope and next never runs. It sits behind requireToken, so an
+// unknown token has already been the generic 401 and the 403 only tells a
+// holder of a valid token what it already knows.
+func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !isAdmin(r.Context()) {
+			writeError(w, http.StatusForbidden, modelapi.CodeForbiddenScope, modelapi.MsgForbiddenScope)
+			return
+		}
+		next(w, r)
+	}
+}
+
 // requireToken wraps next so a request without a current token is a 401 and
 // next never runs. The matched entry's name goes in the request context.
 func requireToken(src tokenfile.Source, next http.Handler) http.Handler {
@@ -70,6 +97,7 @@ func requireToken(src tokenfile.Source, next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(modelgateway.WithTokenName(r.Context(), e.Name)))
+		ctx := context.WithValue(modelgateway.WithTokenName(r.Context(), e.Name), adminKey{}, e.Admin)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

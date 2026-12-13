@@ -169,10 +169,10 @@ func (s *Server) routes() http.Handler {
 	ctl.HandleFunc("GET /control/v1/spend", s.spend)
 	ctl.HandleFunc("GET /control/v1/usage", s.usage)
 	ctl.HandleFunc("POST /control/v1/start", s.start)
-	ctl.HandleFunc("POST /control/v1/stop", s.stop)
+	ctl.HandleFunc("POST /control/v1/stop", requireAdmin(s.stop))
 	ctl.HandleFunc("GET /control/v1/jobs", s.jobsList)
 	ctl.HandleFunc("GET /control/v1/jobs/{id}", s.job)
-	ctl.HandleFunc("POST /control/v1/jobs/{id}/cancel", s.cancel)
+	ctl.HandleFunc("POST /control/v1/jobs/{id}/cancel", requireAdmin(s.cancel))
 	ctl.HandleFunc("POST /control/v1/sessions", s.register)
 	ctl.HandleFunc("POST /control/v1/sessions/{id}/heartbeat", s.heartbeat)
 	ctl.HandleFunc("DELETE /control/v1/sessions/{id}", s.endSession)
@@ -306,6 +306,13 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, modelapi.CodeBadRequest, "model is required")
 		return
 	}
+	// A start that asks to stop other models (allow_replace, others.stop) acts
+	// on models other clients may be using, as stop does: it needs the admin
+	// grant. A plain start stays open to any valid token.
+	if stopsOthers(req) && !isAdmin(r.Context()) {
+		writeError(w, http.StatusForbidden, modelapi.CodeForbiddenScope, modelapi.MsgForbiddenScope)
+		return
+	}
 	// A start of a model whose start is already queued or running joins that
 	// job, and so its answers (allow_replace, others): two client sessions
 	// starting one model at once must not queue a second start behind the
@@ -314,6 +321,13 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	key := startKey(s.d.Config(), req.Model)
 	id, _ := s.jobs.SubmitOnce("start", key, s.invalidatingRouted(s.d.StartJob(req, s.sessions)))
 	writeJSON(w, http.StatusAccepted, modelapi.JobRef{ID: id})
+}
+
+// stopsOthers reports whether a start request asks the server to stop models
+// beyond the one named: allow_replace stops the model occupying an exclusive
+// provider, others.stop stops models on other providers.
+func stopsOthers(req modelapi.StartRequest) bool {
+	return req.AllowReplace || (req.Others != nil && len(req.Others.Stop) > 0)
 }
 
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {

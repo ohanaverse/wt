@@ -251,8 +251,8 @@ skipped, and so is a directory that is a symlink or that group or other can
 write to (the server then keeps only the token file, and says why on stderr).
 
 What a named token may do is its grant, kept in `index.toml` beside the files
-(`header_mode`; a second grant, `admin`, is read now and enforced in a later
-change). A token with no index entry, or whose entry was written for another
+(`header_mode`, and `admin`, which allows stopping models and cancelling jobs,
+see below). A token with no index entry, or whose entry was written for another
 value (its `fp` differs from the file's fingerprint), has no grants. With
 `header_mode` off a token works for every ordinary request (the swap mode,
 `Authorization: Bearer` or `x-api-key`) and is refused in the header mode
@@ -267,6 +267,20 @@ every named token's grants off, for 60 seconds, then falls back to the token fil
 no directory at all it is the single-token server it always was; the token
 file's behaviour never changes. An older `wt-model` ignores the directory, so
 a named client gets 401 from it.
+
+**What `admin` gates.** Three control calls act on state other clients share:
+`POST /control/v1/stop`, `POST /control/v1/jobs/{id}/cancel`, and
+`POST /control/v1/start` when its body asks to stop other models
+(`allow_replace: true`, or a non-empty `others.stop`; `wt start --replace` and
+`--others=stop` send these). A valid named token without the `admin` grant gets
+403 `forbidden_scope` on them, before the job is queued; `default` always holds the grant, so `wt-model stop`,
+`wt stop` against the host and every existing install behave as before. Every
+other call, a plain `start` included, stays open to any valid token, because a peer must be able to start
+a model, hold a client session and read the catalog to work at all. That is
+exposure, not hidden: any valid token can still read `profiles` (which carries
+the host's profile env values), `spend` and `usage`, as it could before. A
+token without `admin` also cannot stop a model its own session started; the
+server stops an idle model after its grace.
 
 `serve.json` records the directory as `token_dir`, and serve prints one line
 naming it (`wt-model: named client tokens are read from DIR`) when the
@@ -1190,10 +1204,10 @@ All control paths are under `/control/v1/` and answer JSON.
 | `GET /control/v1/profiles` | The host's two profile files, as written: 200 `modelapi.ProfileDoc` (`profiles_version`, `automatic` and `slots` each `{"text"}` with the file's exact bytes, comments included, and `problems`, always an array: a file that could not be read or does not parse). A missing file is empty `text` and no problem. The server keeps each file's last good text: a file it cannot read is served from its own last good copy (the other file as read now) with one more problem, `serving the last good copy: <reason>`. It has its own `profiles_version` (1) and did not bump `schema`; a client returns a larger version unchanged and the session decides about skew. A server that predates the endpoint answers 404 `not_found`. |
 | `GET /control/v1/usage?since=SECONDS` | The usage report `wt usage` prints ([wt-usage.md](wt-usage.md)): every registry alias's chain joined with what LiteLLM's spend log says each target served, then the served models. `since` is required, whole seconds from 60 to 7776000 (1 minute to 90 days); the server computes the window `(as_of - since, as_of]` from its own clock and returns `as_of`. Answers 200 `modelapi.UsageReport` (`version`, `as_of`, `since_seconds`, `usage_status`, `usage_reason`, `aliases`, `models`; `aliases` and `models` always present) with `usage_status` `ok`, `not_configured` (nothing names the database; no `usage_reason`, since the cause can name host paths) or `unavailable` (named, the query failed or gave no answer within 8 s, a bound under the client's 10 s per-call timeout; `usage_reason` says which): the chains are listed with zero counts and `models` is `[]` even when the database is unreadable, so the database's state is never an HTTP error here (unlike `spend`'s 503s). A missing, non-integer or out-of-range `since` is a 400 `bad_request`. A server that predates the endpoint answers 404 `not_found`, which `wt usage` reads as "predates usage". It did not bump `schema`. |
 | `POST /control/v1/start` | Start a local model. Body `{"model", "allow_replace", "others"}`. Answers 202 with a job id. While a start of the same model is queued or running, the answer is that job's id instead of a new job (see [Jobs and client sessions](#jobs-and-client-sessions)). An alias id starts the alias's local target (below). |
-| `POST /control/v1/stop` | Stop a model. Body `{"model", "confirm_in_use", "session"}`. Answers 202 with a job id. A model that is not running is a succeeded no-op; an alias id fails (`failed`, `alias/x has nothing to stop; stop <target>`). `session` is the requester's own client session id: it does not count as a user of the model, so a session stopping a model only it uses needs no `confirm_in_use`. |
+| `POST /control/v1/stop` | Stop a model (needs the `admin` grant: 403 `forbidden_scope` without it; `default` always has it). Body `{"model", "confirm_in_use", "session"}`. Answers 202 with a job id. A model that is not running is a succeeded no-op; an alias id fails (`failed`, `alias/x has nothing to stop; stop <target>`). `session` is the requester's own client session id: it does not count as a user of the model, so a session stopping a model only it uses needs no `confirm_in_use`. |
 | `GET /control/v1/jobs?model=ID` | The queued and running jobs of one model, or of every model without `model`, oldest first: `{"jobs": [...]}`. `jobs` is always present, `[]` when none is active. |
 | `GET /control/v1/jobs/{id}` | A job's state, step text and, once finished, its result. |
-| `POST /control/v1/jobs/{id}/cancel` | Cancel a job. 204. |
+| `POST /control/v1/jobs/{id}/cancel` | Cancel a job. 204. Needs the `admin` grant, as `stop` does. |
 | `POST /control/v1/sessions` | Register a client session and the models it uses: `{"id", "models"}`. Registering again replaces the model set. 204. |
 | `POST /control/v1/sessions/{id}/heartbeat` | Renew a client session and add models to its set: `{"models"}`. 204, or 410 `unknown_session` when it has lapsed. |
 | `DELETE /control/v1/sessions/{id}` | End a client session. 204, also for an unknown id. |
@@ -1316,6 +1330,7 @@ path or method the control API does not route also answers this object, with
 |---|---|---|
 | 400 | `bad_request` | A body that is not valid JSON or has trailing data, a missing `model`, an empty client session id, a `usage` `since` that is missing, not whole seconds or outside 60 to 7776000 |
 | 401 | `unauthorized` | The token is missing or wrong |
+| 403 | `forbidden_scope` | `stop` or a job `cancel` from a valid named token without the `admin` grant ([Named client tokens](#named-client-tokens)); the message is fixed text with no name or value |
 | 404 | `not_found` | No such control endpoint |
 | 404 | `unknown_model` | `resolve` of an id nothing knows |
 | 404 | `unknown_job` | A job id, polled or cancelled, the server does not hold: unknown, finished and dropped from the list, or the server restarted |
