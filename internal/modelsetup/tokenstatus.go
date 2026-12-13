@@ -134,20 +134,9 @@ func readStatusToken(env Env, f TokenFileState) (tok, reason string) {
 // record's endpoint (TLS fields included) when one was read, else the plist's
 // --listen with the home's [gateway] TLS setting (noRecordEndpoint).
 func askServer(ctx context.Context, env Env, st ServiceState, tok string, scrub func(string) string) (HoldsState, string) {
-	var ep modelping.Endpoint
-	switch {
-	case st.Record.Seen:
-		var err error
-		if ep, err = st.Record.Record.Endpoint(tok); err != nil {
-			return HoldsUnreachable, scrub(err.Error())
-		}
-	case st.Agent.Listen != "":
-		var reason string
-		if ep, reason = noRecordEndpoint(env, st.Agent.Listen, tok); reason != "" {
-			return HoldsUnreachable, scrub(reason)
-		}
-	default:
-		return HoldsUnreachable, "no runtime record and no listen address in the plist"
+	ep, reason := ServerEndpoint(env, st, tok)
+	if reason != "" {
+		return HoldsUnreachable, scrub(reason)
 	}
 	_, kind, msg, err := env.Net.Ping(ctx, ep)
 	if err == nil {

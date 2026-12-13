@@ -484,8 +484,8 @@ Reference: [wt-update.md](wt-update.md).
 
 `wt token import` is the client half of the token lifecycle (#790): it saves
 the model server's token on this machine and points `[model-server]` at it.
-It is the one live subcommand of `wt token`; `rotate`, `status` and `copy-to`
-run on the server host as `wt-model token ...` and are pointers here (below).
+It is the one live subcommand of `wt token`; `rotate`, `status`, `copy-to`, `add`
+and `revoke` run on the server host as `wt-model token ...` and are pointers here (below).
 A token value is never printed: a fingerprint (8 hex characters of a
 domain-separated SHA-256) stands for it, and appears in the one success line.
 

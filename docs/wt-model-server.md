@@ -233,7 +233,7 @@ LiteLLM key, so neither is ever open.
   (by hand: `remote-model-server.token` in each client's agent-wt config home,
   `~/.config/agent-wt` by default, mode 0600).
   `wt-model token status` says whether the running server holds the file's
-  token. All three commands show a fingerprint (8 hex characters of a
+  token. Every token command shows a fingerprint (8 hex characters of a
   domain-separated SHA-256), never the token; see
   [wt-model.md](wt-model.md#wt-model-token).
 
@@ -284,9 +284,13 @@ server stops an idle model after its grace.
 
 `serve.json` records the directory as `token_dir`, and serve prints one line
 naming it (`wt-model: named client tokens are read from DIR`) when the
-directory exists or the flag was given. Commands that add, revoke, rotate and
-list named tokens come in later changes; until then a token is a file you
-write yourself (`umask 077`, same recipe as above, into the directory).
+directory exists or the flag was given. `wt-model token add NAME` makes a
+token and its grants, `token revoke NAME` removes one and `token status` lists
+them with whether the running server accepts each
+([wt-model.md](wt-model.md#wt-model-token)); changing a named token's value
+(`rotate --name`) and sending one to a client (`copy-to --name`) come in the
+next change. Writing a token file by hand still works (`umask 077`, same
+recipe as above, into the directory) and gives it no grants.
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also
 accepts it as `x-api-key: TOKEN`; when an `Authorization: Bearer` header is

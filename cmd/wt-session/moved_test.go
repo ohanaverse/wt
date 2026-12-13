@@ -56,6 +56,8 @@ var wantMoved = []movedCommand{
 	{"token rotate", "token rotate"},
 	{"token status", "token status"},
 	{"token copy-to", "token copy-to"},
+	{"token add", "token add"},
+	{"token revoke", "token revoke"},
 	{"profile slots add", "profile slots add"},
 	{"profile slots set", "profile slots set"},
 	{"profile slots rm", "profile slots rm"},
@@ -96,6 +98,8 @@ var explicitMoves = []struct {
 	{[]string{"token", "rotate"}, "token rotate", "token rotate"},
 	{[]string{"token", "status"}, "token status", "token status"},
 	{[]string{"token", "copy-to", "client.example"}, "token copy-to", "token copy-to"},
+	{[]string{"token", "add", "vm-build", "--header-mode"}, "token add", "token add"},
+	{[]string{"token", "revoke", "vm-build", "--yes"}, "token revoke", "token revoke"},
 	{[]string{"token", "rotate", "--dry-run", "--yes"}, "token rotate", "token rotate"},
 	// The profile writes moved to the wt-model home: the one copy every
 	// session reads from the model server. Their real flags reach the pointer

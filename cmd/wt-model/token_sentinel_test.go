@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
@@ -103,6 +104,49 @@ func TestTokenSentinelStatusAndRotateShowOnlyAFingerprint(t *testing.T) {
 		}
 		if got, _ := os.ReadFile(tokPath); string(got) != copyTok+"\n" {
 			t.Errorf("%v: the token file changed (a dry run and a status write nothing)", args)
+		}
+	}
+}
+
+// TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints runs add (accepted,
+// never accepted, refused), status and revoke (declined, done, still accepted)
+// on a named token and asserts neither the default's sentinel value nor the
+// generated named value appears in any stdout, stderr, error or question. Why:
+// the central invariant of #790 extends to every name: only a fingerprint is
+// ever shown, and a named value leaves the host only through copy-to --name.
+func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
+	f, h, dir := namedRig(t, "0.0.0.0:8787")
+	var texts []string
+	run := func(args ...string) {
+		out, errOut, err := f.exec(t, h, args...)
+		s := out + errOut + strings.Join(f.questions, "\n")
+		if err != nil {
+			s += err.Error()
+		}
+		texts = append(texts, s)
+	}
+	f.answer = true
+	run("token", "add", "peer", "--header-mode")
+	named, err := tokenfile.ReadNamed(dir, "peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("token", "status")
+	f.pingFor = func(string) (modelping.Kind, error) { return modelping.KindUnauthorized, errors.New("unauthorized") }
+	run("token", "add", "stuck")
+	stuck, _ := tokenfile.ReadNamed(dir, "stuck")
+	run("token", "add", "stuck")
+	run("token", "add", "default")
+	f.answer = false
+	run("token", "revoke", "peer")
+	f.answer = true
+	f.pingFor = func(string) (modelping.Kind, error) { return modelping.KindNone, nil }
+	run("token", "revoke", "peer")
+	for i, s := range texts {
+		for _, secret := range []string{serviceSentinel, named, stuck} {
+			if secret != "" && strings.Contains(s, secret) {
+				t.Errorf("run %d printed a token value:\n%s", i, s)
+			}
 		}
 	}
 }

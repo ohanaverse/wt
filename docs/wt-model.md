@@ -25,7 +25,7 @@ wt-model identity list|resolve|add|suggest   # which registry rows are the same 
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
 wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
 wt-model profile list|on|off|slots|import   # the profile files sessions pull; see "wt-model profile" below
-wt-model token status|rotate|copy-to  # the server's token file: check it, replace it, send it to a client; see "wt-model token" below
+wt-model token status|rotate|copy-to|add|revoke  # the server's token file and its named client tokens: check, replace, send, make, remove; see "wt-model token" below
 ```
 
 `wt-model served` and `wt-model warm` (what a provider serves, and loading a model
@@ -1161,6 +1161,8 @@ other than `on` or `off`, a `config.toml` that cannot be read or written.
 wt-model token status [--scan-transcripts]
 wt-model token rotate [--dry-run] [--yes] [--no-restart] [--scan-transcripts]
 wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
+wt-model token add NAME [--header-mode] [--admin] [--dry-run] [--yes]
+wt-model token revoke NAME [--yes]
 ```
 
 The model server's token file (the path the `local.wt-model.serve`
@@ -1169,7 +1171,7 @@ setup `wt-model setup` made). None of these commands prints a token, puts one
 in an error or keeps one in a backup: the only thing ever shown is a fingerprint,
 the first 8 hex characters of SHA-256 over a domain label and the token
 (`tokenfile.Fingerprint`). Two copies of a token have the same fingerprint.
-All three commands run on the machine that runs the server. `rotate` restarts
+All of them run on the machine that runs the server. `rotate` restarts
 the agent `WT_MODEL_LABEL` names when it is set, and warns when a redirected
 `HOME` or `XDG_CONFIG_HOME` would still restart the real one
 ([A scratch LaunchAgent label](wt-model-server.md#a-scratch-launchagent-label-wt_model_label)).
@@ -1209,6 +1211,20 @@ client copies on this machine
   value, by name only (a `[model-server]` token file on another path shows up
   there, not as a `same`/`differs` row), and an `orphan` line when an earlier
   setup left `~/.config/agent-wt/model-server.token`, which nothing reads.
+
+- Named client tokens, after that block: `named tokens  none in DIR`, or one
+  row per valid token with its name, fingerprint, grants (`header_mode`,
+  `admin`) and whether the running server accepts that value (one ping per
+  token; `the server refuses it` means it has not read the directory yet, or
+  runs under another home or an older build), then each rejected file with its
+  reason (a loose mode, a symlink, a foreign owner, a short token, a duplicate
+  of another value, a reserved or invalid name). A token directory the server
+  cannot trust or read (a symlink, group or other writable, unreadable), or a
+  malformed `index.toml`, is the **first line of the output**, `degraded`,
+  with the reason: the server then keeps only the token file, or keeps named
+  tokens with every grant off. The directory is the one the running server's
+  record names (`token_dir`), else `tokens/` in the wt-model home. The block's
+  `server holds this token` row is about the token file, `default`, only.
 
 The fixed scan list is: the `[model-server]` token file (when it is another
 path), the remote client file, pi's `~/.pi/agent/models.json`, the session's
@@ -1336,6 +1352,103 @@ neither, the ping is all there is). That last case is a stale *copy*: its 401 is
 update the copy, not to restart the server. The tab's `T` key runs the same
 rotation plan; [wt-model-server.md](wt-model-server.md#wt-model-setup) has its
 local-agent and served-file rules.
+
+### `add`
+
+```text
+wt-model token add NAME [--header-mode] [--admin] [--dry-run] [--yes]
+```
+
+Make a named client token, so a peer holds one of its own with only the
+grants it needs ([Named client tokens](wt-model-server.md#named-client-tokens)).
+It generates 32 random bytes in base64 (the generator `rotate` uses), writes
+`tokens/NAME` (0600) in the token directory, creating the directory (0700) on
+the first add, and then the entry in `index.toml`; it then asks the running
+server with the new value every 250 ms until it accepts it, for at most 3
+seconds (twice the server's one-second directory check, plus one). When
+the token has a grant it then waits one more directory check before printing
+`grants loaded`, because the server may have read the directory between the
+token file and the index entry and accepted the value before it held its
+grants. Under its lock `add` (and `revoke`) also deletes any `.tmp-*` file a
+killed earlier writer left in the directory, since such a file holds a token
+value that nothing else would remove. It prints
+the name, the directory, the grants and the fingerprint, and **never the
+value**: send it to the client with `copy-to --name NAME`, which arrives in the
+next change, so until then a new token cannot be handed to a client by wt.
+
+- `NAME` is 1 to 32 characters of `a-z`, `0-9` and `-`, starting with a letter;
+  `default` is reserved for the token file.
+- With no flag the token has no grants: it serves every ordinary request and
+  is refused (403 `subscription_token_scope`) in the subscription header mode
+  and (403 `forbidden_scope`) for `stop` and job cancel. `--header-mode` and
+  `--admin` grant those two, and are the only ways to.
+- `--header-mode` on a server that listens beyond loopback (or whose listen
+  address is unknown) asks first, because the holder can then send a Claude
+  login through the gateway; `--yes` answers, and no terminal without it is
+  exit 3 with nothing created.
+- It refuses, before writing anything: a name that is invalid or taken, a
+  token directory that is a symlink or that group or other can write, and a
+  malformed `index.toml` (rewriting it would drop other tokens' grants: repair
+  it, or remove the entry by hand).
+- `--dry-run` prints the plan and creates nothing, the directory included. A
+  server whose record names no token directory (started with `--token-dir ""`
+  or by an older build) is noted: it does not read the directory until it is
+  restarted with this build.
+
+| Code | Meaning |
+|---|---|
+| 0 | Added and the server accepts it; or no answer could be had from a server (printed as `not reachable` with the reason: not running, or a ping that failed other than by a 401; it reads the directory when it starts); or `--dry-run` |
+| 1 | Refused or could not write. After a failed index write the token file stays: it is valid with no grants |
+| 2 | Written, but the running server did not accept the value in time (or the command was interrupted before it answered): it runs under another wt-model home, is an older build, or was started with `--token-dir ""`; `wt-model restart` with this build, then `wt-model token status` |
+| 3 | Approval missing or declined (`--header-mode` beyond loopback) |
+
+### `revoke`
+
+```text
+wt-model token revoke NAME [--yes]
+```
+
+Remove a named token: the index entry first, then the file, so a crash between
+the two leaves a valid token with no grants rather than a grant with no token,
+and running `revoke` again finishes it. It asks first (`--yes` answers; no
+terminal without it is exit 3 with nothing removed) and says how many client
+sessions are live; sessions are not tied to a token name, so any of them may be
+using it. Then it asks the running server with the old value until it answers
+401, for at most 3 seconds. No restart is needed, and a request already
+streaming when the token is revoked finishes: its next request is 401. A
+restart cuts it at once.
+
+`default` is refused (replace it with `rotate`), as is a name nothing holds. A
+malformed `index.toml` is not rewritten: the file is removed, which revokes the
+token on its own, and the command says the index needs repair. Exit codes: `0`
+revoked and the server refuses the old value, or no answer could be had from a
+server (`not reachable` with the reason; a ping that failed other than by a 401
+counts, so check `status` if it says anything but not running);
+`1` refused or could not remove; `2` removed but the server still accepted the
+old value at the deadline (it keeps its last tokens for up to 60 seconds when
+it cannot read the directory; `wt-model restart` ends it at once); `3`
+approval missing or declined.
+
+### Runbook: peers with tokens of their own (#848)
+
+Until every peer has its own token, every peer holds `default`, which can do
+everything. On the model host, with the build that has these commands
+installed and serving (`make install`, then `wt-model restart`: an older
+server ignores the token directory, so `add` would exit 2):
+
+1. `wt-model token status`: one token, `default`, and `named tokens  none`.
+2. For each peer, `wt-model token add NAME` (no `--header-mode`, no `--admin`),
+   then send it to the peer with `wt-model token copy-to HOST --name NAME`
+   (next change; this step cannot be done by wt before it). Relaunch the
+   peer's session and run `wt smoke` there.
+3. Only when every peer has its own token, `wt-model token rotate`: it replaces
+   `default`, restarts and verifies, and any peer still holding the old
+   `default` now gets 401, which is the point.
+4. Give the new `default` to nothing but the host. Relaunch every host session
+   that read it with a literal `WT_MODEL_TOKEN`; sessions that follow the token
+   file need no action.
+5. `wt-model token status`: `default` has no copies elsewhere, each peer shows
+   its own name and grants.
 
 ### `copy-to`
 

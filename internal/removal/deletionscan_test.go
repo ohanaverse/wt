@@ -49,6 +49,7 @@ var fileOpAllowed = map[string]allowedFileOps{
 	"internal/slotedit/apply.go":            {2, "slot-profiles.toml edit: removes its own dated backup / temp file when a write fails"},
 	"internal/smoke/smoke.go":               {2, "removes the temporary git repos and dirs wt smoke made for its rows"},
 	"internal/themes/load.go":               {1, "themes.Unset removes wt's own themes.toml"},
+	"internal/tokenfile/writer.go":          {4, "wt-model token add/revoke: temp file removed on a failed write and renamed over the target (named client token files and index.toml), the writers sweep the .tmp-* files a killed writer left in the token directory, and revoke removes the one named token file wt-model itself created, never user data"},
 }
 
 // fileOpNever are files no allow-list entry may cover: the read-only cleanup

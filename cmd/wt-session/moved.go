@@ -51,6 +51,8 @@ var movedCommands = []movedCommand{
 	{"token rotate", "token rotate"},
 	{"token status", "token status"},
 	{"token copy-to", "token copy-to"},
+	{"token add", "token add"},
+	{"token revoke", "token revoke"},
 	// The profile writes: the one copy of profiles.toml and
 	// slot-profiles.toml lives in the wt-model home, and sessions read it
 	// through the model server.

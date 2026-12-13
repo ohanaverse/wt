@@ -46,6 +46,10 @@ type serviceFakes struct {
 	// pingTokens is every token the Ping seam received.
 	pingTokens []string
 	pingErr    error
+	// pingFor, when set, answers each ping by the token it carried: a nil
+	// error accepts it, any other error is returned with the Kind it names
+	// (named-token tests emulate a server that reads the token directory).
+	pingFor func(token string) (modelping.Kind, error)
 
 	env         map[string]string
 	sessions    map[string]int
@@ -240,6 +244,11 @@ func (x fakeServiceNet) Ping(_ context.Context, ep modelping.Endpoint) (modelapi
 	x.f.pingTokens = append(x.f.pingTokens, ep.Token)
 	if x.f.pingErr != nil {
 		return modelapi.Ping{}, modelping.KindUnreachable, x.f.pingErr.Error(), x.f.pingErr
+	}
+	if x.f.pingFor != nil {
+		if kind, err := x.f.pingFor(ep.Token); err != nil {
+			return modelapi.Ping{}, kind, err.Error(), err
+		}
 	}
 	return modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model"}, modelping.KindNone, "", nil
 }

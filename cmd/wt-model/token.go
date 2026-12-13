@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -23,15 +24,17 @@ import (
 func tokenCmd(h *host, rec servestate.Store) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "token",
-		Short: "Check, rotate and copy the model server's token",
+		Short: "Check, rotate and copy the model server's token; add and revoke named client tokens",
 		Long: "Commands for the wt-model server's token file: status shows whether the\n" +
-			"file is sound and whether the running server accepts it, rotate replaces\n" +
-			"it with a generated token, and copy-to sends it to wt on another machine\n" +
-			"over ssh. A token value is never printed; a fingerprint (8 hex characters)\n" +
-			"stands for it.",
+			"file is sound and whether the running server accepts it (and lists the\n" +
+			"named client tokens), rotate replaces it with a generated token, and\n" +
+			"copy-to sends it to wt on another machine over ssh. add and revoke make\n" +
+			"and remove a named client token, so a peer holds a token of its own with\n" +
+			"only the grants it needs. A token value is never printed; a fingerprint\n" +
+			"(8 hex characters) stands for it.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(tokenStatusCmd(h, rec), tokenRotateCmd(h, rec), tokenCopyToCmd(h, rec))
+	cmd.AddCommand(tokenStatusCmd(h, rec), tokenRotateCmd(h, rec), tokenCopyToCmd(h, rec), tokenAddCmd(h, rec), tokenRevokeCmd(h, rec))
 	return cmd
 }
 
@@ -63,9 +66,22 @@ func tokenStatusCmd(h *host, rec servestate.Store) *cobra.Command {
 			env := h.serviceEnv()
 			env.Record = rec
 			s := modelsetup.ObserveTokenStatus(cmd.Context(), env, modelsetup.TokenStatusWant{ScanTranscripts: scan})
+			// The named tokens: a degraded directory is the first line,
+			// the per-name rows follow the default's block.
+			var degraded string
+			var named []string
+			if tokenFileProblem(s.File) == "" && s.File.Path != "" {
+				degraded, named = h.namedStatus(cmd.Context(), rec, s.File.Path)
+			}
+			if degraded != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "degraded     %s\n", degraded)
+			}
 			// A short token is a "warning" row of the block, printed once
 			// there and not again on stderr (#820).
 			fmt.Fprint(cmd.OutOrStdout(), s.Format())
+			for _, l := range named {
+				fmt.Fprintln(cmd.OutOrStdout(), l)
+			}
 			if reason := tokenFileProblem(s.File); reason != "" {
 				return exitcode.New(1, fmt.Errorf("no readable token file at %s: %s", s.File.Path, reason), false)
 			}
@@ -182,4 +198,24 @@ func printStaleReport(out io.Writer, s modelsetup.StaleReport) {
 	for _, r := range s.Reminders {
 		fmt.Fprintln(out, r)
 	}
+}
+
+// namedStatus loads the token directory the way serve does and builds the
+// per-name rows of `token status`. A default file that cannot be loaded gives
+// nothing (the default's own block says why).
+func (h *host) namedStatus(ctx context.Context, rec servestate.Store, defaultFile string) (degraded string, rows []string) {
+	env := h.serviceEnv()
+	env.Record = rec
+	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
+	dir := namedTokenDir(st)
+	if dir == "" {
+		return "", nil
+	}
+	// A directory that cannot be trusted gives a default-only store AND an
+	// error: the store's Degraded line is what status shows.
+	store, _ := tokenfile.LoadStore(defaultFile, dir)
+	if store == nil {
+		return "", nil
+	}
+	return namedTokenRows(ctx, env, st, store, dir)
 }
