@@ -148,5 +148,6 @@
   "gateway_error_proxy_unavailable": {"error": {"message": "model proxy is restarting", "type": "api_error", "code": "proxy_unavailable"}},
   "gateway_error_subscription_off": {"error": {"message": "subscription passthrough is off on this model server", "type": "permission_error", "code": "subscription_off"}},
   "gateway_error_subscription_insecure": {"error": {"message": "a Claude login is accepted only from a loopback peer or over TLS", "type": "permission_error", "code": "subscription_insecure"}},
-  "gateway_error_subscription_no_login": {"error": {"message": "the Authorization header is not a Claude login (Bearer sk-ant-oat...)", "type": "permission_error", "code": "subscription_no_login"}}
+  "gateway_error_subscription_no_login": {"error": {"message": "the Authorization header is not a Claude login (Bearer sk-ant-oat...)", "type": "permission_error", "code": "subscription_no_login"}},
+  "gateway_error_subscription_token_scope": {"error": {"message": "this token may not use the subscription; ask the host for one made with --header-mode", "type": "permission_error", "code": "subscription_token_scope"}}
 }

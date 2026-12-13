@@ -66,9 +66,10 @@ func TestFixtureMatchesTypes(t *testing.T) {
 		"gateway_error_unauthorized":      &GatewayError{},
 		"gateway_error_proxy_unavailable": &GatewayError{},
 
-		"gateway_error_subscription_off":      &GatewayError{},
-		"gateway_error_subscription_insecure": &GatewayError{},
-		"gateway_error_subscription_no_login": &GatewayError{},
+		"gateway_error_subscription_off":         &GatewayError{},
+		"gateway_error_subscription_insecure":    &GatewayError{},
+		"gateway_error_subscription_no_login":    &GatewayError{},
+		"gateway_error_subscription_token_scope": &GatewayError{},
 	}
 	if len(doc) != len(members) {
 		t.Fatalf("fixture has %d members, want %d", len(doc), len(members))
@@ -191,9 +192,10 @@ func TestEveryProblemCodeIsDocumented(t *testing.T) {
 		"CodeSpendNotConfigured": CodeSpendNotConfigured,
 		"CodeSpendUnavailable":   CodeSpendUnavailable,
 
-		"CodeSubscriptionOff":      CodeSubscriptionOff,
-		"CodeSubscriptionInsecure": CodeSubscriptionInsecure,
-		"CodeSubscriptionNoLogin":  CodeSubscriptionNoLogin,
+		"CodeSubscriptionOff":        CodeSubscriptionOff,
+		"CodeSubscriptionInsecure":   CodeSubscriptionInsecure,
+		"CodeSubscriptionNoLogin":    CodeSubscriptionNoLogin,
+		"CodeSubscriptionTokenScope": CodeSubscriptionTokenScope,
 	}
 	// The table must list every Code* constant the package declares.
 	fset := token.NewFileSet()
@@ -262,15 +264,16 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 		t.Fatal(err)
 	}
 	var doc struct {
-		Unauthorized  APIError     `json:"error_unauthorized"`
-		UnknownModel  APIError     `json:"error_unknown_model"`
-		NotFound      APIError     `json:"error_not_found"`
-		NotAllowed    APIError     `json:"error_method_not_allowed"`
-		GwUnauth      GatewayError `json:"gateway_error_unauthorized"`
-		GwUnavailable GatewayError `json:"gateway_error_proxy_unavailable"`
-		GwSubOff      GatewayError `json:"gateway_error_subscription_off"`
-		GwSubInsecure GatewayError `json:"gateway_error_subscription_insecure"`
-		GwSubNoLogin  GatewayError `json:"gateway_error_subscription_no_login"`
+		Unauthorized    APIError     `json:"error_unauthorized"`
+		UnknownModel    APIError     `json:"error_unknown_model"`
+		NotFound        APIError     `json:"error_not_found"`
+		NotAllowed      APIError     `json:"error_method_not_allowed"`
+		GwUnauth        GatewayError `json:"gateway_error_unauthorized"`
+		GwUnavailable   GatewayError `json:"gateway_error_proxy_unavailable"`
+		GwSubOff        GatewayError `json:"gateway_error_subscription_off"`
+		GwSubInsecure   GatewayError `json:"gateway_error_subscription_insecure"`
+		GwSubNoLogin    GatewayError `json:"gateway_error_subscription_no_login"`
+		GwSubTokenScope GatewayError `json:"gateway_error_subscription_token_scope"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
@@ -294,21 +297,23 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 		t.Errorf("gateway_error_proxy_unavailable = %+v", doc.GwUnavailable)
 	}
 	for name, got := range map[string]GatewayError{
-		"gateway_error_subscription_off":      doc.GwSubOff,
-		"gateway_error_subscription_insecure": doc.GwSubInsecure,
-		"gateway_error_subscription_no_login": doc.GwSubNoLogin,
+		"gateway_error_subscription_off":         doc.GwSubOff,
+		"gateway_error_subscription_insecure":    doc.GwSubInsecure,
+		"gateway_error_subscription_no_login":    doc.GwSubNoLogin,
+		"gateway_error_subscription_token_scope": doc.GwSubTokenScope,
 	} {
 		want := map[string]GatewayErrorObject{
-			"gateway_error_subscription_off":      {Message: MsgSubscriptionOff, Type: TypePermission, Code: CodeSubscriptionOff},
-			"gateway_error_subscription_insecure": {Message: MsgSubscriptionInsecure, Type: TypePermission, Code: CodeSubscriptionInsecure},
-			"gateway_error_subscription_no_login": {Message: MsgSubscriptionNoLogin, Type: TypePermission, Code: CodeSubscriptionNoLogin},
+			"gateway_error_subscription_off":         {Message: MsgSubscriptionOff, Type: TypePermission, Code: CodeSubscriptionOff},
+			"gateway_error_subscription_insecure":    {Message: MsgSubscriptionInsecure, Type: TypePermission, Code: CodeSubscriptionInsecure},
+			"gateway_error_subscription_no_login":    {Message: MsgSubscriptionNoLogin, Type: TypePermission, Code: CodeSubscriptionNoLogin},
+			"gateway_error_subscription_token_scope": {Message: MsgSubscriptionTokenScope, Type: TypePermission, Code: CodeSubscriptionTokenScope},
 		}[name]
 		if got.Error != want {
 			t.Errorf("%s = %+v, want %+v", name, got.Error, want)
 		}
 	}
 	for _, c := range []string{CodeBadRequest, CodeUnauthorized, CodeNotFound, CodeMethodNotAllowed, CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable,
-		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin} {
+		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin, CodeSubscriptionTokenScope} {
 		if !slices.Contains(ErrorCodes, c) {
 			t.Errorf("%q missing from ErrorCodes", c)
 		}

@@ -34,6 +34,11 @@ type Record struct {
 	// trusting exactly this file. Absent for plain http, an expired
 	// certificate's fallback included. Additive: RecordVersion stays 1.
 	TLSCert string `json:"tls_cert,omitempty"`
+	// TokenDir is the absolute, resolved directory of named client tokens
+	// serve watches (it need not exist yet); absent when named tokens are
+	// off. It names a path, never a token. Additive: RecordVersion stays 1,
+	// an older record reads with it empty and an older reader ignores it.
+	TokenDir string `json:"token_dir,omitempty"`
 }
 
 // Store is where the record lives. A Store with an empty Path writes, reads

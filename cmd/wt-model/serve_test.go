@@ -121,12 +121,18 @@ func serveUntilListeningWith(t *testing.T, rt serveRuntime, tokenPath string) (r
 // see a clean proxy, so no serve test reads the real plist or dials a proxy).
 func serveUntilListeningOn(t *testing.T, h *host, rt serveRuntime, tokenPath string) (readStderr, readStdout func() string, stop func() error) {
 	t.Helper()
+	return serveUntilListeningArgs(t, h, rt, tokenPath)
+}
+
+// serveUntilListeningArgs is serveUntilListeningOn with extra serve flags.
+func serveUntilListeningArgs(t *testing.T, h *host, rt serveRuntime, tokenPath string, extra ...string) (readStderr, readStdout func() string, stop func() error) {
+	t.Helper()
 	cmd := rootCmdOver(fakeDeps, h, rt)
 	readErr, pwErr := newLockedBuffer()
 	readOut, pwOut := newLockedBuffer()
 	cmd.SetOut(pwOut)
 	cmd.SetErr(pwErr)
-	cmd.SetArgs([]string{"serve", "--listen", "127.0.0.1:0", "--token-file", tokenPath})
+	cmd.SetArgs(append([]string{"serve", "--listen", "127.0.0.1:0", "--token-file", tokenPath}, extra...))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- cmd.ExecuteContext(ctx) }()

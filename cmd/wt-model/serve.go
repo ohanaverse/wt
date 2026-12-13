@@ -25,6 +25,7 @@ import (
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelserver"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 	"github.com/spf13/cobra"
 )
 
@@ -82,7 +83,7 @@ const recordNoteFormat = "wt-model: note: could not write the runtime record (%s
 // record while it runs; h's ProxyEnv and ModelInfo are what its subscription
 // hazard check reads.
 func serveCmd(mk depsFactory, rt serveRuntime, h *host) *cobra.Command {
-	var listen, tokenFile string
+	var listen, tokenFile, tokenDirFlag string
 	idle := defaultIdleGrace
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -96,6 +97,10 @@ Every request needs the shared bearer token, on every address.
 Flags:
   --listen ADDR       address to listen on, host:port (required)
   --token-file PATH   file holding the shared bearer token, mode 0600 (required)
+  --token-dir PATH    directory of named client tokens, one file per name plus
+                      index.toml for grants (default: the tokens directory of
+                      the wt-model home; "" turns named tokens off). It need
+                      not exist: the server notices it when it appears
   --idle-grace DUR    how long an unused model survives before auto-stop
                       (default 10m0s, must be greater than zero)
 
@@ -159,8 +164,8 @@ serve starts on plain http with one warning naming the date, the ping says
 tls_off, remote https clients fail and the header mode is refused from
 non-loopback peers until both files are replaced and serve restarted.
 While it runs it keeps a runtime record, serve.json in the wt-model home
-(pid, address, token file path; never the token), and removes it when it
-stops cleanly.
+(pid, address, token file path, named-token directory; never a token),
+and removes it when it stops cleanly.
 
 Exit codes:
   0  stopped cleanly on SIGINT or SIGTERM
@@ -241,20 +246,37 @@ Exit codes:
 			// errors) go to serve's stderr; it logs no header or body
 			// (the gateway's rule).
 			errLog := log.New(cmd.ErrOrStderr(), "wt-model: ", 0)
-			srv, err := modelserver.NewServer(serverOptions(listen, token, idle, upstream, key, gw, st, errLog),
-				mk(cfg, config.Load, upstream, key))
+			// The token file's absolute path serves the reloader and the
+			// record alike, so a host command run from another directory
+			// finds it; never the token.
+			abs, aerr := filepath.Abs(tokenFile)
+			if aerr != nil {
+				abs = tokenFile
+			}
+			// Named client tokens (#844): the directory is resolved from the
+			// flag or the wt-model home, never from where the token file sits.
+			tokenDir := resolveTokenDir(tokenDirFlag, cmd.Flags().Changed("token-dir"))
+			opts := serverOptions(listen, token, idle, upstream, key, gw, st, errLog)
+			// The reloader notes its first snapshot (a rejected token file, a
+			// bad index) while it is built, before the listener exists; those
+			// lines wait for the announce line so it stays first (S1).
+			held := &heldLog{log: errLog}
+			if tokenDir != "" {
+				rl, rerr := tokenfile.NewReloader(abs, tokenDir, tokenfile.Options{
+					Logf: held.logf,
+				})
+				if rerr != nil {
+					return rerr
+				}
+				opts.Tokens = rl
+			}
+			srv, err := modelserver.NewServer(opts, mk(cfg, config.Load, upstream, key))
 			if err != nil {
 				return err
 			}
 			recordCert := ""
 			if st.Config != nil {
 				recordCert = st.Cert
-			}
-			// The record names the token file by an absolute path, so a host
-			// command run from another directory finds it; never the token.
-			abs, aerr := filepath.Abs(tokenFile)
-			if aerr != nil {
-				abs = tokenFile
 			}
 			// Remove deletes the record only while it names this pid: one a
 			// later serve wrote over it stays.
@@ -285,13 +307,18 @@ Exit codes:
 				// the line can read the record.
 				if err := rt.Record.Write(servestate.Record{
 					PID: os.Getpid(), Listen: addr, TokenFile: abs, Started: time.Now().UTC(),
-					TLSCert: recordCert,
+					TLSCert: recordCert, TokenDir: tokenDir,
 				}); err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(), recordNoteFormat, err)
 				}
 				fmt.Fprint(cmd.ErrOrStderr(), announceLine(addr))
 				// The TLS state and the mode follow the announce line,
-				// which stays first and unchanged (S1).
+				// which stays first and unchanged (S1); so do the token
+				// directory's notes held back above.
+				held.release()
+				if l := tokenDirLine(tokenDir, cmd.Flags().Changed("token-dir")); l != "" {
+					fmt.Fprintln(cmd.ErrOrStderr(), l)
+				}
 				for _, l := range tlsLines(st.Cert, st.Leaf, now) {
 					fmt.Fprintln(cmd.ErrOrStderr(), l)
 				}
@@ -347,6 +374,7 @@ Exit codes:
 	}
 	cmd.Flags().StringVar(&listen, "listen", "", "address to listen on, host:port")
 	cmd.Flags().StringVar(&tokenFile, "token-file", "", "file holding the shared bearer token (mode 0600); required on every address")
+	cmd.Flags().StringVar(&tokenDirFlag, "token-dir", "", `directory of named client tokens (default: tokens under the wt-model home; "" turns them off)`)
 	cmd.Flags().DurationVar(&idle, "idle-grace", defaultIdleGrace, "how long an unused model survives before auto-stop (must be > 0)")
 	return cmd
 }
@@ -494,6 +522,84 @@ func loadServeTLS(gw config.GatewayConf, now time.Time) (serveTLS, error) {
 		return serveTLS{}, errors.New(tlsRefusalPrefix + err.Error())
 	}
 	return serveTLS{Config: tlsfile.Config(pair), Leaf: leaf, Cert: cert}, nil
+}
+
+// heldLog holds log lines until release, then writes them and every later line
+// straight through. Serve uses it for the token reloader, whose first snapshot
+// is built before the listener exists, so its notes do not land ahead of the
+// announce line (S1). Safe for concurrent use: the reloader logs from request
+// goroutines.
+type heldLog struct {
+	log      *log.Logger
+	mu       sync.Mutex
+	released bool
+	held     []string
+}
+
+func (h *heldLog) logf(line string) {
+	h.mu.Lock()
+	if !h.released {
+		h.held = append(h.held, line)
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
+	h.log.Print(line)
+}
+
+// release writes the held lines in order and lets later lines through.
+func (h *heldLog) release() {
+	h.mu.Lock()
+	lines := h.held
+	h.held, h.released = nil, true
+	h.mu.Unlock()
+	for _, l := range lines {
+		h.log.Print(l)
+	}
+}
+
+// resolveTokenDir is the directory of named client tokens serve watches: the
+// --token-dir value when the flag was given (empty turns named tokens off,
+// returned as ""), else "tokens" under the wt-model home, as the rest of
+// wt-model resolves that home (spec 4.2). It never looks at where the token
+// file sits, so a token file kept elsewhere picks up no neighbouring
+// directory, and it never creates or stats the directory: the reloader
+// watches the path whether or not it exists yet. A relative value is made
+// absolute; no home and no flag means off.
+func resolveTokenDir(flag string, given bool) string {
+	dir := flag
+	if !given {
+		home := config.ModelHome()
+		if home == "" {
+			return ""
+		}
+		dir = filepath.Join(home, "tokens")
+	}
+	if dir == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
+}
+
+// tokenDirLine is the startup line naming the directory serve watches for
+// named client tokens, or saying they are off. It names a path, never a value.
+// A host that never made the directory and gave no flag gets no line, so a
+// single-token install's startup output stays as it was; the record still
+// names the directory either way.
+func tokenDirLine(dir string, flagGiven bool) string {
+	if dir == "" {
+		if flagGiven {
+			return "wt-model: named client tokens are off (the token file is the only token)"
+		}
+		return ""
+	}
+	if _, err := os.Lstat(dir); err != nil && !flagGiven {
+		return ""
+	}
+	return "wt-model: named client tokens are read from " + dir
 }
 
 // serverOptions is the modelserver.Options serve runs with: the flags, the

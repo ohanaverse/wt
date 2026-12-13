@@ -572,10 +572,13 @@ const (
 	// turned subscription passthrough on; CodeSubscriptionInsecure, the peer
 	// is neither loopback nor a TLS connection, or a forwarding header says
 	// the client is remote or came over plain http; CodeSubscriptionNoLogin,
-	// the Authorization header is not a claude.ai login.
-	CodeSubscriptionOff      = "subscription_off"
-	CodeSubscriptionInsecure = "subscription_insecure"
-	CodeSubscriptionNoLogin  = "subscription_no_login"
+	// the Authorization header is not a claude.ai login. CodeSubscriptionTokenScope
+	// is the same kind of 403 for a valid token whose grant lacks header_mode
+	// (a named client token, #844); it is checked before the others.
+	CodeSubscriptionOff        = "subscription_off"
+	CodeSubscriptionInsecure   = "subscription_insecure"
+	CodeSubscriptionNoLogin    = "subscription_no_login"
+	CodeSubscriptionTokenScope = "subscription_token_scope"
 )
 
 // Shared error wording and the OpenAI-style error types.
@@ -600,6 +603,9 @@ const (
 	MsgSubscriptionOff      = "subscription passthrough is off on this model server"
 	MsgSubscriptionInsecure = "a Claude login is accepted only from a loopback peer or over TLS"
 	MsgSubscriptionNoLogin  = "the Authorization header is not a Claude login (Bearer sk-ant-oat...)"
+	// MsgSubscriptionTokenScope words the 403 for a valid token that may not
+	// use the header mode. Fixed text: no token name, no value.
+	MsgSubscriptionTokenScope = "this token may not use the subscription; ask the host for one made with --header-mode"
 
 	TypeAuthentication = "authentication_error"
 	TypeAPI            = "api_error"
@@ -652,4 +658,5 @@ var ErrorCodes = []string{
 	CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable,
 	CodeSpendNotConfigured, CodeSpendUnavailable,
 	CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin,
+	CodeSubscriptionTokenScope,
 }

@@ -119,6 +119,7 @@ var (
 	errUnauthorized = modelapi.GatewayErrorObject{Message: modelapi.MsgUnauthorized, Type: modelapi.TypeAuthentication, Code: modelapi.CodeUnauthorized}
 	errSubOff       = modelapi.GatewayErrorObject{Message: modelapi.MsgSubscriptionOff, Type: modelapi.TypePermission, Code: modelapi.CodeSubscriptionOff}
 	errSubInsecure  = modelapi.GatewayErrorObject{Message: modelapi.MsgSubscriptionInsecure, Type: modelapi.TypePermission, Code: modelapi.CodeSubscriptionInsecure}
+	errSubScope     = modelapi.GatewayErrorObject{Message: modelapi.MsgSubscriptionTokenScope, Type: modelapi.TypePermission, Code: modelapi.CodeSubscriptionTokenScope}
 	errSubNoLogin   = modelapi.GatewayErrorObject{Message: modelapi.MsgSubscriptionNoLogin, Type: modelapi.TypePermission, Code: modelapi.CodeSubscriptionNoLogin}
 )
 

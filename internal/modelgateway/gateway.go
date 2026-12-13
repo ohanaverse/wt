@@ -200,7 +200,8 @@ func New(c Config) http.Handler {
 
 // authenticated runs the check order of the plan's decision 4. Without
 // TokenHeader it is today's validToken and nothing else. With it: the header
-// is exactly one value equal to a current token (401), the mode is on (403
+// is exactly one value equal to a current token (401), that token's grant
+// includes header_mode (403 subscription_token_scope), the mode is on (403
 // subscription_off), the peer is trusted (403 subscription_insecure),
 // Authorization is not any current wt token (401) and, when present, is one
 // `Bearer sk-ant-oat…` value (403 subscription_no_login); then the request
@@ -225,6 +226,10 @@ func authenticated(c Config, next http.Handler) http.Handler {
 		me, ok := tokenEqual(hdr[0], st)
 		if !ok {
 			writeUnauthorized(w)
+			return
+		}
+		if !me.HeaderMode {
+			writeForbidden(w, modelapi.MsgSubscriptionTokenScope, modelapi.CodeSubscriptionTokenScope)
 			return
 		}
 		if !c.subscriptionOn() {

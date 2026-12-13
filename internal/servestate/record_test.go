@@ -26,7 +26,7 @@ func newRecord(t *testing.T) Record {
 	if err := os.WriteFile(tokPath, []byte("tok-secret-xyz"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return Record{PID: 4242, Listen: "127.0.0.1:8787", TokenFile: tokPath, Started: time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)}
+	return Record{PID: 4242, Listen: "127.0.0.1:8787", TokenFile: tokPath, TokenDir: filepath.Join(filepath.Dir(tokPath), "tokens"), Started: time.Date(2026, 11, 18, 9, 0, 0, 0, time.UTC)}
 }
 
 // writeRaw puts raw bytes at the store's path (0600), making its directory.
@@ -52,7 +52,7 @@ func TestWriteThenReadRoundTrips(t *testing.T) {
 		t.Fatalf("Read = ok %v, err %v; want ok, nil", ok, err)
 	}
 	if got.Version != RecordVersion || got.PID != 4242 || got.Listen != "127.0.0.1:8787" ||
-		got.TokenFile != rec.TokenFile || !got.Started.Equal(rec.Started) {
+		got.TokenFile != rec.TokenFile || got.TokenDir != rec.TokenDir || !got.Started.Equal(rec.Started) {
 		t.Fatalf("Read = %+v; want %+v with version %d", got, rec, RecordVersion)
 	}
 }
@@ -94,7 +94,7 @@ func TestWriteMakesA0600FileInA0700Directory(t *testing.T) {
 }
 
 // TestRecordNeverHoldsTheToken checks that the file holds the token's path,
-// never the token, and exactly the five documented keys.
+// never the token, and exactly the six documented keys (token_dir is a path too).
 func TestRecordNeverHoldsTheToken(t *testing.T) {
 	s := newStore(t)
 	if err := s.Write(newRecord(t)); err != nil {
@@ -116,7 +116,7 @@ func TestRecordNeverHoldsTheToken(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	want := []string{"listen", "pid", "started", "token_file", "version"}
+	want := []string{"listen", "pid", "started", "token_dir", "token_file", "version"}
 	if !slices.Equal(keys, want) {
 		t.Fatalf("keys = %v, want %v", keys, want)
 	}
@@ -256,5 +256,29 @@ func TestWriteRefusesAPathOutsideTheTempDirUnderTest(t *testing.T) {
 	}
 	if _, err := os.Stat("/wt-servestate-guard"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("guard dir exists: %v", err)
+	}
+}
+
+// TestTokenDirIsAdditive checks the record's token_dir field is optional on
+// both sides: a record written before it existed reads with TokenDir empty,
+// and an empty TokenDir (named tokens off) is left out of the file. It matters
+// because the record has no version bump, so an old serve's record and an old
+// reader must both keep working.
+func TestTokenDirIsAdditive(t *testing.T) {
+	s := newStore(t)
+	writeRaw(t, s, `{"version":1,"pid":7,"listen":"127.0.0.1:1","token_file":"/x/t","started":"2026-11-18T09:00:00Z"}`)
+	got, ok, err := s.Read()
+	if err != nil || !ok || got.TokenDir != "" || got.PID != 7 {
+		t.Fatalf("legacy Read = %+v, ok %v, err %v; want TokenDir empty", got, ok, err)
+	}
+	if err := s.Write(Record{PID: 8}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(s.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "token_dir") {
+		t.Errorf("record %s names token_dir with none set", raw)
 	}
 }

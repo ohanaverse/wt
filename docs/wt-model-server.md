@@ -157,14 +157,19 @@ server is then:
 - the **access rules of the network in front of it** (for a tailnet, its
   access grants and which nodes may reach the served port).
 
-So any node that can reach the served port and holds the token can send a
+So any node that can reach the served port and holds a token with the
+header mode can send a
 Claude login through header mode, and wt cannot see whose login it is, so
 the owner-only rule in [Subscription passthrough](#subscription-passthrough)
 is yours to keep. Turning `subscription_passthrough` off closes that,
 but it is all-or-nothing: the host's own Claude session uses header mode too,
 so a setup that needs the host to keep it while peers cannot send one has no
-switch for that today. A listener that serves peers with passthrough off, and
-per-client tokens, are open design questions (#848, #844). Identity headers
+switch for that. Per-client tokens are the answer to it: give each peer a
+named token without `header_mode` ([Named client tokens](#named-client-tokens)),
+and a peer's own token is refused in header mode whatever the host switch says.
+Until every peer holds one, the shared token still carries the grant, and the
+commands that make and hand out named tokens are still to come (#848, #844).
+A listener that serves peers with passthrough off stays an open design question. Identity headers
 a terminator may add (Tailscale Serve's `Tailscale-User-Login` and the like)
 are not read; they are also reported absent for tagged nodes, which VMs
 usually are (unchecked against the Serve docs).
@@ -177,6 +182,7 @@ usually are (unchecked against the Serve docs).
 |---|---|
 | `--listen ADDR` | Address to listen on, `host:port`. Required; there is no default. Port `0` lets the kernel choose; the banner prints the bound port. |
 | `--token-file PATH` | File holding the shared bearer token. Required on every address, loopback included. See [The token file](#the-token-file). |
+| `--token-dir PATH` | Directory of named client tokens, one file per name. Default: `tokens` under the wt-model home (`~/.config/wt-model/tokens`), never a directory next to the token file. `--token-dir ""` turns named tokens off. The directory need not exist: the server notices it when it appears. See [Named client tokens](#named-client-tokens). |
 | `--idle-grace DUR` | How long a model no live client session uses survives before auto-stop. Default `10m0s`; must be greater than zero. |
 
 ## Exit codes
@@ -230,6 +236,43 @@ LiteLLM key, so neither is ever open.
   token. All three commands show a fingerprint (8 hex characters of a
   domain-separated SHA-256), never the token; see
   [wt-model.md](wt-model.md#wt-model-token).
+
+### Named client tokens
+
+The token file above is the token called `default`: it can do everything and
+may use the header mode. Besides it, the server accepts one token per file in
+a token directory (`--token-dir`, by default `~/.config/wt-model/tokens`,
+mode 0700, owned by the user serve runs as), so a peer can hold a token of
+its own. A file's name is the token's name (`^[a-z][a-z0-9-]{0,31}$`;
+`default` is reserved) and its content is one token, mode 0600, in the same
+form as the token file and at least 32 characters. A symlink, a file that is
+not a regular file, a file owned by someone else or one with a loose mode is
+skipped, and so is a directory that is a symlink or that group or other can
+write to (the server then keeps only the token file, and says why on stderr).
+
+What a named token may do is its grant, kept in `index.toml` beside the files
+(`header_mode`; a second grant, `admin`, is read now and enforced in a later
+change). A token with no index entry, or whose entry was written for another
+value (its `fp` differs from the file's fingerprint), has no grants. With
+`header_mode` off a token works for every ordinary request (the swap mode,
+`Authorization: Bearer` or `x-api-key`) and is refused in the header mode
+with 403 `subscription_token_scope`, after the 401 for an unknown token and
+before the host switch and the peer checks. A malformed `index.toml` leaves
+every named token valid and every named token's grants off (`default` keeps its own); the server logs it and goes on.
+
+The server checks the directory at most once a second (and rebuilds every 30
+seconds), so a token added, replaced or removed there takes effect without a
+restart. If the directory cannot be read it keeps the last good tokens, with
+every named token's grants off, for 60 seconds, then falls back to the token file alone. With
+no directory at all it is the single-token server it always was; the token
+file's behaviour never changes. An older `wt-model` ignores the directory, so
+a named client gets 401 from it.
+
+`serve.json` records the directory as `token_dir`, and serve prints one line
+naming it (`wt-model: named client tokens are read from DIR`) when the
+directory exists or the flag was given. Commands that add, revoke, rotate and
+list named tokens come in later changes; until then a token is a file you
+write yourself (`umask 077`, same recipe as above, into the directory).
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also
 accepts it as `x-api-key: TOKEN`; when an `Authorization: Bearer` header is
@@ -718,12 +761,14 @@ refused from every non-loopback peer)`. The ping carries the mode as
 The check order and the answers are in [Errors](#errors) (the gateway
 table). In short:
 
-1. The header must be one value equal to the token, else 401.
-2. The mode must be on, else 403 `subscription_off`.
-3. The peer must be loopback or a TLS connection to `wt-model` itself, and
+1. The header must be one value equal to a current token, else 401.
+2. That token must be allowed the header mode (`header_mode`; `default`
+   always is), else 403 `subscription_token_scope`.
+3. The mode must be on, else 403 `subscription_off`.
+4. The peer must be loopback or a TLS connection to `wt-model` itself, and
    no forwarding header may refuse ([Where it runs](#where-it-runs)), else
    403 `subscription_insecure`.
-4. `Authorization` must not be the wt token (401) and, when present, must be
+5. `Authorization` must not be any current wt token (401) and, when present, must be
    one `Bearer sk-ant-oat…` value, else 403 `subscription_no_login`.
 
 Upstream, the request loses `x-wt-model-token` and every client-sent LiteLLM
@@ -1300,7 +1345,7 @@ constant `modelapi.StepStillFinishing`); it is not an error.
 
 **Gateway.** An error the gateway itself writes is OpenAI-style, because
 agents parse it: `{"error": {"message": "...", "type": "...", "code":
-"..."}}`. Whatever LiteLLM answers passes through untouched. The three 403s
+"..."}}`. Whatever LiteLLM answers passes through untouched. The four 403s
 answer only a request that carries the `x-wt-model-token` header (the header
 mode, which forwards the client's own claude.ai login; a request without the
 header is served by the token swap). Each message is fixed
@@ -1308,7 +1353,8 @@ text and never carries a header value.
 
 | Status | Code | Type | Message | When |
 |---|---|---|---|---|
-| 401 | `unauthorized` | `authentication_error` | `missing or wrong bearer token` (the control API's wording) | The token is missing or wrong. In the header mode: the header is not exactly one value equal to the token (an empty or second value included, even beside a valid `Authorization: Bearer TOKEN`), or `Authorization` holds the token itself |
+| 401 | `unauthorized` | `authentication_error` | `missing or wrong bearer token` (the control API's wording) | The token is missing or wrong. In the header mode: the header is not exactly one value equal to a current token (an empty or second value included, even beside a valid `Authorization: Bearer TOKEN`), or `Authorization` holds any current token itself |
+| 403 | `subscription_token_scope` | `permission_error` | `this token may not use the subscription; ask the host for one made with --header-mode` | In the header mode, the token is valid but a named token without the `header_mode` grant ([Named client tokens](#named-client-tokens)); checked before the host switch and the peer, so it does not depend on either. An unknown token is the 401 |
 | 403 | `subscription_off` | `permission_error` | `subscription passthrough is off on this model server` | The header is valid but the host has not turned the mode on (off by default); a wrong header is the 401, so the mode is not disclosed |
 | 403 | `subscription_insecure` | `permission_error` | `a Claude login is accepted only from a loopback peer or over TLS` | The peer is neither loopback (`127.0.0.0/8`, `::1`, `::ffff:127.x`) nor a TLS connection to wt-model itself, or a forwarding header refuses: any `X-Forwarded-Proto` value or `Forwarded` `proto=` element that is not `https`, or, from a loopback peer, any `X-Forwarded-For`, `X-Real-IP` or `Forwarded` `for=` element naming a non-loopback client while no proto indicator says `https`. Forwarding headers are only ever read to refuse |
 | 403 | `subscription_no_login` | `permission_error` | `the Authorization header is not a Claude login (Bearer sk-ant-oat...)` | In the header mode, `Authorization` is present and is not one `Bearer sk-ant-oat…` value (an API key, any other string, two values). An absent `Authorization` is forwarded absent |
@@ -1458,7 +1504,7 @@ the bound listen address, the absolute path of the token file and the start
 time; never the token itself or any key:
 
 ```json
-{"version": 1, "pid": 4242, "listen": "127.0.0.1:8787", "token_file": "/Users/user_name/.config/wt-model/server.token", "started": "2026-11-19T10:00:00Z"}
+{"version": 1, "pid": 4242, "listen": "127.0.0.1:8787", "token_file": "/Users/user_name/.config/wt-model/server.token", "token_dir": "/Users/user_name/.config/wt-model/tokens", "started": "2026-11-19T10:00:00Z"}
 ```
 
 | Key | Meaning |
@@ -1468,6 +1514,7 @@ time; never the token itself or any key:
 | `listen` | the bound address the listening line printed |
 | `token_file` | the token file's absolute path (never the token) |
 | `started` | the start time, UTC |
+| `token_dir` | the absolute directory of named client tokens serve watches (it may not exist yet), never a token; absent with `--token-dir ""`. Additive: the version stays `1` |
 | `tls_cert` | only while serve speaks TLS: the certificate's absolute path (never the key's). A host command then dials `https://`, trusting exactly this file. Absent for plain HTTP, the expired-certificate fallback included. Additive: the version stays `1` |
 
 The file is mode 0600 (the home is made 0700 only when serve has to create it;
