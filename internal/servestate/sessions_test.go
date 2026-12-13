@@ -328,12 +328,14 @@ func TestSessionsTrustTheCertificateAsServeDidAtStart(t *testing.T) {
 	}
 }
 
-// TestSessionTokensReadsTheCatalogMember pins the three answers a server can
-// give: counts by token name, an empty non-nil map for "reports names, none
-// live", and nil for a server that omits the member (one that predates it),
-// which a caller must read as unknown. It matters because "none" would tell an
+// TestSummaryReadsBothMapsFromOneRequest pins that Summary answers the model
+// counts and the token counts from a single catalog request, and the three
+// answers a server can give for the names: counts, an empty non-nil map for
+// "reports names, none live", and nil for a server that omits the member (one
+// that predates it), which a caller must read as unknown. It matters because
+// two requests could disagree inside one plan, and "none" would tell an
 // operator nothing needs relaunching.
-func TestSessionTokensReadsTheCatalogMember(t *testing.T) {
+func TestSummaryReadsBothMapsFromOneRequest(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		in   map[string]int
@@ -344,27 +346,32 @@ func TestSessionTokensReadsTheCatalogMember(t *testing.T) {
 		{"not reported", nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			var catalogHits atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/control/v1/ping" {
 					_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model"})
 					return
 				}
-				body := `{"schema":3,"providers":{},"rows":[],"scores":{}}`
+				catalogHits.Add(1)
+				body := `{"schema":3,"providers":{},"rows":[{"id":"omlx/busy","sessions":2}],"scores":{}}`
 				if c.in != nil {
 					b, _ := json.Marshal(c.in)
-					body = `{"schema":3,"providers":{},"rows":[],"scores":{},"session_tokens":` + string(b) + `}`
+					body = `{"schema":3,"providers":{},"rows":[{"id":"omlx/busy","sessions":2}],"scores":{},"session_tokens":` + string(b) + `}`
 				}
 				_, _ = w.Write([]byte(body))
 			}))
 			t.Cleanup(srv.Close)
-			got, err := SessionTokens(context.Background(), rec(t, srv.Listener.Addr().String(), "tok"))
-			if err != nil || (got == nil) != (c.want == nil) || len(got) != len(c.want) {
-				t.Fatalf("SessionTokens = %v (nil %v), %v; want %v", got, got == nil, err, c.want)
+			got, err := Summary(context.Background(), rec(t, srv.Listener.Addr().String(), "tok"))
+			if err != nil || got.Models["omlx/busy"] != 2 || (got.Tokens == nil) != (c.want == nil) || len(got.Tokens) != len(c.want) {
+				t.Fatalf("Summary = %+v (tokens nil %v), %v; want models busy:2 and tokens %v", got, got.Tokens == nil, err, c.want)
 			}
 			for k, v := range c.want {
-				if got[k] != v {
-					t.Errorf("%s = %d, want %d", k, got[k], v)
+				if got.Tokens[k] != v {
+					t.Errorf("%s = %d, want %d", k, got.Tokens[k], v)
 				}
+			}
+			if n := catalogHits.Load(); n != 1 {
+				t.Errorf("catalog requests = %d, want 1", n)
 			}
 		})
 	}

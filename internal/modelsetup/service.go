@@ -245,18 +245,18 @@ func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState 
 	case !r.Alive:
 		return SessionsState{Outcome: SessionsStale}
 	}
-	counts, err := env.sessions(ctx, r.Record)
+	sum, err := env.sessions(ctx, r.Record)
 	var stale *servestate.StaleError
 	var unauth *modelping.UnauthorizedError
 	switch {
 	case err == nil:
-		s := SessionsState{Outcome: SessionsCounted, Models: make(map[string]int, len(counts))}
-		for id, n := range counts {
+		s := SessionsState{Outcome: SessionsCounted, Models: make(map[string]int, len(sum.Models))}
+		for id, n := range sum.Models {
 			s.Models[id] = n
 			s.Total += n
 		}
-		if toks, terr := env.sessionTokens(ctx, r.Record); terr == nil && toks != nil {
-			s.Tokens, s.TokensKnown = toks, true
+		if sum.Tokens != nil {
+			s.Tokens, s.TokensKnown = sum.Tokens, true
 		}
 		return s
 	case errors.As(err, &stale):

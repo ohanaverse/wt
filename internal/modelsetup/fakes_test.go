@@ -99,10 +99,9 @@ type fakeEnv struct {
 	// sessionsErr its error; sessionsCalls counts the calls. pidsAlive is
 	// the PidAlive answer by pid (a pid not in the map is alive).
 	sessionsReply map[string]int
-	// sessionTokensReply is what the SessionTokens seam answers (nil: the
-	// server does not report names), sessionTokensErr its error.
+	// sessionTokensReply is the Tokens half of the Sessions answer (nil: the
+	// server does not report names).
 	sessionTokensReply map[string]int
-	sessionTokensErr   error
 	sessionsErr        error
 	sessionsCalls      int
 	pidsAlive          map[int]bool
@@ -347,31 +346,23 @@ func (f *fakeEnv) Env() Env {
 		},
 		Record: f.recordStore(),
 		Scan:   fakeScan{f},
-		Sessions: func(context.Context, servestate.Record) (map[string]int, error) {
+		Sessions: func(context.Context, servestate.Record) (servestate.SessionSummary, error) {
 			f.rec("Sessions")
 			f.sessionsCalls++
 			if f.sessionsErr != nil {
-				return nil, f.sessionsErr
+				return servestate.SessionSummary{}, f.sessionsErr
 			}
-			m := make(map[string]int, len(f.sessionsReply))
+			out := servestate.SessionSummary{Models: make(map[string]int, len(f.sessionsReply))}
 			for k, v := range f.sessionsReply {
-				m[k] = v
+				out.Models[k] = v
 			}
-			return m, nil
-		},
-		SessionTokens: func(context.Context, servestate.Record) (map[string]int, error) {
-			f.rec("SessionTokens")
-			if f.sessionTokensErr != nil {
-				return nil, f.sessionTokensErr
+			if f.sessionTokensReply != nil {
+				out.Tokens = make(map[string]int, len(f.sessionTokensReply))
+				for k, v := range f.sessionTokensReply {
+					out.Tokens[k] = v
+				}
 			}
-			if f.sessionTokensReply == nil {
-				return nil, nil
-			}
-			m := make(map[string]int, len(f.sessionTokensReply))
-			for k, v := range f.sessionTokensReply {
-				m[k] = v
-			}
-			return m, nil
+			return out, nil
 		},
 		PidAlive: func(pid int) bool {
 			alive, ok := f.pidsAlive[pid]
@@ -962,7 +953,8 @@ func TestFakeEnvServeSeams(t *testing.T) {
 	if strings.Join(job.Arguments, " ") != "/b serve" {
 		t.Errorf("Arguments = %q", job.Arguments)
 	}
-	got, err := env.Sessions(ctx, r)
+	gotSum, err := env.Sessions(ctx, r)
+	got := gotSum.Models
 	if err != nil || got["m1"] != 2 || f.sessionsCalls != 1 {
 		t.Errorf("Sessions = %v %v (calls %d)", got, err, f.sessionsCalls)
 	}

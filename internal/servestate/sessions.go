@@ -28,30 +28,44 @@ func Sessions(ctx context.Context, r Record) (map[string]int, error) {
 	return sessions(ctx, r, PidAlive)
 }
 
-// SessionTokens is Sessions for the per-token counts: the live client sessions
-// by the name of the token that registered each (names only), a non-nil, empty
-// map when none is live. It reports nil, with no error, when the server does
-// not report them (one that predates the field): unknown, never "none". Its
-// errors are Sessions' and carry no token.
-func SessionTokens(ctx context.Context, r Record) (map[string]int, error) {
-	cat, err := catalog(ctx, r, PidAlive)
-	if err != nil {
-		return nil, err
-	}
-	return cat.SessionTokens, nil
+// SessionSummary is what one catalog request says about the live client
+// sessions: the count per model id (a model with none is absent) and the count
+// per token name (names only, a session once however many models it lists).
+// Tokens is nil when the server does not report names (one that predates the
+// catalog's session_tokens): unknown, never "none"; a reporting server with no
+// live session gives an empty non-nil map.
+type SessionSummary struct {
+	Models map[string]int
+	Tokens map[string]int
+}
+
+// Summary is Sessions plus the per-token counts, both read from one catalog
+// request, so the two cannot disagree. Its errors are Sessions' and carry no
+// token; on an error the summary is zero.
+func Summary(ctx context.Context, r Record) (SessionSummary, error) {
+	return summary(ctx, r, PidAlive)
 }
 
 // sessions is Sessions with the liveness check passed per call (a test seam,
 // never a package var).
 func sessions(ctx context.Context, r Record, alive func(int) bool) (map[string]int, error) {
-	cat, err := catalog(ctx, r, alive)
+	s, err := summary(ctx, r, alive)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]int{}
+	return s.Models, nil
+}
+
+// summary reads the catalog once and derives both maps from it.
+func summary(ctx context.Context, r Record, alive func(int) bool) (SessionSummary, error) {
+	cat, err := catalog(ctx, r, alive)
+	if err != nil {
+		return SessionSummary{}, err
+	}
+	out := SessionSummary{Models: map[string]int{}, Tokens: cat.SessionTokens}
 	for _, row := range cat.Rows {
 		if row.Sessions > 0 {
-			out[row.ID] = row.Sessions
+			out.Models[row.ID] = row.Sessions
 		}
 	}
 	return out, nil

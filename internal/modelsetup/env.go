@@ -159,16 +159,12 @@ type Env struct {
 	// Record is the runtime record serve writes while it runs (serve.json in
 	// the wt-model home). A zero Store reads nothing.
 	Record servestate.Store
-	// Sessions asks the server a record names which models have client
-	// sessions (model id -> count). It reads the token itself from
-	// r.TokenFile, so the engine passes none. Nil means servestate.Sessions.
-	Sessions func(ctx context.Context, r servestate.Record) (map[string]int, error)
-	// SessionTokens asks the same server for its live client sessions by the
-	// name of the token that registered each. Nil means servestate.SessionTokens
-	// when Sessions is nil too; with a faked Sessions it means "not reported",
-	// so a test never dials a record it did not mean to. A nil answer is
-	// unknown, never none.
-	SessionTokens func(ctx context.Context, r servestate.Record) (map[string]int, error)
+	// Sessions asks the server a record names for its live client sessions:
+	// the count per model id and the count per token name (Tokens nil when the
+	// server does not report names), both from one catalog request. It reads
+	// the token itself from r.TokenFile, so the engine passes none. Nil means
+	// servestate.Summary.
+	Sessions func(ctx context.Context, r servestate.Record) (servestate.SessionSummary, error)
 	// PidAlive says whether a process is running. Nil means
 	// servestate.PidAlive.
 	PidAlive func(pid int) bool
@@ -341,23 +337,11 @@ func (e Env) Mode() modelmode.Env {
 
 // sessions is the Sessions seam with its nil default applied: the engine
 // calls this, never the field, so a nil seam reads the live server.
-func (e Env) sessions(ctx context.Context, r servestate.Record) (map[string]int, error) {
+func (e Env) sessions(ctx context.Context, r servestate.Record) (servestate.SessionSummary, error) {
 	if e.Sessions == nil {
-		return servestate.Sessions(ctx, r)
+		return servestate.Summary(ctx, r)
 	}
 	return e.Sessions(ctx, r)
-}
-
-// sessionTokens is the SessionTokens seam with its default applied (see the
-// field): nil means "not reported" when Sessions is faked.
-func (e Env) sessionTokens(ctx context.Context, r servestate.Record) (map[string]int, error) {
-	switch {
-	case e.SessionTokens != nil:
-		return e.SessionTokens(ctx, r)
-	case e.Sessions == nil:
-		return servestate.SessionTokens(ctx, r)
-	}
-	return nil, nil
 }
 
 // pidAlive is the PidAlive seam with its nil default applied.

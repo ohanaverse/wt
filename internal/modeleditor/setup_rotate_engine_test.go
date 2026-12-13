@@ -122,7 +122,9 @@ func TestSetupTabRotateOverTheRealEngineNeverShowsTheToken(t *testing.T) {
 		env.LiteLLM = noLiteLLM{dir: dir}
 		env.Record = record
 		env.PidAlive = func(int) bool { return true }
-		env.Sessions = func(context.Context, servestate.Record) (map[string]int, error) { return map[string]int{}, nil }
+		env.Sessions = func(context.Context, servestate.Record) (servestate.SessionSummary, error) {
+			return servestate.SessionSummary{Models: map[string]int{}}, nil
+		}
 
 		sm := &setupMachine{states: []modelsetup.State{fullState()}}
 		m := setupEditor(t, sm, size[0], size[1])

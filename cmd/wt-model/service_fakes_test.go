@@ -54,7 +54,7 @@ type serviceFakes struct {
 	env         map[string]string
 	sessions    map[string]int
 	sessionsErr error
-	// sessionTokens is what the SessionTokens seam answers: nil means the
+	// sessionTokens is the Tokens half of the Sessions answer: nil means the
 	// server does not report token names.
 	sessionTokens map[string]int
 	pidsAlive     map[int]bool
@@ -283,11 +283,11 @@ func (f *serviceFakes) Env() modelsetup.Env {
 	base.Host = fakeServiceHost{Host: base.Host, f: f}
 	base.Record = f.store
 	base.Scan = f.scan
-	base.Sessions = func(context.Context, servestate.Record) (map[string]int, error) {
-		return f.sessions, f.sessionsErr
-	}
-	base.SessionTokens = func(context.Context, servestate.Record) (map[string]int, error) {
-		return f.sessionTokens, nil
+	base.Sessions = func(context.Context, servestate.Record) (servestate.SessionSummary, error) {
+		if f.sessionsErr != nil {
+			return servestate.SessionSummary{}, f.sessionsErr
+		}
+		return servestate.SessionSummary{Models: f.sessions, Tokens: f.sessionTokens}, nil
 	}
 	base.PidAlive = func(pid int) bool {
 		alive, ok := f.pidsAlive[pid]

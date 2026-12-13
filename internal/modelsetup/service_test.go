@@ -706,31 +706,33 @@ func TestNewTokenIsBase64OfRandReadWithoutNewline(t *testing.T) {
 }
 
 // TestObserveServiceSessionsTokenNames pins what the engine reads beside the
-// counts: per-token counts with TokensKnown when the seam reports them, and
-// unknown (not zero) when it answers nil or errors, never failing the
-// observation. It matters because "unknown" must not read as "no session uses
-// this token".
+// counts, from the same single answer: per-token counts with TokensKnown when
+// the server reports them (an empty object included), and unknown, never none,
+// when it does not. It matters because "unknown" must not read as "no session
+// uses this token", and because both halves come from one request so they
+// cannot disagree.
 func TestObserveServiceSessionsTokenNames(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		reply map[string]int
-		err   error
 		known bool
 	}{
-		{"reported", map[string]int{"peer": 2}, nil, true},
-		{"reported empty", map[string]int{}, nil, true},
-		{"not reported", nil, nil, false},
-		{"ask failed", nil, errors.New("boom"), false},
+		{"reported", map[string]int{"peer": 2}, true},
+		{"reported empty", map[string]int{}, true},
+		{"not reported", nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := svcManaged(t, svcToken)
 			f.putFile(svcToken, "tok\n", 0o600)
 			f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken})
 			f.sessionsReply = map[string]int{"omlx/a": 1}
-			f.sessionTokensReply, f.sessionTokensErr = c.reply, c.err
+			f.sessionTokensReply = c.reply
 			s := ObserveService(context.Background(), f.Env(), ServiceObserve{}).Sessions
 			if s.Outcome != SessionsCounted || s.TokensKnown != c.known || (c.known && s.Tokens["peer"] != c.reply["peer"]) {
 				t.Errorf("Sessions = %+v, want counted with TokensKnown %v", s, c.known)
+			}
+			if f.sessionsCalls != 1 {
+				t.Errorf("the server was asked %d times, want once", f.sessionsCalls)
 			}
 		})
 	}

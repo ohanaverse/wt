@@ -408,25 +408,12 @@ func TestEnvNilServeSeamsTakeTheirDefaults(t *testing.T) {
 	env.Shield = func() func() { return func() { released++ } }
 	env.shield()()
 	env.PidAlive = func(int) bool { return false }
-	env.Sessions = func(context.Context, servestate.Record) (map[string]int, error) {
-		return map[string]int{"m": 1}, nil
+	env.Sessions = func(context.Context, servestate.Record) (servestate.SessionSummary, error) {
+		return servestate.SessionSummary{Models: map[string]int{"m": 1}, Tokens: map[string]int{"peer": 2}}, nil
 	}
 	got, _ := env.sessions(context.Background(), servestate.Record{})
-	if released != 1 || env.pidAlive(os.Getpid()) || got["m"] != 1 {
+	if released != 1 || env.pidAlive(os.Getpid()) || got.Models["m"] != 1 || got.Tokens["peer"] != 2 {
 		t.Errorf("set seams not used: released=%d got=%v", released, got)
-	}
-	// A faked Sessions with no SessionTokens means "not reported": it must not
-	// dial the record (a dial error or stale record would also read unknown,
-	// so the seam is checked directly, with a record that would be dialled).
-	toks, terr := env.sessionTokens(context.Background(), servestate.Record{PID: os.Getpid(), Listen: "127.0.0.1:1"})
-	if toks != nil || terr != nil {
-		t.Errorf("faked Sessions, nil SessionTokens: got %v, %v; want nil, nil (not reported, no dial)", toks, terr)
-	}
-	env.SessionTokens = func(context.Context, servestate.Record) (map[string]int, error) {
-		return map[string]int{"peer": 1}, nil
-	}
-	if toks, _ := env.sessionTokens(context.Background(), servestate.Record{}); toks["peer"] != 1 {
-		t.Errorf("a set SessionTokens seam was not used: %v", toks)
 	}
 }
 
