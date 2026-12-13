@@ -1159,8 +1159,8 @@ other than `on` or `off`, a `config.toml` that cannot be read or written.
 
 ```text
 wt-model token status [--scan-transcripts]
-wt-model token rotate [--dry-run] [--yes] [--no-restart] [--scan-transcripts]
-wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
+wt-model token rotate [--name NAME] [--dry-run] [--yes] [--no-restart] [--scan-transcripts]
+wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--name NAME] [--dry-run] [--yes] HOST
 wt-model token add NAME [--header-mode] [--admin] [--dry-run] [--yes]
 wt-model token revoke NAME [--yes]
 ```
@@ -1373,8 +1373,7 @@ grants. Under its lock `add` (and `revoke`) also deletes any `.tmp-*` file a
 killed earlier writer left in the directory, since such a file holds a token
 value that nothing else would remove. It prints
 the name, the directory, the grants and the fingerprint, and **never the
-value**: send it to the client with `copy-to --name NAME`, which arrives in the
-next change, so until then a new token cannot be handed to a client by wt.
+value**: send it to the client with `copy-to HOST --name NAME`.
 
 - `NAME` is 1 to 32 characters of `a-z`, `0-9` and `-`, starting with a letter;
   `default` is reserved for the token file.
@@ -1438,9 +1437,9 @@ server ignores the token directory, so `add` would exit 2):
 
 1. `wt-model token status`: one token, `default`, and `named tokens  none`.
 2. For each peer, `wt-model token add NAME` (no `--header-mode`, no `--admin`),
-   then send it to the peer with `wt-model token copy-to HOST --name NAME`
-   (next change; this step cannot be done by wt before it). Relaunch the
-   peer's session and run `wt smoke` there.
+   then send it to the peer with `wt-model token copy-to HOST --name NAME`.
+   Relaunch the peer's session and run `wt smoke` there. To replace a peer's
+   token later, `wt-model token rotate --name NAME` and send it again.
 3. Only when every peer has its own token, `wt-model token rotate`: it replaces
    `default`, restarts and verifies, and any peer still holding the old
    `default` now gets 401, which is the point.
@@ -1450,13 +1449,60 @@ server ignores the token directory, so `add` would exit 2):
 5. `wt-model token status`: `default` has no copies elsewhere, each peer shows
    its own name and grants.
 
+### `rotate --name`
+
+```text
+wt-model token rotate --name NAME [--dry-run] [--yes] [--scan-transcripts]
+```
+
+Replaces one **named** client token's value ([`add`](#add)) with a generated
+one and keeps its grants. The server needs no restart: it reads its token
+directory within a second. The file is replaced first and the index entry's
+fingerprint after, so between the two renames the new value is valid with no
+grants and the old one is already refused (never a grant held by a value the
+file no longer has); running the command again completes an interrupted one,
+but then the grants are not restored: the entry no longer matches the file, so
+the new value starts with none, and the plan says so (`add` the token again to
+grant them). A token with no index entry stays without one.
+
+It prints the directory, the current fingerprint, the grants that will be
+kept, how many client sessions are live (sessions are not tied to a token name,
+so any may hold it) and asks first (`--yes` answers; no terminal without it is
+exit 3 with nothing changed; `--dry-run` prints the plan only). It writes the
+new value, prints the new fingerprint and the **stale-copy report** (files that
+still hold the old value, and the holders no scan can look at; its resend
+reminder names `copy-to HOST --name NAME`), then asks the running server until
+it accepts the new value and refuses the old one (every 250 ms, at most 3
+seconds). The old value is not kept anywhere, so the report covers this run
+only. Refused with nothing written: `default` (rotate it without `--name`), an
+invalid name, a name with no token file (an index entry alone is a
+half-finished revoke: run `revoke`), a malformed `index.toml` (repair it
+first), `--no-restart` (nothing is restarted) and a token file the server
+would not read. Exit codes: `0` rotated and confirmed, or no answer could be
+had from a server (said); `1` refused or could not write; `2` replaced but the
+server did not accept the new value, or still accepted the old one, at the
+deadline (or the command was interrupted): `wt-model restart`, then `wt-model
+token status`; `3` approval missing or declined. A request already streaming
+when the value is replaced finishes; its next request is 401. Send the new
+value with `copy-to HOST --name NAME`.
+
 ### `copy-to`
 
 Send the server's token to `wt token import` on another machine, over ssh:
 
 ```text
-wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--dry-run] [--yes] HOST
+wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--name NAME] [--dry-run] [--yes] HOST
 ```
+
+`--name NAME` sends that **named** client token instead of the token file's:
+the plan shows its name, fingerprint and file, and the value is read once, at
+the plan, and that same value is sent. Without `--name`, while named tokens
+exist, the plan warns that the token file's token is header-mode and admin
+(the host's own), and the question names the shared default (`--yes` answers
+both; no terminal without it is exit 3): a peer should usually be sent its own
+token. `default` is not a valid `--name` (omit the flag), and an unknown name is
+exit 1 with nothing sent. The rerun command printed when the client has no
+stored url carries the same `--name`.
 
 The token goes to ssh's stdin only, after HOST has printed
 `wt-token-import v1 ready`; it never appears in argv, the environment or the

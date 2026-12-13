@@ -287,9 +287,9 @@ naming it (`wt-model: named client tokens are read from DIR`) when the
 directory exists or the flag was given. `wt-model token add NAME` makes a
 token and its grants, `token revoke NAME` removes one and `token status` lists
 them with whether the running server accepts each
-([wt-model.md](wt-model.md#wt-model-token)); changing a named token's value
-(`rotate --name`) and sending one to a client (`copy-to --name`) come in the
-next change. Writing a token file by hand still works (`umask 077`, same
+([wt-model.md](wt-model.md#wt-model-token)); `token rotate --name NAME`
+replaces one token's value with its grants kept and `token copy-to HOST --name
+NAME` sends it to a client. Writing a token file by hand still works (`umask 077`, same
 recipe as above, into the directory) and gives it no grants.
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also

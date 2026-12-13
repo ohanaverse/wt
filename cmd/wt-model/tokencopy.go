@@ -59,6 +59,11 @@ type copyOpts struct {
 	SSHConfigSet bool
 	DryRun       bool
 	Yes          bool
+	// Name is --name's value: send that named client token instead of the
+	// token file's. NameSet tells an explicit empty value, which is refused,
+	// from no flag.
+	Name    string
+	NameSet bool
 }
 
 // tokenCopyToCmd is `wt-model token copy-to HOST [--ssh-config FILE] [--url URL]
@@ -74,6 +79,11 @@ func tokenCopyToCmd(h *host, rec servestate.Store) *cobra.Command {
 			"the remote has announced itself with its ready line; it never appears\n" +
 			"in argv, the environment or the terminal, and only its fingerprint is\n" +
 			"printed.\n\n" +
+			"With --name NAME it sends that named client token (see 'token add' and\n" +
+			"'token rotate --name') instead of the token file's, which is the shared\n" +
+			"token with every grant. Without --name, while named tokens exist, the\n" +
+			"plan warns that the token file's token is header-mode and admin and the\n" +
+			"question says so (--yes answers it): a peer should usually get its own.\n\n" +
 			"HOST must be [user@]host (letters, digits, '.', '_', '-', or a bracketed\n" +
 			"IPv6 host) and already be in known_hosts, unless a terminal can answer\n" +
 			"ssh's own host-key prompt (--yes never overrides that). --remote-wt\n" +
@@ -106,12 +116,14 @@ func tokenCopyToCmd(h *host, rec servestate.Store) *cobra.Command {
 			sshConfig, _ := cmd.Flags().GetString("ssh-config")
 			dry, _ := cmd.Flags().GetBool("dry-run")
 			yes, _ := cmd.Flags().GetBool("yes")
-			return runCopyTo(cmd, h, rec, args[0], copyOpts{URL: url, RemoteWt: remoteWt, SSHConfig: sshConfig, SSHConfigSet: cmd.Flags().Changed("ssh-config"), DryRun: dry, Yes: yes})
+			name, _ := cmd.Flags().GetString("name")
+			return runCopyTo(cmd, h, rec, args[0], copyOpts{URL: url, RemoteWt: remoteWt, SSHConfig: sshConfig, SSHConfigSet: cmd.Flags().Changed("ssh-config"), DryRun: dry, Yes: yes, Name: name, NameSet: cmd.Flags().Changed("name")})
 		},
 	}
 	cmd.Flags().String("ssh-config", "", "An ssh config file to run ssh with (ssh -F FILE) in place of ~/.ssh/config")
 	cmd.Flags().String("url", "", "The model server URL to store on HOST (default: the client's stored one)")
 	cmd.Flags().String("remote-wt", "", "The wt program on HOST's non-login PATH (default: wt)")
+	cmd.Flags().String("name", "", "Send this named client token instead of the token file's (see 'token add')")
 	cmd.Flags().Bool("dry-run", false, "Print the plan and change nothing")
 	cmd.Flags().Bool("yes", false, "Send without asking")
 	return cmd
@@ -151,17 +163,74 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		o.SSHConfig = abs
 	}
 
+	if o.NameSet {
+		switch {
+		case o.Name == tokenfile.DefaultName:
+			return exitcode.New(1, errors.New(`"default" is the token file: omit --name to send it`), false)
+		case !tokenfile.ValidName(o.Name):
+			return exitcode.New(1, badNameError(o.Name), false)
+		}
+	}
+
 	info, err := h.serverToken(ctx, rec)
 	if err != nil {
 		return exitcode.New(1, err, false)
 	}
-	token, err := tokenfile.Load(info.Path)
-	if err != nil {
-		return exitcode.New(1, err, false)
+	// The value is read once, here, and that local is what the plan
+	// fingerprints and what reaches ssh's stdin: a rotation that lands in
+	// between cannot make the shown fingerprint differ from what is sent.
+	tokenPath := info.Path
+	tokenLabel := tokenfile.DefaultName
+	var token string
+	var warnDefault bool
+	dir, serverIgnoresDir := h.tokenDirFor(ctx, rec)
+	if o.NameSet {
+		if dir == "" {
+			return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+		}
+		token, err = tokenfile.ReadNamed(dir, o.Name)
+		if err != nil {
+			if errors.Is(err, tokenfile.ErrNotFound) {
+				return exitcode.New(1, fmt.Errorf("no token named %q in %s", o.Name, dir), false)
+			}
+			return exitcode.New(1, err, false)
+		}
+		// The server reads a named token only from a trusted directory and
+		// only while the store counts it valid (not a duplicate of the token
+		// file's value, not loose): refuse to send what it would 401.
+		if why := namedTokenProblem(info.Path, dir, o.Name); why != "" {
+			return exitcode.New(1, fmt.Errorf("token %q cannot be sent: %s", o.Name, why), false)
+		}
+		tokenPath, tokenLabel = filepath.Join(dir, o.Name), o.Name
+	} else {
+		token, err = tokenfile.Load(info.Path)
+		if err != nil {
+			return exitcode.New(1, err, false)
+		}
+		if dir != "" {
+			// A directory that cannot be trusted gives a default-only store
+			// and an error; only named entries make the warning.
+			store, _ := tokenfile.LoadStore(info.Path, dir)
+			if store != nil {
+				for _, e := range store.Entries() {
+					if e.Name != tokenfile.DefaultName {
+						warnDefault = true
+						break
+					}
+				}
+			}
+		}
 	}
 	// A wt-launched agent can hold this token in its own environment. ssh must
 	// not inherit it: SendEnv would transmit it before the importer handshake.
 	childEnv := withoutTokenEnv(os.Environ(), token)
+	if o.NameSet {
+		// The shared token must not ride out either: a peer sent its own token
+		// is not meant to learn the one with every grant.
+		if def, derr := tokenfile.Load(info.Path); derr == nil {
+			childEnv = withoutTokenEnv(childEnv, def)
+		}
+	}
 	fp := tokenfile.Fingerprint(token)
 
 	tgt, err := h.sshResolve(ctx, sshResolveArgv(o.SSHConfig, host))
@@ -218,8 +287,15 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		fmt.Fprintf(out, "  ssh config   %s\n", modelping.Clean(o.SSHConfig))
 	}
 	fmt.Fprintf(out, "  remote       %s\n", command)
+	fmt.Fprintf(out, "  token        %s\n", tokenLabel)
 	fmt.Fprintf(out, "  fingerprint  %s\n", fp)
-	fmt.Fprintf(out, "  token file   %s\n", info.Path)
+	fmt.Fprintf(out, "  token file   %s\n", tokenPath)
+	if o.NameSet && serverIgnoresDir {
+		fmt.Fprintln(out, "  warning      the running server's record names no token directory (--token-dir \"\" or an older build): it does not read named tokens, so the client would get 401 until the server is restarted with this build")
+	}
+	if warnDefault {
+		fmt.Fprintln(out, "  warning      this is the token file's token: header-mode and admin, the same as the host's own; named tokens exist, so send one of them with --name NAME unless this client must have every grant")
+	}
 	if o.URL != "" {
 		fmt.Fprintf(out, "  url          %s\n", o.URL)
 	} else {
@@ -230,7 +306,11 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		return nil
 	}
 	if !o.Yes {
-		ok, err := h.confirmChange("send the token to " + dest + " over ssh")
+		question := "send the token to " + dest + " over ssh"
+		if warnDefault {
+			question = "send the shared default token (header-mode and admin) to " + dest + " over ssh, although named tokens exist"
+		}
+		ok, err := h.confirmChange(question)
 		if err != nil {
 			return cli.NoTerminalRefusal(err, "--yes", "nothing was sent")
 		}
@@ -307,7 +387,7 @@ reading:
 		}
 		msg := "the remote import failed"
 		if o.URL == "" {
-			msg += "; if the client has no stored url, rerun: " + remoteURLRerun(info, o.SSHConfig, host)
+			msg += "; if the client has no stored url, rerun: " + remoteURLRerun(info, o.SSHConfig, host, o.Name)
 		}
 		return exitcode.New(2, errors.New(msg), false)
 	}
@@ -533,7 +613,7 @@ func rerunPath(p string) string {
 // http:// against a TLS listener would send the bearer token unencrypted. A
 // run with --ssh-config keeps it (sshConfig, "" for none), or the rerun would
 // resolve HOST through the default config instead.
-func remoteURLRerun(info serverTokenInfo, sshConfig, host string) string {
+func remoteURLRerun(info serverTokenInfo, sshConfig, host, name string) string {
 	port := "8787"
 	if _, p, err := net.SplitHostPort(info.Listen); err == nil && p != "" {
 		port = p
@@ -545,6 +625,10 @@ func remoteURLRerun(info serverTokenInfo, sshConfig, host string) string {
 	rerun := "wt-model token copy-to "
 	if sshConfig != "" {
 		rerun += "--ssh-config " + rerunPath(sshConfig) + " "
+	}
+	if name != "" {
+		// The rerun must send the same token, never fall back to the file's.
+		rerun += "--name " + name + " "
 	}
 	rerun += "--url " + scheme + "://THIS-HOST:" + port + " " + host
 	if info.TLS {
@@ -583,3 +667,28 @@ func newSessionLines(r io.Reader) *sessionLines {
 
 // Close stops the reader goroutine, once.
 func (l *sessionLines) Close() { l.once.Do(func() { close(l.stop) }) }
+
+// namedTokenProblem is why the running server would not accept the named token
+// name from dir, "" when it would: the directory is not trusted (a symlink, or
+// group or other can write it), the file is rejected (a loose mode, a foreign
+// owner, a short or duplicate value), or the store does not list it. It never
+// holds a value.
+func namedTokenProblem(defaultFile, dir, name string) string {
+	store, _ := tokenfile.LoadStore(defaultFile, dir)
+	if store == nil {
+		return "the token file cannot be loaded"
+	}
+	if d := store.Degraded(); d != "" {
+		return "the token directory is not trusted: " + modelping.Clean(d)
+	}
+	for _, st := range store.Statuses() {
+		if st.Name != name {
+			continue
+		}
+		if st.Valid {
+			return ""
+		}
+		return "the server would reject it: " + modelping.Clean(st.Reason)
+	}
+	return "the server does not list it"
+}

@@ -132,6 +132,14 @@ func tokenRotateCmd(h *host, rec servestate.Store) *cobra.Command {
 			"transcripts to the stale-copy scan (bounded; can be slow). The report\n" +
 			"is printed whenever the new token was written, even when the restart\n" +
 			"could not be confirmed. A token value is never printed.\n\n" +
+			"--name NAME rotates one named client token instead (see 'token add'): its\n" +
+			"file is replaced by a generated value with its grants kept, no restart is\n" +
+			"needed (the server reads its token directory every second), the server is\n" +
+			"asked until it accepts the new value and refuses the old one, and the\n" +
+			"stale-copy report covers this run only (the old value is not kept). Send\n" +
+			"the new value with 'copy-to HOST --name NAME'. --no-restart does not\n" +
+			"apply to it, and 'default' is rotated without --name. A name with no file\n" +
+			"or a malformed index.toml is refused with nothing written.\n\n" +
 			"Exit codes:\n" +
 			"  0  rotated and the new server answers (or --dry-run, or --no-restart\n" +
 			"     wrote the file)\n" +
@@ -142,13 +150,19 @@ func tokenRotateCmd(h *host, rec servestate.Store) *cobra.Command {
 			"     not answer in time; the stale-copy report is still printed; run\n" +
 			"     'wt-model restart', then 'wt-model token status'\n" +
 			"  3  approval missing or declined",
-		Example: "  wt-model token rotate --dry-run\n  wt-model token rotate --yes\n  wt-model token rotate --yes --no-restart",
+		Example: "  wt-model token rotate --dry-run\n  wt-model token rotate --yes\n  wt-model token rotate --yes --no-restart\n  wt-model token rotate --name vm-build",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			dry, _ := cmd.Flags().GetBool("dry-run")
 			yes, _ := cmd.Flags().GetBool("yes")
 			noRestart, _ := cmd.Flags().GetBool("no-restart")
 			scan, _ := cmd.Flags().GetBool("scan-transcripts")
+			if cmd.Flags().Changed("name") {
+				name, _ := cmd.Flags().GetString("name")
+				return runTokenRotateNamed(cmd.Context(), h, rec, cmd.OutOrStdout(), rotateNamedOpts{
+					Name: name, DryRun: dry, Yes: yes, NoRestart: noRestart, ScanTranscript: scan,
+				})
+			}
 			// The report is the same on success and on a failure after the
 			// write: the old token is stale either way, and only this run
 			// still holds it.
@@ -173,6 +187,7 @@ func tokenRotateCmd(h *host, rec servestate.Store) *cobra.Command {
 			})
 		},
 	}
+	cmd.Flags().String("name", "", "Rotate this named client token instead of the token file: replaced in place with its grants kept, no restart")
 	cmd.Flags().Bool("dry-run", false, "Print the plan and change nothing")
 	cmd.Flags().Bool("yes", false, "Rotate without asking, also when client sessions use the server")
 	cmd.Flags().Bool("no-restart", false, "Write the new token file only; the server keeps the old token until it restarts")

@@ -333,6 +333,141 @@ func revoke(dir, name string, hk writeHooks) (RevokeResult, error) {
 	return res, nil
 }
 
+// RotateResult says what Rotate did (or, from CheckRotate, would do). It holds
+// no token value.
+type RotateResult struct {
+	OldFingerprint, Fingerprint string // Fingerprint is empty from CheckRotate
+	HadEntry                    bool   // the index had an entry for name
+	GrantsKept                  bool   // the entry's fp matched the old file, so its grants went to the new value
+	Grants                      Grants // the grants in force for the new value (zero when not kept or no entry)
+}
+
+// rotateState is what Rotate and CheckRotate read and decide alike.
+type rotateState struct {
+	old string
+	idx map[string]indexEntry
+	res RotateResult
+}
+
+// inspectRotate applies the refusals that do not depend on the new value and
+// works out what a rotate would keep. The caller holds the lock when it
+// writes.
+func inspectRotate(dir, name string) (rotateState, error) {
+	if err := checkName(name); err != nil {
+		return rotateState{}, err
+	}
+	if err := checkDir(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return rotateState{}, fmt.Errorf("%w: %q (no token directory %s)", ErrNotFound, name, dir)
+		}
+		return rotateState{}, err
+	}
+	return inspectRotateLocked(dir, name)
+}
+
+func inspectRotateLocked(dir, name string) (rotateState, error) {
+	old, err := ReadNamed(dir, name)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return rotateState{}, fmt.Errorf("%w: %q has no token file in %s (an index entry alone is a half-finished revoke: finish it with `revoke`, or create the token with `add`)", ErrNotFound, name, dir)
+		}
+		return rotateState{}, err
+	}
+	idx, err := readIdx(dir)
+	if err != nil {
+		return rotateState{}, fmt.Errorf("%w; nothing would be written (fix or remove %s first)", err, filepath.Join(dir, IndexName))
+	}
+	st := rotateState{old: old, idx: idx}
+	st.res.OldFingerprint = Fingerprint(old)
+	if e, ok := idx[name]; ok {
+		st.res.HadEntry = true
+		if e.FP == st.res.OldFingerprint {
+			st.res.GrantsKept = true
+			st.res.Grants = Grants{HeaderMode: e.HeaderMode, Admin: e.Admin}
+		}
+	}
+	return st, nil
+}
+
+// CheckRotate reports, without writing anything (no lock file, no directory),
+// the refusals Rotate would make for name that do not depend on the new value,
+// and what it would keep. Fingerprint is empty. It is for a dry run.
+func CheckRotate(dir, name string) (RotateResult, error) {
+	st, err := inspectRotate(dir, name)
+	return st.res, err
+}
+
+// Rotate replaces name's token value with newToken, keeping its grants. The
+// token file lands first (rename over the old one: the old value is invalid
+// from then on), then the index entry is rewritten with the new fingerprint.
+// Grants are carried over only when the entry's fp equalled the old file's
+// fingerprint; otherwise the entry is rewritten with no grants (a token whose
+// fp had drifted was already restrictive and is never re-granted). A name
+// with no index entry gets none. A crash between the two steps leaves the new
+// value valid with an fp mismatch, so restrictive (fail closed); running
+// Rotate again from that state completes it, but with GrantsKept=false,
+// because the entry's fp is then the value before the interrupted run: the
+// grants must be restored by revoke and add, or by repairing the index.
+// It refuses an invalid or reserved name, a missing directory or file
+// (ErrNotFound), a token file the reader would reject, a malformed index
+// (nothing written), a value equal to the old one and an invalid new value.
+// The error never holds a token value.
+func Rotate(dir, name, newToken string, now time.Time) (RotateResult, error) {
+	return rotate(dir, name, newToken, now, writeHooks{})
+}
+
+func rotate(dir, name, newToken string, _ time.Time, hk writeHooks) (RotateResult, error) {
+	if err := checkName(name); err != nil {
+		return RotateResult{}, err
+	}
+	if Short(newToken) || strings.ContainsAny(newToken, "\r\n") || strings.TrimSpace(newToken) != newToken {
+		return RotateResult{}, fmt.Errorf("new token for %q is shorter than %d characters, has a line break or has leading or trailing space", name, MinLength)
+	}
+	if err := checkDir(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return RotateResult{}, fmt.Errorf("%w: %q (no token directory %s)", ErrNotFound, name, dir)
+		}
+		return RotateResult{}, err
+	}
+	unlock, err := lockDir(dir)
+	if err != nil {
+		return RotateResult{}, err
+	}
+	defer unlock()
+	sweepTemps(dir)
+
+	st, err := inspectRotateLocked(dir, name)
+	if err != nil {
+		return st.res, err
+	}
+	if st.old == newToken {
+		return st.res, fmt.Errorf("the new token for %q equals its current value; nothing was written", name)
+	}
+	res := st.res
+	res.Fingerprint = Fingerprint(newToken)
+	tokPath := filepath.Join(dir, name)
+	if err := writeAtomic(dir, name, name, []byte(newToken+"\n")); err != nil {
+		return RotateResult{}, fmt.Errorf("write token file %s: %v", tokPath, err)
+	}
+	if hk.afterFirst != nil {
+		if err := hk.afterFirst(); err != nil {
+			return res, err
+		}
+	}
+	if res.HadEntry {
+		e := st.idx[name]
+		e.FP = res.Fingerprint
+		if !res.GrantsKept {
+			e.HeaderMode, e.Admin = false, false
+		}
+		st.idx[name] = e
+		if err := rewriteIndex(dir, st.idx); err != nil {
+			return res, fmt.Errorf("write %s: %v; the new token file %s was kept (valid, with no grants until the index is repaired) and the old value no longer works; rotate again to finish, which drops the grants (the entry no longer matches the file): revoke and add the token again to restore them", IndexName, err, tokPath)
+		}
+	}
+	return res, nil
+}
+
 // ReadNamed returns the token of name's file after the reader's checks
 // (regular file, this user's, mode 0600 or stricter, long enough). ErrNotFound
 // when the file is absent. The error never holds the value.

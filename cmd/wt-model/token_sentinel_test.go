@@ -109,7 +109,7 @@ func TestTokenSentinelStatusAndRotateShowOnlyAFingerprint(t *testing.T) {
 }
 
 // TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints runs add (accepted,
-// never accepted, refused), status and revoke (declined, done, still accepted)
+// never accepted, refused), status, rotate --name (dry run, done, refused) and revoke (declined, done, still accepted)
 // on a named token and asserts neither the default's sentinel value nor the
 // generated named value appears in any stdout, stderr, error or question. Why:
 // the central invariant of #790 extends to every name: only a fingerprint is
@@ -132,6 +132,10 @@ func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("token", "status")
+	run("token", "rotate", "--name", "peer", "--dry-run")
+	run("token", "rotate", "--name", "peer")
+	rotated, _ := tokenfile.ReadNamed(dir, "peer")
+	run("token", "rotate", "--name", "default")
 	f.pingFor = func(string) (modelping.Kind, error) { return modelping.KindUnauthorized, errors.New("unauthorized") }
 	run("token", "add", "stuck")
 	stuck, _ := tokenfile.ReadNamed(dir, "stuck")
@@ -143,7 +147,7 @@ func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
 	f.pingFor = func(string) (modelping.Kind, error) { return modelping.KindNone, nil }
 	run("token", "revoke", "peer")
 	for i, s := range texts {
-		for _, secret := range []string{serviceSentinel, named, stuck} {
+		for _, secret := range []string{serviceSentinel, named, stuck, rotated} {
 			if secret != "" && strings.Contains(s, secret) {
 				t.Errorf("run %d printed a token value:\n%s", i, s)
 			}

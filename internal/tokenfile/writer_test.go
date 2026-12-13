@@ -472,3 +472,355 @@ func TestWritersSweepStaleTempFiles(t *testing.T) {
 		t.Fatalf("Revoke left the stale temp file: %v", err)
 	}
 }
+
+// snapshot returns every file in dir (but the lock file) with its content, so
+// a refusal test can prove nothing changed.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, n := range listing(t, dir) {
+		b, err := os.ReadFile(filepath.Join(dir, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[n] = string(b)
+	}
+	return out
+}
+
+// TestRotateKeepsGrantsAndCreated checks the happy path against the real
+// reader: the old value stops working, the new one carries the same grants,
+// the fingerprint changes, Created is kept and another token is untouched. It
+// matters because rotate promises a client keeps its scopes with no restart.
+func TestRotateKeepsGrantsAndCreated(t *testing.T) {
+	defFile, dir := fixture(t)
+	created := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if _, err := Add(dir, "peer", tok("a"), Grants{HeaderMode: true, Admin: true}, created); err != nil {
+		t.Fatal(err)
+	}
+	mustAdd(t, dir, "other", tok("o"), Grants{})
+	res, err := Rotate(dir, "peer", tok("b"), wnow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := RotateResult{OldFingerprint: Fingerprint(tok("a")), Fingerprint: Fingerprint(tok("b")), HadEntry: true, GrantsKept: true, Grants: Grants{HeaderMode: true, Admin: true}}
+	if res != want {
+		t.Fatalf("result %+v want %+v", res, want)
+	}
+	s, err := LoadStore(defFile, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Match(tok("a")); ok {
+		t.Fatal("old value still valid")
+	}
+	if e, ok := s.Match(tok("b")); !ok || e.Name != "peer" || !e.HeaderMode || !e.Admin {
+		t.Fatalf("new value: %+v %v", e, ok)
+	}
+	if _, ok := s.Match(tok("o")); !ok {
+		t.Fatal("other token lost")
+	}
+	idx, err := readIdx(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !idx["peer"].Created.Equal(created) || idx["peer"].FP != Fingerprint(tok("b")) {
+		t.Fatalf("entry %+v", idx["peer"])
+	}
+	if fi, _ := os.Stat(filepath.Join(dir, "peer")); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", fi.Mode().Perm())
+	}
+	noTemps(t, dir)
+}
+
+// TestRotateRefusalsChangeNothing runs every refusal and requires the
+// directory (names and contents) to be byte-identical afterwards and the error
+// to hold no token value. It matters because a refused rotate must never
+// leave the client with a half-replaced token.
+func TestRotateRefusalsChangeNothing(t *testing.T) {
+	setup := func(t *testing.T) string {
+		_, dir := fixture(t)
+		mustAdd(t, dir, "peer", tok("a"), Grants{Admin: true})
+		return dir
+	}
+	cases := []struct {
+		label, name, val string
+		prep             func(t *testing.T, dir string)
+		is               error
+	}{
+		{"default", "default", tok("b"), nil, nil},
+		{"invalid name", "Bad_Name", tok("b"), nil, nil},
+		{"identical", "peer", tok("a"), nil, nil},
+		{"short", "peer", "short", nil, nil},
+		{"padded", "peer", " " + tok("b"), nil, nil},
+		{"line break", "peer", tok("b") + "\n", nil, nil},
+		{"no file", "ghost", tok("b"), nil, ErrNotFound},
+		{"entry only", "ghost", tok("b"), func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, IndexName), []byte("version = 1\n"+indexFor("ghost", tok("g"), true, true)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrNotFound},
+		{"malformed index", "peer", tok("b"), func(t *testing.T, dir string) {
+			if err := os.WriteFile(filepath.Join(dir, IndexName), []byte("[[token\nbroken"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrIndexMalformed},
+		{"loose file", "peer", tok("b"), func(t *testing.T, dir string) {
+			if err := os.Chmod(filepath.Join(dir, "peer"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, nil},
+		{"symlink file", "peer", tok("b"), func(t *testing.T, dir string) {
+			if err := os.Remove(filepath.Join(dir, "peer")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(dir, IndexName), filepath.Join(dir, "peer")); err != nil {
+				t.Fatal(err)
+			}
+		}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.label, func(t *testing.T) {
+			dir := setup(t)
+			if c.prep != nil {
+				c.prep(t, dir)
+			}
+			before := snapshot(t, dir)
+			for _, run := range []func() error{
+				func() error { _, err := Rotate(dir, c.name, c.val, wnow); return err },
+				func() error {
+					if c.label == "identical" || c.label == "short" || c.label == "padded" || c.label == "line break" {
+						return errors.New("value-dependent: not checked by CheckRotate")
+					}
+					_, err := CheckRotate(dir, c.name)
+					return err
+				},
+			} {
+				err := run()
+				if err == nil {
+					t.Fatal("want a refusal")
+				}
+				if c.is != nil && !errors.Is(err, c.is) {
+					t.Fatalf("error %v, want %v", err, c.is)
+				}
+				for _, v := range []string{tok("a"), tok("b")} {
+					if strings.Contains(err.Error(), v) {
+						t.Fatalf("error holds a token value: %v", err)
+					}
+				}
+				if after := snapshot(t, dir); !reflect.DeepEqual(before, after) {
+					t.Fatalf("directory changed: %v -> %v", before, after)
+				}
+			}
+		})
+	}
+}
+
+// TestRotateEntryOnlyNamesRevoke checks the error for an index entry with no
+// file points at revoke, since that state is a half-finished revoke.
+func TestRotateEntryOnlyNamesRevoke(t *testing.T) {
+	_, dir := fixture(t)
+	if err := os.WriteFile(filepath.Join(dir, IndexName), []byte("version = 1\n"+indexFor("ghost", tok("g"), true, true)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Rotate(dir, "ghost", tok("b"), wnow)
+	if err == nil || !strings.Contains(err.Error(), "revoke") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+// TestRotateMissingDirectory checks a missing directory wraps ErrNotFound for
+// both Rotate and CheckRotate and that neither creates it.
+func TestRotateMissingDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "nope")
+	if _, err := Rotate(dir, "peer", tok("b"), wnow); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Rotate: %v", err)
+	}
+	if _, err := CheckRotate(dir, "peer"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("CheckRotate: %v", err)
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		t.Fatal("directory was created")
+	}
+}
+
+// TestRotateWithoutEntryStaysEntryless checks a token file with no index
+// entry keeps working with no grants and no entry is invented, because a
+// rotate must never widen what a token may do.
+func TestRotateWithoutEntryStaysEntryless(t *testing.T) {
+	defFile, dir := fixture(t)
+	writeFile(t, filepath.Join(dir, "peer"), tok("a")+"\n", 0o600)
+	res, err := Rotate(dir, "peer", tok("b"), wnow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.HadEntry || res.GrantsKept || res.Grants != (Grants{}) || res.Fingerprint != Fingerprint(tok("b")) {
+		t.Fatalf("result %+v", res)
+	}
+	if has, _ := HasEntry(dir, "peer"); has {
+		t.Fatal("an entry was invented")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, IndexName)); err == nil {
+		t.Fatal("an index was created")
+	}
+	s, _ := LoadStore(defFile, dir)
+	if e, ok := s.Match(tok("b")); !ok || e.HeaderMode || e.Admin {
+		t.Fatalf("new value %+v %v", e, ok)
+	}
+}
+
+// TestRotateDriftedFingerprintStaysRestrictive checks an entry whose fp did
+// not match the file (grants were not applying) is rewritten with no grants
+// and GrantsKept=false, never re-granted by a rotate.
+func TestRotateDriftedFingerprintStaysRestrictive(t *testing.T) {
+	defFile, dir := fixture(t)
+	writeFile(t, filepath.Join(dir, "peer"), tok("a")+"\n", 0o600)
+	writeFile(t, filepath.Join(dir, IndexName), "version = 1\n"+indexFor("peer", tok("z"), true, true), 0o600)
+	res, err := Rotate(dir, "peer", tok("b"), wnow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.HadEntry || res.GrantsKept || res.Grants != (Grants{}) {
+		t.Fatalf("result %+v", res)
+	}
+	idx, _ := readIdx(dir)
+	if e := idx["peer"]; e.HeaderMode || e.Admin || e.FP != Fingerprint(tok("b")) {
+		t.Fatalf("entry %+v", e)
+	}
+	s, _ := LoadStore(defFile, dir)
+	if e, ok := s.Match(tok("b")); !ok || e.HeaderMode || e.Admin {
+		t.Fatalf("new value %+v %v", e, ok)
+	}
+}
+
+// TestCheckRotateReportsWithoutWriting checks the dry run returns the old
+// fingerprint and grants it would keep, leaves Fingerprint empty and writes
+// nothing (not even the lock file).
+func TestCheckRotateReportsWithoutWriting(t *testing.T) {
+	_, dir := fixture(t)
+	mustAdd(t, dir, "peer", tok("a"), Grants{HeaderMode: true})
+	os.Remove(filepath.Join(dir, ".lock"))
+	before := snapshot(t, dir)
+	res, err := CheckRotate(dir, "peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := RotateResult{OldFingerprint: Fingerprint(tok("a")), HadEntry: true, GrantsKept: true, Grants: Grants{HeaderMode: true}}
+	if res != want {
+		t.Fatalf("result %+v want %+v", res, want)
+	}
+	if after := snapshot(t, dir); !reflect.DeepEqual(before, after) {
+		t.Fatal("directory changed")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".lock")); err == nil {
+		t.Fatal("CheckRotate created the lock file")
+	}
+}
+
+// TestRotateInterruptedAfterFileFailsClosed stops a rotate after the token
+// file landed. The new value must be valid but restrictive (fp mismatch), the
+// old one invalid, and a second Rotate must complete with GrantsKept=false
+// (documented: the grants are dropped, never guessed).
+func TestRotateInterruptedAfterFileFailsClosed(t *testing.T) {
+	stop := errors.New("interrupted")
+	defFile, dir := fixture(t)
+	mustAdd(t, dir, "peer", tok("a"), Grants{HeaderMode: true, Admin: true})
+	if _, err := rotate(dir, "peer", tok("b"), wnow, writeHooks{afterFirst: func() error { return stop }}); !errors.Is(err, stop) {
+		t.Fatalf("rotate: %v", err)
+	}
+	s, _ := LoadStore(defFile, dir)
+	if _, ok := s.Match(tok("a")); ok {
+		t.Fatal("old value still valid")
+	}
+	if e, ok := s.Match(tok("b")); !ok || e.HeaderMode || e.Admin {
+		t.Fatalf("new value %+v %v, want valid and restrictive", e, ok)
+	}
+	res, err := Rotate(dir, "peer", tok("c"), wnow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.HadEntry || res.GrantsKept || res.Grants != (Grants{}) {
+		t.Fatalf("second rotate %+v", res)
+	}
+	s, _ = LoadStore(defFile, dir)
+	if e, ok := s.Match(tok("c")); !ok || e.HeaderMode || e.Admin {
+		t.Fatalf("after repair %+v %v", e, ok)
+	}
+	if _, ok := s.Match(tok("b")); ok {
+		t.Fatal("interim value still valid")
+	}
+	if len(s.Notes()) != 0 {
+		t.Fatalf("notes %v", s.Notes())
+	}
+}
+
+// TestReloaderSeesRotate checks a running Reloader picks up a Rotate within one
+// tick: the old value is refused and the new one accepted with its grant.
+func TestReloaderSeesRotate(t *testing.T) {
+	defFile, dir := fixture(t)
+	mustAdd(t, dir, "peer", tok("p"), Grants{HeaderMode: true})
+	r, clk, _ := newReloader(t, defFile, dir)
+	if _, err := Rotate(dir, "peer", tok("q"), wnow); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(time.Second)
+	if _, ok := r.Current().Match(tok("p")); ok {
+		t.Fatal("old value still accepted")
+	}
+	if e, ok := r.Current().Match(tok("q")); !ok || !e.HeaderMode || e.Admin {
+		t.Fatalf("new value %+v %v", e, ok)
+	}
+}
+
+// TestRotateConcurrentWithAdd runs Rotate and Add of different names at once
+// (-race) and requires a consistent end state: every token valid with its
+// grants and no temp files. The directory lock is what makes the index's
+// read-modify-write safe.
+func TestRotateConcurrentWithAdd(t *testing.T) {
+	defFile, dir := fixture(t)
+	const n = 8
+	for i := 0; i < n; i++ {
+		mustAdd(t, dir, fmt.Sprintf("r%02d", i), strings.Repeat(string(rune('k'+i)), 40), Grants{Admin: true})
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 2*n)
+	for i := 0; i < n; i++ {
+		wg.Add(2)
+		go func(i int) {
+			defer wg.Done()
+			_, err := Rotate(dir, fmt.Sprintf("r%02d", i), strings.Repeat(string(rune('A'+i)), 40), wnow)
+			errs <- err
+		}(i)
+		go func(i int) {
+			defer wg.Done()
+			_, err := Add(dir, fmt.Sprintf("n%02d", i), strings.Repeat(string(rune('0'+i)), 40), Grants{HeaderMode: true}, wnow)
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := LoadStore(defFile, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < n; i++ {
+		if e, ok := s.Match(strings.Repeat(string(rune('A'+i)), 40)); !ok || !e.Admin || e.HeaderMode {
+			t.Errorf("r%02d: %+v %v", i, e, ok)
+		}
+		if _, ok := s.Match(strings.Repeat(string(rune('k'+i)), 40)); ok {
+			t.Errorf("r%02d old value valid", i)
+		}
+		if e, ok := s.Match(strings.Repeat(string(rune('0'+i)), 40)); !ok || !e.HeaderMode || e.Admin {
+			t.Errorf("n%02d: %+v %v", i, e, ok)
+		}
+	}
+	if len(s.Notes()) != 0 {
+		t.Fatalf("notes %v", s.Notes())
+	}
+	noTemps(t, dir)
+}

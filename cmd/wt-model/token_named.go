@@ -81,6 +81,22 @@ func namedTokenDir(st modelsetup.ServiceState) string {
 	return resolveTokenDir("", false)
 }
 
+// tokenDirFor is the directory of named client tokens a host command reads,
+// from the running server's record, else the default under the wt-model home.
+// unread is true when a running server's record names no token directory (it
+// was started with --token-dir "" or by an older build): it does not read the
+// directory, so a named token in it would be refused. A host built without the
+// service seam (a copy-to test) gets the default and false.
+func (h *host) tokenDirFor(ctx context.Context, rec servestate.Store) (dir string, unread bool) {
+	if h.serviceEnv == nil {
+		return resolveTokenDir("", false), false
+	}
+	env := h.serviceEnv()
+	env.Record = rec
+	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
+	return namedTokenDir(st), st.Record.Seen && st.Record.Record.TokenDir == ""
+}
+
 // listenIsLoopback reports whether addr (host:port) is a loopback address.
 // An empty or unparseable address is not known to be loopback.
 func listenIsLoopback(addr string) bool {
