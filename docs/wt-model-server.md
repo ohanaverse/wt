@@ -121,7 +121,9 @@ reaches `wt-model`:
 - **A terminator on the same host** (`ssh -L`, `tailscale serve`, Caddy or
   cloudflared on the server machine) reaches `wt-model` from `127.0.0.1`, so
   header mode passes (derived from the peer rule, not yet verified until the
-  phase 3 live check, #597).
+  phase 3 live check, #597). Every client of that terminator looks the same,
+  host and remote peers alike: see
+  [Behind a same-host terminator the peer check is advisory](#behind-a-same-host-terminator-the-peer-check-is-advisory).
 - **A terminator on another host that re-encrypts** to `wt-model`'s own TLS
   port arrives over TLS, so it passes (derived, unverified until the same
   live check).
@@ -137,6 +139,35 @@ plain-HTTP forwarder that adds none of these headers (socat, a Docker or
 OrbStack `-p` port, Caddy or nginx without TLS and without forwarding
 headers) makes a LAN client look like a loopback peer. wt cannot detect it:
 whoever runs such a forwarder vouches for its encryption.
+
+### Behind a same-host terminator the peer check is advisory
+
+With `tailscale serve` (or any terminator on the server machine) in front of
+a `wt-model` that listens only on loopback, `wt-model` sees the terminator's
+address, `127.0.0.1`, for every client: a tailnet peer cannot be told from
+the host itself, so the loopback rule in header mode cannot refuse one. A
+forwarding header could still refuse (a non-loopback `X-Forwarded-For`
+without an `https` proto indicator, see above), but what Serve adds is not
+checked here, and whatever it adds is the same for the host and for a peer.
+Treat the check as advisory there. What limits who can send a Claude login through the
+server is then:
+
+- the **token**, which every client needs for any request (the bearer token,
+  or `x-wt-model-token` in header mode), and
+- the **access rules of the network in front of it** (for a tailnet, its
+  access grants and which nodes may reach the served port).
+
+So any node that can reach the served port and holds the token can send a
+Claude login through header mode, and wt cannot see whose login it is, so
+the owner-only rule in [Subscription passthrough](#subscription-passthrough)
+is yours to keep. Turning `subscription_passthrough` off closes that,
+but it is all-or-nothing: the host's own Claude session uses header mode too,
+so a setup that needs the host to keep it while peers cannot send one has no
+switch for that today. A listener that serves peers with passthrough off, and
+per-client tokens, are open design questions (#848, #844). Identity headers
+a terminator may add (Tailscale Serve's `Tailscale-User-Login` and the like)
+are not read; they are also reported absent for tagged nodes, which VMs
+usually are (unchecked against the Serve docs).
 
 ## Flags
 
@@ -1473,6 +1504,10 @@ No record at all (no server running) is silent: there is nothing to ask.
 - **A same-host plain-HTTP forwarder is undetectable** when it adds no
   forwarding header ([Where it runs](#where-it-runs)): a LAN client behind it
   looks like a loopback peer.
+- **Behind `tailscale serve` or another same-host terminator the peer check
+  is advisory**: every client looks like the terminator, so the token and the
+  network's access rules are the controls
+  ([Behind a same-host terminator](#behind-a-same-host-terminator-the-peer-check-is-advisory)).
 - **An older `wt-model litellm set` or `wt litellm set` drops `[gateway]`**, and with it TLS and
   the subscription passthrough, at the next serve restart.
 - **A session still on `http://` after TLS is turned on has already sent its
