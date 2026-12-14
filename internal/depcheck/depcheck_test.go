@@ -179,7 +179,7 @@ func TestRatchetReportsBothFailureBranches(t *testing.T) {
 // alone. TestEveryInternalPackageIsClassified makes a new package pick a side.
 var otherPackages = []string{
 	"internal/agentcaps", "internal/buildinfo", "internal/claudelogin", "internal/config", "internal/depcheck", "internal/dirtsnap",
-	"internal/exitcode", "internal/gitenv", "internal/gittest",
+	"internal/exitcode", "internal/forge", "internal/gitenv", "internal/gittest",
 	"internal/guard", "internal/initseed", "internal/launchwarn",
 	"internal/modelapi", "internal/profilehome", "internal/provider", "internal/rootclaim",
 	"internal/scratchdir", "internal/selfupdate", "internal/sessionclaim", "internal/slotedit",
