@@ -115,7 +115,8 @@ const (
 	// rowModeFull is every column, less the ones rtDropOrder gave up.
 	rowModeFull rowMode = iota
 	// rowModeShortPR is WORKTREE, BRANCH and PR# with the PR cell cut to its
-	// number ("#12": the state word is gone).
+	// number, the state word turned into one leading glyph ("✓12": see
+	// shortPRCell).
 	rowModeShortPR
 	// rowModeMerged is NAME (the worktree if the row has one, else the
 	// branch, cut with an ellipsis to what is left) and the short PR#.
@@ -263,13 +264,28 @@ func mergedName(r cleanup.Row) string {
 	return branchCell(r)
 }
 
-// shortPRCell is the PR cell without its state word: "#12 merged" is "#12";
-// "?", "-" and "" are as they are.
+// shortPRCell is the PR cell with its state word turned into one character
+// in front of the number: "#12 merged" is "✓12", "#3 open" "●3", "#9 closed"
+// "✗9". The "#" it replaces says nothing a PR column does not already, and the
+// state is what a narrow list lost with the word. A state with no glyph keeps
+// the "#" so the number still reads as one; "?", "-" and "" are as they are.
 func shortPRCell(cell string) string {
-	if i := strings.IndexByte(cell, ' '); i >= 0 {
-		return cell[:i]
+	num, state, hasState := strings.Cut(cell, " ")
+	if !strings.HasPrefix(num, "#") {
+		return cell
 	}
-	return cell
+	glyph := "#"
+	if hasState {
+		switch state {
+		case "merged":
+			glyph = "✓"
+		case "open":
+			glyph = "●"
+		case "closed":
+			glyph = "✗"
+		}
+	}
+	return glyph + num[1:]
 }
 
 // cellWidth is s's width in terminal cells (a CJK character takes two), the

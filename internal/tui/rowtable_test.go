@@ -273,7 +273,7 @@ func TestRowTableTruncatesNameKeepsPR(t *testing.T) {
 		t.Fatalf("merged=%v prstate=%v at width %d, want a merged layout without the state word", tbl.Merged(), tbl.PRState(), w)
 	}
 	line := rowLine(r, tbl)
-	if !strings.Contains(line, "…") || !strings.HasSuffix(line, "#383") {
+	if !strings.Contains(line, "…") || !strings.HasSuffix(line, "✓383") {
 		t.Errorf("line %q: want a cut name and the PR number last", line)
 	}
 	if strings.Contains(line, long) {
@@ -334,9 +334,11 @@ func TestPendingRowInMergedMode(t *testing.T) {
 	}
 }
 
-// TestShortPRCell: the PR cell without its state word.
+// TestShortPRCell: the PR cell with its state word as a leading glyph, and the
+// "#" kept where the state has none. Why: a narrow list lost the state word, and
+// the "#" it showed in its place told the user nothing.
 func TestShortPRCell(t *testing.T) {
-	for in, want := range map[string]string{"#12 merged": "#12", "#3 open": "#3", "?": "?", "-": "-", "": ""} {
+	for in, want := range map[string]string{"#12 merged": "✓12", "#3 open": "●3", "#9 closed": "✗9", "#5": "#5", "#5 draft": "#5", "?": "?", "-": "-", "": ""} {
 		if got := shortPRCell(in); got != want {
 			t.Errorf("shortPRCell(%q) = %q, want %q", in, got, want)
 		}
@@ -552,7 +554,7 @@ func TestWideNamesKeepThePRNumber(t *testing.T) {
 		floor := max(tbl.Width(), lipgloss.Width(tbl.Header())+tuilayout.TitleRoom)
 		for w := floor; w <= 160; w++ {
 			tbl.Fit(w)
-			for i, want := range []string{"#77", "#383"} {
+			for i, want := range []string{"✓77", "✓383"} {
 				line := strings.Repeat(" ", prefix) + rowLine(rows[i], tbl)
 				if got := lipgloss.Width(line); got > w {
 					t.Fatalf("prefix %d width %d: row %d is %d cells wide: %q", prefix, w, i, got, line)
