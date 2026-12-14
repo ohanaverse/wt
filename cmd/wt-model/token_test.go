@@ -582,10 +582,25 @@ func TestTokenStatusShortTokenWarnsOnce(t *testing.T) {
 	assertAdviceOnce(t, stdout, stderr, "the token is shorter than 32 characters")
 }
 
+// recordTokenDir points the rig's runtime record at a token directory in the
+// rig's own home, so a scenario that writes there (add host) never touches
+// the package's shared wt-model home.
+func recordTokenDir(f *serviceFakes) {
+	rec, _, err := f.store.Read()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	rec.TokenDir = filepath.Join(f.home, "tokens")
+	if err := f.store.Write(rec); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 // TestTokenCommandsNeverPrintTheToken runs status and rotate (success, dry
-// run, refusal, exit 2) with a sentinel token and proves neither the old nor
-// the new value reaches stdout, stderr or the returned error. It matters
-// because an agent's captured output must never hold the secret.
+// run, refusal, exit 2), add host, demote-default (refused, dry run) and
+// restore-default with a sentinel token and proves neither the old nor the
+// new value reaches stdout, stderr or the returned error. It matters because
+// an agent's captured output must never hold the secret.
 func TestTokenCommandsNeverPrintTheToken(t *testing.T) {
 	scenarios := []struct {
 		name  string
@@ -598,6 +613,10 @@ func TestTokenCommandsNeverPrintTheToken(t *testing.T) {
 		{"rotate-no-restart", func(f *serviceFakes) {}, []string{"token", "rotate", "--yes", "--no-restart"}},
 		{"rotate-refused", func(f *serviceFakes) { _ = os.Remove(f.plist) }, []string{"token", "rotate", "--yes"}},
 		{"rotate-exit2", func(f *serviceFakes) { f.onStart = func() {} }, []string{"token", "rotate", "--yes"}},
+		{"add-host", recordTokenDir, []string{"token", "add", "host", "--yes"}},
+		{"demote-default-refused", recordTokenDir, []string{"token", "demote-default", "--yes"}},
+		{"demote-default-dry-run", recordTokenDir, []string{"token", "demote-default", "--dry-run"}},
+		{"restore-default", recordTokenDir, []string{"token", "restore-default", "--yes"}},
 	}
 	for _, sc := range scenarios {
 		t.Run(sc.name, func(t *testing.T) {
@@ -624,14 +643,16 @@ func TestTokenCommandsNeverPrintTheToken(t *testing.T) {
 	}
 }
 
-// TestTokenHelpIsComplete pins the help of both subcommands: an exit-code
-// table naming 0 to 3 and examples with --dry-run before --yes. It matters
-// because the help is where the exit codes are written for a person.
+// TestTokenHelpIsComplete pins the help of status, rotate, demote-default and
+// restore-default: an exit-code table naming 0 to 3 and examples with
+// --dry-run before --yes, and demote-default's exit-3 row saying a declined
+// repoint is exit 1. It matters because the help is where the exit codes are
+// written for a person.
 func TestTokenHelpIsComplete(t *testing.T) {
 	h := testHost()
 	asWTModel(t)
 	root := rootCmdWith(fakeDeps, h)
-	for _, name := range []string{"status", "rotate"} {
+	for _, name := range []string{"status", "rotate", "demote-default", "restore-default"} {
 		c, _, err := root.Find([]string{"token", name})
 		if err != nil || c == nil || c.Name() != name {
 			t.Fatalf("token %s not found: %v", name, err)
@@ -655,4 +676,39 @@ func TestTokenHelpIsComplete(t *testing.T) {
 	if !strings.Contains(stat.Example, "token status") {
 		t.Errorf("status Example = %q", stat.Example)
 	}
+	// A declined config repoint refuses (exit 1); the exit-3 row must not
+	// claim every declined question.
+	dem, _, _ := root.Find([]string{"token", "demote-default"})
+	if row := exitRow(dem.Long, "3"); !strings.Contains(row, "repoint") || !strings.Contains(row, "exit 1") {
+		t.Errorf("demote-default exit-3 row = %q, want it to say a declined repoint is exit 1", row)
+	}
+	for _, name := range []string{"demote-default", "restore-default"} {
+		c, _, _ := root.Find([]string{"token", name})
+		dry, yes := strings.Index(c.Example, "--dry-run"), strings.Index(c.Example, "--yes")
+		if dry < 0 || yes < 0 || dry > yes {
+			t.Errorf("%s Example = %q, want --dry-run before --yes", name, c.Example)
+		}
+	}
+}
+
+// exitRow is the text of one exit code's row (with its continuation lines) in
+// a help's "Exit codes" table, empty when the code has none.
+func exitRow(long, code string) string {
+	i := strings.Index(long, "Exit codes")
+	if i < 0 {
+		return ""
+	}
+	lines := strings.Split(long[i:], "\n")
+	var row []string
+	for _, l := range lines {
+		switch {
+		case strings.HasPrefix(l, "  "+code+"  "):
+			row = append(row, l)
+		case len(row) > 0 && strings.HasPrefix(l, "     "):
+			row = append(row, l)
+		case len(row) > 0:
+			return strings.Join(row, " ")
+		}
+	}
+	return strings.Join(row, " ")
 }

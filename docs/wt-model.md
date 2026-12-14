@@ -25,7 +25,7 @@ wt-model identity list|resolve|add|suggest   # which registry rows are the same 
 wt-model model add mlx_lm_server <target> --draft <draft> --family F   # a target+draft pairing
 wt-model usage [--since DUR] [--json]   # what each alias and served model handled; see "wt-model usage" below
 wt-model profile list|on|off|slots|import   # the profile files sessions pull; see "wt-model profile" below
-wt-model token status|rotate|copy-to|add|revoke  # the server's token file and its named client tokens: check, replace, send, make, remove; see "wt-model token" below
+wt-model token status|rotate|copy-to|add|revoke|demote-default|restore-default  # the server's token file and its named client tokens: check, replace, send, make, remove; see "wt-model token" below
 ```
 
 `wt-model served` and `wt-model warm` (what a provider serves, and loading a model
@@ -1163,6 +1163,8 @@ wt-model token rotate [--name NAME] [--dry-run] [--yes] [--no-restart] [--scan-t
 wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--name NAME] [--dry-run] [--yes] HOST
 wt-model token add NAME [--header-mode] [--admin] [--dry-run] [--yes]
 wt-model token revoke NAME [--yes]
+wt-model token demote-default [--header-mode] [--admin] [--dry-run] [--yes]
+wt-model token restore-default [--dry-run] [--yes]
 ```
 
 The model server's token file (the path the `local.wt-model.serve`
@@ -1224,7 +1226,23 @@ client copies on this machine
   with the reason: the server then keeps only the token file, or keeps named
   tokens with every grant off. The directory is the one the running server's
   record names (`token_dir`), else `tokens/` in the wt-model home. The block's
-  `server holds this token` row is about the token file, `default`, only.
+  `server holds this token` row is about the token file, `default`, only. A
+  `default` whose grants were demoted prints `the token file (demoted)` with its
+  real grants, and a `server reports` row when the server's answer differs;
+  `server is older than this build: it ignores the [default] table` says a
+  demotion is recorded that the running server does not apply.
+- `readers of default`, printed only once a valid `host` token exists: what on
+  this host still resolves to `default`, by kind and place, never a value:
+  `config` (`[model-server] token_file` in `config.toml` names the token file,
+  a symlink to it or a copy of it, judged by the value it loads),
+  `env-file` (`WT_MODEL_TOKEN_FILE` does, by the same rule), `env-literal` (`WT_MODEL_TOKEN`
+  holds its value, named by variable only), `client-file` (a file of the
+  stale-copy scan holds its value, for example pi's `models.json`; the scan
+  runs without transcripts here) and `live-session` (client sessions
+  registered under the name `default`, or `live sessions: unknown (<reason>)`
+  when the server's sessions could not be counted by token: a host session
+  launched before a repoint may still present `default`'s value). With none: `readers of default  none
+  found`. It is the list `demote-default` works from.
 
 The fixed scan list is: the `[model-server]` token file (when it is another
 path), the remote client file, pi's `~/.pi/agent/models.json`, the session's
@@ -1382,7 +1400,8 @@ value**: send it to the client with `copy-to HOST --name NAME`.
   holds both grants whatever `index.toml` says, so `--header-mode` and
   `--admin` with it are refused (exit 1, nothing created); the beyond-loopback
   header-mode question still applies. `copy-to --name host` is refused: it
-  never leaves this host.
+  never leaves this host. See the
+  [Runbook](#runbook-host-token-and-demoting-default-853).
 - With no flag the token has no grants: it serves every ordinary request and
   is refused (403 `subscription_token_scope`) in the subscription header mode
   and (403 `forbidden_scope`) for `stop` and job cancel. `--header-mode` and
@@ -1426,7 +1445,11 @@ predates the catalog's `session_tokens`) gives the total instead and says any ma
 streaming when the token is revoked finishes: its next request is 401. A
 restart cuts it at once.
 
-`default` is refused (replace it with `rotate`), as is a name nothing holds. A
+`default` is refused (replace it with `rotate`), as is a name nothing holds,
+and so is `host` while `default` is demoted (it would leave no admin token:
+`restore-default` first) or while `index.toml` is malformed (whether `default`
+is demoted cannot be read: edit or delete its `[default]` table by hand). For
+any other name a
 malformed `index.toml` is not rewritten: the file is removed, which revokes the
 token on its own, and the command says the index needs repair. Exit codes: `0`
 revoked and the server refuses the old value, or no answer could be had from a
@@ -1457,6 +1480,115 @@ server ignores the token directory, so `add` would exit 2):
    file need no action.
 5. `wt-model token status`: `default` has no copies elsewhere, each peer shows
    its own name and grants.
+
+### `demote-default` and `restore-default`
+
+```text
+wt-model token demote-default [--header-mode] [--admin] [--dry-run] [--yes]
+wt-model token restore-default [--dry-run] [--yes]
+```
+
+`demote-default` records a `[default]` table in the token directory's
+`index.toml` (see [The `host` token](wt-model-server.md#the-host-token-and-demoting-default-853))
+so that `default`, the token file's token, loses the header mode and the
+`admin` grant, and only `host` keeps them. `--header-mode` keeps the header
+mode on `default` and `--admin` keeps admin; with neither both go. Both
+together is exit 1 (nothing to demote: use `restore-default`).
+
+It refuses, in this order, with nothing written (exit 1):
+
+1. a token file it cannot read (no value to confirm with);
+2. no valid `host` token (`wt-model token add host`); a `host` file that is
+   not a token of its own (the token file's value, or the value of a named
+   token sorting before it: the server rejects it as a duplicate); or a server
+   that is not reachable, does not accept the host token within the poll or
+   does not report both grants for it (a demotion could not be confirmed);
+3. a running server older than this build: its ping carries no `token_grants`,
+   so it would ignore the table (`wt-model restart` first);
+4. a reader of `default` it cannot offer to move: `WT_MODEL_TOKEN_FILE` naming
+   the token file (or a symlink to it or a copy of it), or `WT_MODEL_TOKEN`
+   holding its value. They are listed (by
+   variable) for you to change and are never edited;
+5. a malformed `index.toml` (it is not rewritten; see below).
+
+Then it asks, all before any write (`--yes` answers; no terminal and no `--yes`
+is exit 3):
+
+- when `[model-server] token_file` in `config.toml` names the token file, the
+  **repoint**: it shows the config path with the old and the new path (`<token
+  dir>/host`) and writes only that one key, through the Mode tab's locked config
+  save (a fresh read under the lock; it refuses if the key changed meanwhile).
+  Declining is exit 1, because the host's own session would lose the demoted
+  grants. It never edits `WT_MODEL_TOKEN_FILE`, `WT_MODEL_TOKEN`, pi's
+  `models.json` or any other client file;
+- the **client files and live sessions** that still hold `default` (listed, by
+  place and count, or a live-session count that is unknown): they are cut off
+  from the demoted grants; a no answer, or no terminal and no `--yes`, is exit 3.
+
+`--dry-run` prints all of this and writes nothing. Otherwise it writes the
+repoint, then the table, and asks the server with `default`'s value until it
+reports the new grants (the server reads the directory about once a second; at
+most 3 seconds). It ends with `undo with: wt-model token restore-default`.
+
+`restore-default` removes the `[default]` table, so `default` has both grants
+again, and polls until the server reports them. It needs no host token (a lost
+or damaged `host` is recoverable) and does not move `token_file` back: if it
+names the host token, that keeps working there. With no table it says so and
+exits 0. A malformed `index.toml` is refused, exit 1, nothing written: edit or
+delete the `[default]` table in `<token dir>/index.toml` by hand, then run
+`wt-model token status`. When the server is not reachable, or is older and never
+read the table, it exits 0 with a note (the table is gone either way).
+
+| Code | Meaning |
+|---|---|
+| 0 | Done and the server reports the new grants; or `--dry-run`; or (`restore-default`) nothing to restore, the server not running or older, said |
+| 1 | Refused, nothing written (a guard above, a declined repoint, both grants kept, a malformed index) |
+| 2 | Written, but the server did not report the new grants in time (or the command was interrupted or the server went away): `wt-model token status` |
+| 3 | Approval missing or declined (no terminal and no `--yes`, or the clients question answered no) |
+
+### Runbook: host token and demoting `default` (#853)
+
+Goal: the host's own commands and sessions use `host`, and `default` (copied to
+clients over time) is no longer an admin, header-mode credential. Needs this
+build installed and serving on the model host (`make install`, then
+`wt-model restart`). The illustrative output below is an example, not live state.
+
+1. `wt-model token add host`. It prints the name, the grants (`header_mode`
+   and `admin`) and a fingerprint, and confirms the server accepts it.
+2. `wt-model token status`. With `host` present it ends with `readers of
+   default`, for example:
+
+   ```text
+   readers of default
+     config        token_file under [model-server] in config.toml
+     client-file   /Users/user_name/.pi/agent/models.json
+     live-session  1 live session(s) registered under default
+   ```
+
+3. Move what holds `default` to `host` by hand: the `config` reader is offered
+   a repoint by `demote-default` (step 4), but `WT_MODEL_TOKEN_FILE` (point it
+   at `<token dir>/host`), a literal `WT_MODEL_TOKEN`, pi's `models.json` and any
+   other client file are yours to change, and a running host session must be
+   relaunched to pick up the new file. Re-run `token status` until nothing but
+   the `config` reader is left.
+4. `wt-model token demote-default --dry-run`: read the repoint it would make
+   and the lists of client files and sessions. Then `wt-model token
+   demote-default` (answer the questions, or `--yes`). Exit 0 means the server
+   reports the new grants for `default`; 2 means it was written but not
+   confirmed (`wt-model token status`).
+5. Verify, as the owner, on the host (this repository's change was not live
+   checked; do these once after installing):
+   - an admin call with `host` works (`wt-model stop <provider>` or `wt stop`),
+     and a Claude subscription launch from the host works;
+   - a request with the old `default` value to `POST /control/v1/jobs/x/cancel`
+     is 403 `forbidden_scope`, and in the header mode (`x-wt-model-token`) is
+     403 `subscription_token_scope` (read the value from the file in a shell
+     variable; never paste or print it);
+   - `wt-model token status` shows `the token file (demoted)`.
+6. To undo: `wt-model token restore-default` (`--dry-run` first). To recover
+   from a deleted `host` file with a demotion recorded: the same command, which
+   needs no host token. `wt-model token rotate --name host` replaces `host`
+   later; it prints the files holding the old value.
 
 ### `rotate --name`
 

@@ -144,8 +144,14 @@ type ServiceState struct {
 	// Token is the plist's --token-file (for a hand-written plist's loaded
 	// job, the job's own when launchd names it), else the record's, else
 	// DefaultLocalTokenPath.
-	Token    TokenFileState
-	Sessions SessionsState
+	Token TokenFileState
+	// HostToken is the token the host authenticates with: the host-only token
+	// <dir>/host (tokenfile.HostPathFS over hostTokenDir's directory) when
+	// that path exists in any form, else Token itself (equal to it, field for
+	// field). Token keeps meaning the file serve reads as `default`: rotate
+	// edits and fingerprints Token, never this.
+	HostToken TokenFileState
+	Sessions  SessionsState
 	// InSession is true when this process runs inside a session that uses
 	// this server (one of the session variables names its address). It
 	// warns; it never refuses.
@@ -189,6 +195,11 @@ func ObserveService(ctx context.Context, env Env, o ServiceObserve) ServiceState
 
 	path := serviceTokenPath(st.Agent, st.Record.Record.TokenFile, st.ConfigHome)
 	st.Token = readTokenFile(env, path)
+	st.HostToken = st.Token
+	dir := hostTokenDir(st.Agent, st.Record.Seen && st.Record.Alive, st.Record.Record.TokenDir, st.ConfigHome)
+	if hp := tokenfile.HostPathFS(path, dir, env.FS.Lstat); hp != path {
+		st.HostToken = readTokenFile(env, hp)
+	}
 	// serve's own check of the [gateway] pair; "" when none is configured.
 	if env.TLSPair != nil {
 		st.TLSPair = env.TLSPair(env.Host.Now())

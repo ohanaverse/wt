@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -39,6 +40,7 @@ const (
 	pollUnreachable                    // no server answered at all
 	pollTimedOut                       // a server answered, but not as expected, by the deadline
 	pollInterrupted                    // the command was cancelled (Ctrl-C) before the answer
+	pollNoGrants                       // the server accepted the token but reports no grants (older build; pollGrants only)
 )
 
 // pollToken asks the running server with tok every tokenPollEvery until it
@@ -317,6 +319,19 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	if dir == "" {
 		return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
 	}
+	// host is the only admin token while default is demoted: revoking it
+	// would leave none (design 5.1).
+	// A malformed index refuses too: whether default is demoted cannot be
+	// read, so revoking host might leave no admin token.
+	if tokenfile.IsHost(name) {
+		g, present, err := tokenfile.ReadDefaultGrants(dir)
+		if err != nil {
+			return exitcode.New(1, fmt.Errorf("%v: whether default is demoted cannot be read, and revoking host while it is would leave no admin token; nothing was revoked; edit or delete the [default] table in %s by hand, then run this again", err, filepath.Join(dir, tokenfile.IndexName)), false)
+		}
+		if present && (!g.HeaderMode || !g.Admin) {
+			return exitcode.New(1, fmt.Errorf("default is demoted (%s), so host is the token that holds those grants: revoking it would leave none; run 'wt-model token restore-default' first; nothing was revoked", grantsText(g)), false)
+		}
+	}
 
 	// The old value, for the poll once it is gone; held in this local only.
 	tok, rerr := tokenfile.ReadNamed(dir, name)
@@ -445,6 +460,8 @@ func namedTokenRows(ctx context.Context, env modelsetup.Env, st modelsetup.Servi
 			unreachable = reason
 		case state == modelsetup.HoldsYes && got != nil && *got != defGrants:
 			rows = append(rows, "  "+strings.Repeat(" ", 14)+" server reports "+grantsText(*got))
+		case state == modelsetup.HoldsYes && got == nil && demoted:
+			rows = append(rows, "  "+strings.Repeat(" ", 14)+" server is older than this build: it ignores the [default] table")
 		}
 	}
 	for _, e := range named {

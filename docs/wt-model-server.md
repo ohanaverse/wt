@@ -240,7 +240,8 @@ LiteLLM key, so neither is ever open.
 ### Named client tokens
 
 The token file above is the token called `default`: it can do everything and
-may use the header mode. Besides it, the server accepts one token per file in
+may use the header mode (until you demote it, see
+[The `host` token](#the-host-token-and-demoting-default-853)). Besides it, the server accepts one token per file in
 a token directory (`--token-dir`, by default `~/.config/wt-model/tokens`,
 mode 0700, owned by the user serve runs as), so a peer can hold a token of
 its own. A file's name is the token's name (`^[a-z][a-z0-9-]{0,31}$`;
@@ -306,6 +307,80 @@ them with whether the running server accepts each
 replaces one token's value with its grants kept and `token copy-to HOST --name
 NAME` sends it to a client. Writing a token file by hand still works (`umask 077`, same
 recipe as above, into the directory) and gives it no grants.
+
+#### The `host` token and demoting `default` (#853)
+
+By default `default` holds both grants, so a copy of it that leaks (a client
+file, a transcript) is an admin, header-mode credential. To change that, give
+the host its own token and demote `default`:
+
+- **`host`** is a named token with a reserved role. `wt-model token add host`
+  makes it, with both grants always: its entry is pinned, so the server gives
+  it `header_mode` and `admin` from its file alone and ignores any `index.toml`
+  row for it (a damaged or edited index cannot weaken it). It takes no grant
+  flags. The name still passes the ordinary name check; "reserved" means the
+  pinned grants and no grant flags.
+- **Which readers use it.** With a valid `host` file in the token directory,
+  the host-side readers that authenticate as the host use it in place of the
+  token file: the session counts behind `stop`, `restart`, `rotate`, `revoke`
+  and the alias commands, the Setup tab's health ping, and the local token
+  path that `wt-model setup` and the Mode tab's `local` pointer store as
+  `[model-server] token_file`. The token directory is the running server's
+  (`token_dir` in `serve.json`; a running server whose record names none
+  reads no host token), else `tokens/` in the wt-model home (`wt-model setup`
+  also reads the plist's `--token-dir`). With no `host` file every reader
+  behaves as before. These stay on `default`, on purpose, because they check the file
+  serve reads as `default`: `token status` ("server holds this token"), the
+  `token rotate` restart verification, and `token copy-to` without `--name`
+  (which still sends `default`, with its warning). `copy-to --name host` is
+  refused: the host token never leaves this host.
+- **The `[default]` table** in `index.toml` holds the grants of `default`:
+
+  ```toml
+  [default]
+  header_mode = false
+  admin = false
+  ```
+
+  Each key is a boolean and an absent table or key means `true`, so an
+  existing file changes nothing. An unknown key or a non-boolean value makes
+  the index malformed. `wt-model token demote-default` and `restore-default`
+  write and remove the table (add, revoke and rotate keep it); the server
+  reads it with the directory, about once a second.
+- **A malformed `index.toml`** leaves every named token's grants off, except
+  `host`, whose grants are pinned. `default` becomes restrictive too only when
+  a valid `host` file exists (fail closed, since a demotion may have been
+  recorded and cannot be read; the host keeps working through `host`). With no
+  `host` file `default` keeps both grants, as today.
+- **The ping reports it.** `GET /control/v1/ping` carries `token_grants`
+  (`header_mode`, `admin`): the grants of the token that made the request.
+  `demote-default` and `token status` read it; a server that sends none is
+  older than this build.
+
+Three things to know before you demote:
+
+1. **A demotion lapses while the token directory cannot be read.** When the
+   server gives up on the directory (after the 60 seconds described above) it
+   falls back to `default` alone, with full grants, so the host is never locked
+   out, and the demotion applies again once the directory reads. A symlinked,
+   group- or world-writable or unreadable directory therefore restores
+   `default`'s power meanwhile; `token status` prints the directory as
+   `degraded`.
+2. **A hand-deleted `host` file while a demotion is recorded leaves no admin
+   token**: `default` is demoted and `host` is gone. The way out is
+   `wt-model token restore-default`, which needs no host token. If `index.toml`
+   is malformed it refuses; edit or delete the `[default]` table in
+   `<token dir>/index.toml` by hand. (`token revoke host` refuses while a
+   demotion is recorded or `index.toml` is malformed, so this only happens by
+   deleting the file yourself.)
+3. **An older `wt-model` server ignores the `[default]` table and the `host`
+   pin**: it keeps `default` admin and header-mode. `demote-default` refuses
+   against one (the ping carries no `token_grants`); `wt-model restart` onto
+   this build first.
+
+The commands and the step-by-step runbook are in
+[wt-model.md](wt-model.md#runbook-host-token-and-demoting-default-853) and
+[13-deployment-use-cases.md](../../docs/guides/13-deployment-use-cases.md).
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also
 accepts it as `x-api-key: TOKEN`; when an `Authorization: Bearer` header is

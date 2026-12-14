@@ -52,6 +52,10 @@ type serviceFakes struct {
 	pingFor func(token string) (modelping.Kind, error)
 	// pingGrants, when set, is the token_grants a clean ping carries.
 	pingGrants *modelapi.TokenGrants
+	// grantsFor, when set, is the token_grants a clean ping carries for the
+	// token it carried (pingGrants is then unused): a nil answer is a ping
+	// without the field, as an older server sends.
+	grantsFor func(token string) *modelapi.TokenGrants
 
 	env         map[string]string
 	sessions    map[string]int
@@ -255,7 +259,11 @@ func (x fakeServiceNet) Ping(_ context.Context, ep modelping.Endpoint) (modelapi
 			return modelapi.Ping{}, kind, err.Error(), err
 		}
 	}
-	return modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model", TokenGrants: x.f.pingGrants}, modelping.KindNone, "", nil
+	grants := x.f.pingGrants
+	if x.f.grantsFor != nil {
+		grants = x.f.grantsFor(ep.Token)
+	}
+	return modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model", TokenGrants: grants}, modelping.KindNone, "", nil
 }
 
 type fakeServiceHost struct {

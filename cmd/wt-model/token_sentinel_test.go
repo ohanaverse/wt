@@ -110,8 +110,11 @@ func TestTokenSentinelStatusAndRotateShowOnlyAFingerprint(t *testing.T) {
 
 // TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints runs add (accepted,
 // never accepted, refused), status, rotate --name (dry run, done, refused) and revoke (declined, done, still accepted)
-// on a named token and asserts neither the default's sentinel value nor the
-// generated named value appears in any stdout, stderr, error or question. Why:
+// on a named token, and add host, demote-default (dry run, done), revoke host
+// (refused while demoted), copy-to --name host (refused) and restore-default
+// (dry run, done), and asserts neither the default's sentinel value, the
+// generated named values nor the host value appears in any stdout, stderr,
+// error or question. Why:
 // the central invariant of #790 extends to every name: only a fingerprint is
 // ever shown, and a named value leaves the host only through copy-to --name.
 func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
@@ -146,8 +149,35 @@ func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
 	f.answer = true
 	f.pingFor = func(string) (modelping.Kind, error) { return modelping.KindNone, nil }
 	run("token", "revoke", "peer")
+
+	// The host token and the demotion of default.
+	f.pingFor = func(tok string) (modelping.Kind, error) {
+		if s, err := tokenfile.LoadStore(f.tokenFile, dir); err == nil {
+			if _, ok := s.Match(tok); ok {
+				return modelping.KindNone, nil
+			}
+		}
+		return modelping.KindUnauthorized, errors.New("unauthorized")
+	}
+	f.grantsFor = storeGrants(f, dir)
+	run("token", "add", "host")
+	hostVal, err := tokenfile.ReadNamed(dir, tokenfile.HostName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("token", "status")
+	run("token", "demote-default", "--dry-run")
+	run("token", "demote-default", "--yes")
+	if _, present, _ := tokenfile.ReadDefaultGrants(dir); !present {
+		t.Fatalf("demote-default did not write the [default] table:\n%s", texts[len(texts)-1])
+	}
+	run("token", "status")
+	run("token", "revoke", "host", "--yes")
+	run("token", "copy-to", "--yes", "--name", "host", "client.example")
+	run("token", "restore-default", "--dry-run")
+	run("token", "restore-default", "--yes")
 	for i, s := range texts {
-		for _, secret := range []string{serviceSentinel, named, stuck, rotated} {
+		for _, secret := range []string{serviceSentinel, named, stuck, rotated, hostVal} {
 			if secret != "" && strings.Contains(s, secret) {
 				t.Errorf("run %d printed a token value:\n%s", i, s)
 			}

@@ -414,3 +414,44 @@ func TestDirectoryUnsafeRefused(t *testing.T) {
 		t.Errorf("symlinked directory: err %v", err)
 	}
 }
+
+// TestHostWithDuplicateValueIsRejectedWithoutGrants pins that a host file
+// holding default's value, or the value of a named token that sorts before
+// it, is rejected as a duplicate with no grants, while the value still matches
+// the earlier holder. It matters because a host made by copying the token
+// file then gives nothing of its own: the pinned host grants must never reach
+// a value the server reads as another token.
+func TestHostWithDuplicateValueIsRejectedWithoutGrants(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
+		defFile, dir := fixture(t)
+		writeFile(t, filepath.Join(dir, HostName), tok("d")+"\n", 0o600)
+		s, err := LoadStore(defFile, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := status(t, s, HostName)
+		if st.Valid || st.HeaderMode || st.Admin || st.Reason != "same token as default" {
+			t.Fatalf("host status %+v, want rejected as same token as default with no grants", st)
+		}
+		if e, ok := s.Match(tok("d")); !ok || e.Name != DefaultName {
+			t.Fatalf("the value matches %+v ok=%v, want default", e, ok)
+		}
+	})
+	t.Run("earlier name", func(t *testing.T) {
+		defFile, dir := fixture(t)
+		writeFile(t, filepath.Join(dir, "a-peer"), tok("p")+"\n", 0o600)
+		writeFile(t, filepath.Join(dir, HostName), tok("p")+"\n", 0o600)
+		writeIndex(t, dir, indexFor("a-peer", tok("p"), false, false))
+		s, err := LoadStore(defFile, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := status(t, s, HostName)
+		if st.Valid || st.HeaderMode || st.Admin || st.Reason != "same token as a-peer" {
+			t.Fatalf("host status %+v, want rejected as same token as a-peer with no grants", st)
+		}
+		if e, ok := s.Match(tok("p")); !ok || e.Name != "a-peer" || e.HeaderMode || e.Admin {
+			t.Fatalf("the value matches %+v ok=%v, want a-peer with its own (no) grants", e, ok)
+		}
+	})
+}

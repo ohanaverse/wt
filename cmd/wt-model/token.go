@@ -30,11 +30,14 @@ func tokenCmd(h *host, rec servestate.Store) *cobra.Command {
 			"named client tokens), rotate replaces it with a generated token, and\n" +
 			"copy-to sends it to wt on another machine over ssh. add and revoke make\n" +
 			"and remove a named client token, so a peer holds a token of its own with\n" +
-			"only the grants it needs. A token value is never printed; a fingerprint\n" +
-			"(8 hex characters) stands for it.",
+			"only the grants it needs. demote-default takes header mode and admin off\n" +
+			"the token file's token once the host token 'host' holds them, and\n" +
+			"restore-default gives them back. A token value is never printed; a\n" +
+			"fingerprint (8 hex characters) stands for it.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(tokenStatusCmd(h, rec), tokenRotateCmd(h, rec), tokenCopyToCmd(h, rec), tokenAddCmd(h, rec), tokenRevokeCmd(h, rec))
+	cmd.AddCommand(tokenStatusCmd(h, rec), tokenRotateCmd(h, rec), tokenCopyToCmd(h, rec), tokenAddCmd(h, rec), tokenRevokeCmd(h, rec),
+		tokenDemoteCmd(h, rec), tokenRestoreCmd(h, rec))
 	return cmd
 }
 
@@ -81,6 +84,11 @@ func tokenStatusCmd(h *host, rec servestate.Store) *cobra.Command {
 			fmt.Fprint(cmd.OutOrStdout(), s.Format())
 			for _, l := range named {
 				fmt.Fprintln(cmd.OutOrStdout(), l)
+			}
+			if tokenFileProblem(s.File) == "" && s.File.Path != "" {
+				for _, l := range h.defaultReaderLines(cmd.Context(), rec, s.File.Path) {
+					fmt.Fprintln(cmd.OutOrStdout(), l)
+				}
 			}
 			if reason := tokenFileProblem(s.File); reason != "" {
 				return exitcode.New(1, fmt.Errorf("no readable token file at %s: %s", s.File.Path, reason), false)
