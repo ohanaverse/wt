@@ -35,11 +35,23 @@ const (
 	ClientServerEpoch = 1
 )
 
+// TokenGrants are the scopes of the token that authenticated a request, as
+// the server holds them (a default token demoted by index.toml reports both
+// false).
+type TokenGrants struct {
+	HeaderMode bool `json:"header_mode"`
+	Admin      bool `json:"admin"`
+}
+
 // Ping is the reply to the server's liveness/version probe.
 type Ping struct {
 	APIMajor int    `json:"api_major"`
 	Schema   int    `json:"schema"`
 	Server   string `json:"server"`
+	// TokenGrants are the grants of the token that authenticated THIS ping.
+	// An older server omits it (nil), which a controller reads as "the server
+	// is older than this build".
+	TokenGrants *TokenGrants `json:"token_grants,omitempty"`
 	// SubscriptionPassthrough is true when the server accepts the header
 	// mode (x-wt-model-token beside the client's own claude.ai login). It is
 	// omitted when off, so an off server and an older one look the same.

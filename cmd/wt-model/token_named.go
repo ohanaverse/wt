@@ -49,7 +49,7 @@ func pollToken(ctx context.Context, env modelsetup.Env, st modelsetup.ServiceSta
 	start := env.Host.Now()
 	deadline := start.Add(tokenPollDeadline)
 	for {
-		state, reason := modelsetup.ProbeToken(ctx, env, st, tok)
+		state, reason, _ := modelsetup.ProbeToken(ctx, env, st, tok)
 		if ctx.Err() != nil {
 			return pollInterrupted, "", env.Host.Now().Sub(start)
 		}
@@ -408,27 +408,51 @@ func namedTokenRows(ctx context.Context, env modelsetup.Env, st modelsetup.Servi
 		rows = append(rows, "named tokens  the running server's record names no token directory (--token-dir \"\" or an older build): it does not read "+dir)
 	}
 	var named []tokenfile.Entry
+	def := tokenfile.Entry{Name: tokenfile.DefaultName, HeaderMode: true, Admin: true}
 	for _, e := range store.Entries() {
 		if e.Name != tokenfile.DefaultName {
 			named = append(named, e)
+		} else {
+			def = e
 		}
 	}
+	demoted := !def.HeaderMode || !def.Admin
 	fp := map[string]string{}
 	for _, es := range store.Statuses() {
 		fp[es.Name] = es.Fingerprint
 	}
-	if len(named) == 0 && len(store.Statuses()) <= 1 {
+	if len(named) == 0 && len(store.Statuses()) <= 1 && !demoted {
 		return degraded, append(rows, "named tokens  none in "+dir+" (default, the token file, is header-mode and admin)")
 	}
 	rows = append(rows, "named tokens  "+dir)
-	rows = append(rows, fmt.Sprintf("  %-14s %s  %s  the token file: always header-mode and admin", tokenfile.DefaultName, fp[tokenfile.DefaultName], grantsText(tokenfile.Grants{HeaderMode: true, Admin: true})))
+	defGrants := tokenfile.Grants{HeaderMode: def.HeaderMode, Admin: def.Admin}
+	note := "the token file: always header-mode and admin"
+	if demoted {
+		note = "the token file (demoted)"
+		if degraded != "" {
+			note = "the token file (restricted while the index is unreadable)"
+		}
+	}
+	rows = append(rows, fmt.Sprintf("  %-14s %s  %s  %s", tokenfile.DefaultName, fp[tokenfile.DefaultName], grantsText(defGrants), note))
 	unreachable := ""
+	if def.Token != "" {
+		// What the server holds for default: differs from the file's grants
+		// on an older server (no field: nothing said) or before a reload.
+		// An unreachable answer here stands for the named tokens' pings too.
+		state, reason, got := modelsetup.ProbeToken(ctx, env, st, def.Token)
+		switch {
+		case state == modelsetup.HoldsUnreachable:
+			unreachable = reason
+		case state == modelsetup.HoldsYes && got != nil && *got != defGrants:
+			rows = append(rows, "  "+strings.Repeat(" ", 14)+" server reports "+grantsText(*got))
+		}
+	}
 	for _, e := range named {
 		state, reason := modelsetup.HoldsUnreachable, unreachable
 		if unreachable == "" {
 			// One unreachable answer stands for the rest: no server means
 			// no ping per token to wait out.
-			state, reason = modelsetup.ProbeToken(ctx, env, st, e.Token)
+			state, reason, _ = modelsetup.ProbeToken(ctx, env, st, e.Token)
 			if state == modelsetup.HoldsUnreachable {
 				unreachable = reason
 			}

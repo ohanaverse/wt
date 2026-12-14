@@ -9,6 +9,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
@@ -337,6 +338,31 @@ func TestTokenStatusListsNamedTokens(t *testing.T) {
 	stdout, _, _ = f.exec(t, h, "token", "status")
 	if !strings.HasPrefix(stdout, "degraded") {
 		t.Errorf("a group-writable directory: first line is not the degraded one:\n%s", stdout)
+	}
+}
+
+// TestStatusShowsDefaultGrants pins that a demoted default prints its real
+// grants and the demoted note instead of "always header-mode and admin", and
+// that the server's own report is printed when it differs (an older server or
+// a pending reload). It matters because the owner reads status to see whether
+// the demotion took.
+func TestStatusShowsDefaultGrants(t *testing.T) {
+	f, h, dir := namedRig(t, "")
+	if err := tokenfile.WriteDefaultGrants(dir, &tokenfile.Grants{}); err != nil {
+		t.Fatal(err)
+	}
+	f.pingGrants = &modelapi.TokenGrants{HeaderMode: true, Admin: true}
+	stdout, _, err := f.exec(t, h, "token", "status")
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	for _, want := range []string{"header_mode=no admin=no", "the token file (demoted)", "server reports header_mode=yes admin=yes"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("status lacks %q:\n%s", want, stdout)
+		}
+	}
+	if strings.Contains(stdout, "always header-mode and admin") {
+		t.Errorf("a demoted default still says always:\n%s", stdout)
 	}
 }
 

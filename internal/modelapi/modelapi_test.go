@@ -395,3 +395,29 @@ func TestScoreFieldsOmitWhenEmptyAndScoresIsAlwaysPresent(t *testing.T) {
 		t.Errorf("score_sort 0 not marshalled: %s", b)
 	}
 }
+
+// TestPingContractFixture pins the token_grants field of the ping: the
+// fixture's ping carries it and decodes into TokenGrants, and an old ping body
+// without it decodes with nil, which a controller reads as an older server.
+func TestPingContractFixture(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Ping Ping `json:"ping"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if g := doc.Ping.TokenGrants; g == nil || !g.HeaderMode || !g.Admin {
+		t.Errorf("fixture ping token_grants = %+v, want header_mode=true admin=true", g)
+	}
+	var old Ping
+	if err := json.Unmarshal([]byte(`{"api_major":1,"schema":3,"server":"wt-model","epoch":1}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.TokenGrants != nil {
+		t.Errorf("old ping token_grants = %+v, want nil", old.TokenGrants)
+	}
+}

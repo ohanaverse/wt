@@ -215,9 +215,11 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-func (s *Server) ping(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
+	g := grantsOf(r.Context())
 	p := modelapi.Ping{
-		APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model",
+		TokenGrants: &g,
+		APIMajor:    modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model",
 		SubscriptionPassthrough: s.subscription.Load(),
 		TLSOff:                  s.o.TLSOff,
 		Epoch:                   modelapi.ClientServerEpoch,

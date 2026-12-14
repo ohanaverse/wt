@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
 // GenerateToken is a fresh token from the host's random source, the one
@@ -41,8 +42,9 @@ func ListenOf(st ServiceState) string {
 // ProbeToken pings the running server with tok and says whether it accepts
 // it: HoldsYes, HoldsNo (the server answered 401) or HoldsUnreachable with a
 // clean reason (no server, wrong kind of server, TLS trouble). tok is never
-// put in the reason.
-func ProbeToken(ctx context.Context, env Env, st ServiceState, tok string) (HoldsState, string) {
+// put in the reason. On HoldsYes the grants are the ones the server reports
+// for tok, nil when it sent none (a server older than the field).
+func ProbeToken(ctx context.Context, env Env, st ServiceState, tok string) (HoldsState, string, *tokenfile.Grants) {
 	scrub := func(s string) string {
 		s = modelping.Clean(s)
 		if tok != "" {
@@ -52,17 +54,21 @@ func ProbeToken(ctx context.Context, env Env, st ServiceState, tok string) (Hold
 	}
 	ep, reason := ServerEndpoint(env, st, tok)
 	if reason != "" {
-		return HoldsUnreachable, scrub(reason)
+		return HoldsUnreachable, scrub(reason), nil
 	}
-	_, kind, msg, err := env.Net.Ping(ctx, ep)
+	p, kind, msg, err := env.Net.Ping(ctx, ep)
 	if err == nil {
-		return HoldsYes, ""
+		var g *tokenfile.Grants
+		if p.TokenGrants != nil {
+			g = &tokenfile.Grants{HeaderMode: p.TokenGrants.HeaderMode, Admin: p.TokenGrants.Admin}
+		}
+		return HoldsYes, "", g
 	}
 	if kind == modelping.KindUnauthorized {
-		return HoldsNo, ""
+		return HoldsNo, "", nil
 	}
 	if msg == "" {
 		msg = err.Error()
 	}
-	return HoldsUnreachable, scrub(msg)
+	return HoldsUnreachable, scrub(msg), nil
 }

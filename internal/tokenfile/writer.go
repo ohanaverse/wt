@@ -157,8 +157,27 @@ func writeAtomic(dir, final, tmpPrefix string, data []byte) (err error) {
 	return nil
 }
 
-// rewriteIndex rewrites index.toml with the entries, sorted by name.
+// rewriteIndex rewrites index.toml with the entries, sorted by name, keeping
+// the [default] table the file now has (a caller holds the directory lock).
+// When the file cannot be re-read it writes nothing and returns the error
+// (wrapping ErrIndexMalformed): going on without the [default] table would
+// give a demoted default its grants back.
 func rewriteIndex(dir string, idx map[string]indexEntry) error {
+	_, def, err := readIndexFull(filepath.Join(dir, IndexName))
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrIndexMalformed, err)
+	}
+	var g *Grants
+	if def != nil {
+		v := def.grants()
+		g = &v
+	}
+	return rewriteIndexDefault(dir, idx, g)
+}
+
+// rewriteIndexDefault is rewriteIndex with the [default] table given (nil
+// writes none).
+func rewriteIndexDefault(dir string, idx map[string]indexEntry, def *Grants) error {
 	names := make([]string, 0, len(idx))
 	for n := range idx {
 		names = append(names, n)
@@ -166,6 +185,9 @@ func rewriteIndex(dir string, idx map[string]indexEntry) error {
 	sort.Strings(names)
 	var b strings.Builder
 	b.WriteString("version = 1\n")
+	if def != nil {
+		fmt.Fprintf(&b, "\n[default]\nheader_mode = %t\nadmin = %t\n", def.HeaderMode, def.Admin)
+	}
 	for _, n := range names {
 		e := idx[n]
 		b.WriteString("\n[[token]]\n")
@@ -193,6 +215,15 @@ type writeHooks struct {
 	// afterFirst runs after add's token file or revoke's index entry (the
 	// first step) has landed; an error from it ends the call there.
 	afterFirst func() error
+	// beforeIndex runs under the lock right before the index is rewritten,
+	// after the writer's own read of it (a test changes the file there).
+	beforeIndex func()
+}
+
+func (hk writeHooks) runBeforeIndex() {
+	if hk.beforeIndex != nil {
+		hk.beforeIndex()
+	}
 }
 
 // CheckAdd reports, without writing anything (the directory is not created),
@@ -267,6 +298,7 @@ func add(dir, name, token string, g Grants, now time.Time, hk writeHooks) (AddRe
 		idx = map[string]indexEntry{}
 	}
 	idx[name] = indexEntry{Name: name, FP: fp, HeaderMode: g.HeaderMode, Admin: g.Admin, Created: now.UTC()}
+	hk.runBeforeIndex()
 	if err := rewriteIndex(dir, idx); err != nil {
 		return AddResult{}, fmt.Errorf("write %s: %v; the token file %s was kept (valid, with no grants); run add again after removing it with revoke", IndexName, err, tokPath)
 	}
@@ -304,6 +336,7 @@ func revoke(dir, name string, hk writeHooks) (RevokeResult, error) {
 		res.IndexSkipped = true
 	} else if _, ok := idx[name]; ok {
 		delete(idx, name)
+		hk.runBeforeIndex()
 		if err := rewriteIndex(dir, idx); err != nil {
 			return res, fmt.Errorf("write %s: %v; the token file was not removed, run revoke again", IndexName, err)
 		}
@@ -464,6 +497,7 @@ func rotate(dir, name, newToken string, _ time.Time, hk writeHooks) (RotateResul
 			e.HeaderMode, e.Admin = false, false
 		}
 		st.idx[name] = e
+		hk.runBeforeIndex()
 		if err := rewriteIndex(dir, st.idx); err != nil {
 			return res, fmt.Errorf("write %s: %v; the new token file %s was kept (valid, with no grants until the index is repaired) and the old value no longer works; rotate again to finish, which drops the grants (the entry no longer matches the file): revoke and add the token again to restore them", IndexName, err, tokPath)
 		}

@@ -502,6 +502,12 @@ func TestFixtureRowsAgreeWithServerRules(t *testing.T) {
 	if fx.Ping.Schema != modelapi.SchemaVersion {
 		t.Errorf("fixture ping schema = %d, want %d", fx.Ping.Schema, modelapi.SchemaVersion)
 	}
+	// The grants are a pointer: compare what they hold, then the rest.
+	gg, fg := got.TokenGrants, fx.Ping.TokenGrants
+	if gg == nil || fg == nil || *gg != *fg {
+		t.Errorf("server ping token_grants = %+v, fixture = %+v", gg, fg)
+	}
+	got.TokenGrants, fx.Ping.TokenGrants = nil, nil
 	if got != fx.Ping {
 		t.Errorf("server ping = %+v, fixture ping = %+v", got, fx.Ping)
 	}

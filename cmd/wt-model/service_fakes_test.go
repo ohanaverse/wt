@@ -50,6 +50,8 @@ type serviceFakes struct {
 	// error accepts it, any other error is returned with the Kind it names
 	// (named-token tests emulate a server that reads the token directory).
 	pingFor func(token string) (modelping.Kind, error)
+	// pingGrants, when set, is the token_grants a clean ping carries.
+	pingGrants *modelapi.TokenGrants
 
 	env         map[string]string
 	sessions    map[string]int
@@ -253,7 +255,7 @@ func (x fakeServiceNet) Ping(_ context.Context, ep modelping.Endpoint) (modelapi
 			return modelapi.Ping{}, kind, err.Error(), err
 		}
 	}
-	return modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model"}, modelping.KindNone, "", nil
+	return modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model", TokenGrants: x.f.pingGrants}, modelping.KindNone, "", nil
 }
 
 type fakeServiceHost struct {

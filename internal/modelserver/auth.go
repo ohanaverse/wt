@@ -56,6 +56,17 @@ func TokenName(ctx context.Context) string { return modelgateway.TokenName(ctx) 
 // requireToken in front of it is refused by requireAdmin, never allowed.
 type adminKey struct{}
 
+// grantsKey is the request-context key requireToken stores the matched
+// entry's grants under, for the ping to report.
+type grantsKey struct{}
+
+// grantsOf returns the grants of the token that authenticated the request
+// (both false when none did).
+func grantsOf(ctx context.Context) modelapi.TokenGrants {
+	v, _ := ctx.Value(grantsKey{}).(modelapi.TokenGrants)
+	return v
+}
+
 // isAdmin reports whether the token that authenticated the request holds the
 // admin grant.
 func isAdmin(ctx context.Context) bool {
@@ -98,6 +109,7 @@ func requireToken(src tokenfile.Source, next http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(modelgateway.WithTokenName(r.Context(), e.Name), adminKey{}, e.Admin)
+		ctx = context.WithValue(ctx, grantsKey{}, modelapi.TokenGrants{HeaderMode: e.HeaderMode, Admin: e.Admin})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

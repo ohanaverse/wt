@@ -184,6 +184,9 @@ func (s *Store) restricted(dirErr string) *Store {
 	return c
 }
 
+// defaultOnly is the directory-problem fallback: host is not loaded here, so
+// default is the only way in and keeps full grants; a demotion in index.toml
+// lapses while the directory is unreadable (anti-lockout).
 func defaultOnly(def string, dirErr string) *Store {
 	s := newStore([]Entry{{Name: DefaultName, Token: def, HeaderMode: true, Admin: true}})
 	s.status = []EntryStatus{{Name: DefaultName, Default: true, Valid: true, Fingerprint: Fingerprint(def), HeaderMode: true, Admin: true}}
@@ -279,7 +282,8 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 		return defaultOnly(def, derr.Error()), derr, nil
 	}
 
-	idx, idxErr := readIndex(filepath.Join(dir, IndexName))
+	idx, idxDef, idxErr := readIndexFull(filepath.Join(dir, IndexName))
+	defG := idxDef.grants()
 
 	st := &Store{}
 	type cand struct {
@@ -313,8 +317,8 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 		cands = append(cands, cand{name, tok})
 	}
 
-	entries := []Entry{{Name: DefaultName, Token: def, HeaderMode: true, Admin: true}}
-	st.status = []EntryStatus{{Name: DefaultName, Default: true, Valid: true, Fingerprint: Fingerprint(def), HeaderMode: true, Admin: true}}
+	entries := []Entry{{Name: DefaultName, Token: def, HeaderMode: defG.HeaderMode, Admin: defG.Admin}}
+	st.status = []EntryStatus{{Name: DefaultName, Default: true, Valid: true, Fingerprint: Fingerprint(def), HeaderMode: defG.HeaderMode, Admin: defG.Admin}}
 	seen := map[string]string{def: DefaultName}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].name < cands[j].name })
 	var named []EntryStatus
@@ -355,13 +359,22 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 	st.status = append(st.status, named...)
 	if idxErr != nil {
 		st.idxErr = idxErr.Error()
+		// A demotion of default may be recorded in the unreadable index, so
+		// with a valid host entry (the way in) default fails closed too;
+		// without one it keeps its grants, as before.
+		hostValid := false
+		for _, e := range entries {
+			if IsHost(e.Name) {
+				hostValid = true
+			}
+		}
 		for i := range entries {
-			if entries[i].Name != DefaultName && !IsHost(entries[i].Name) {
+			if !IsHost(entries[i].Name) && (entries[i].Name != DefaultName || hostValid) {
 				entries[i].HeaderMode, entries[i].Admin = false, false
 			}
 		}
 		for i := range st.status {
-			if !st.status[i].Default && !IsHost(st.status[i].Name) {
+			if !IsHost(st.status[i].Name) && (!st.status[i].Default || hostValid) {
 				st.status[i].HeaderMode, st.status[i].Admin = false, false
 			}
 		}
@@ -381,49 +394,91 @@ type indexEntry struct {
 	Created    time.Time `toml:"created"`
 }
 
+// indexDefault is the optional [default] table: grants of the default token.
+// An absent key means true.
+type indexDefault struct {
+	HeaderMode *bool `toml:"header_mode"`
+	Admin      *bool `toml:"admin"`
+}
+
+func (d *indexDefault) grants() Grants {
+	g := Grants{HeaderMode: true, Admin: true}
+	if d == nil {
+		return g
+	}
+	if d.HeaderMode != nil {
+		g.HeaderMode = *d.HeaderMode
+	}
+	if d.Admin != nil {
+		g.Admin = *d.Admin
+	}
+	return g
+}
+
 type indexFile struct {
-	Version int          `toml:"version"`
-	Token   []indexEntry `toml:"token"`
+	Version int           `toml:"version"`
+	Default *indexDefault `toml:"default"`
+	Token   []indexEntry  `toml:"token"`
 }
 
 // readIndex returns the grants by name. An absent index is no grants and no
 // error; an unreadable or malformed one is an error and no grants.
 func readIndex(path string) (map[string]indexEntry, error) {
+	idx, _, err := readIndexFull(path)
+	return idx, err
+}
+
+// readIndexFull is readIndex plus the [default] table (nil when absent). An
+// unknown key inside [default] or a value that is not a bool is malformed.
+func readIndexFull(path string) (map[string]indexEntry, *indexDefault, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return nil, nil, nil
 		}
-		return nil, fmt.Errorf("%s: %s", IndexName, reason(err))
+		return nil, nil, fmt.Errorf("%s: %s", IndexName, reason(err))
 	}
 	if err := checkRegularOwned(fi); err != nil {
-		return nil, fmt.Errorf("%s: %w", IndexName, err)
+		return nil, nil, fmt.Errorf("%s: %w", IndexName, err)
 	}
 	if err := CheckMode(path, fi.Mode().Perm()); err != nil {
-		return nil, fmt.Errorf("%s: mode %04o is accessible by group or other", IndexName, fi.Mode().Perm())
+		return nil, nil, fmt.Errorf("%s: mode %04o is accessible by group or other", IndexName, fi.Mode().Perm())
 	}
 	if fi.Size() > maxTokenFileBytes {
-		return nil, fmt.Errorf("%s: too large", IndexName)
+		return nil, nil, fmt.Errorf("%s: too large", IndexName)
 	}
 	raw, err := readBounded(path)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %s", IndexName, err)
+		return nil, nil, fmt.Errorf("%s: %s", IndexName, err)
 	}
 	var f indexFile
-	if _, err := toml.Decode(string(raw), &f); err != nil {
-		return nil, fmt.Errorf("%s is malformed: %v", IndexName, err)
+	md, err := toml.Decode(string(raw), &f)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s is malformed: %v", IndexName, err)
+	}
+	for _, k := range md.Undecoded() {
+		switch {
+		case len(k) == 0 || k[0] == "token":
+			// An unknown key inside a [[token]] entry stays tolerated.
+		case k[0] == "default":
+			return nil, nil, fmt.Errorf("%s is malformed: unknown key %q in [default]", IndexName, k.String())
+		default:
+			// A misspelled table such as [defualt] would otherwise leave
+			// default with full grants and no message.
+			return nil, nil, fmt.Errorf("%s is malformed: unknown key %q (did you mean [default]?)", IndexName, k.String())
+		}
 	}
 	if f.Version != indexVersion {
-		return nil, fmt.Errorf("%s has unsupported version %d", IndexName, f.Version)
+		return nil, nil, fmt.Errorf("%s has unsupported version %d", IndexName, f.Version)
 	}
 	out := make(map[string]indexEntry, len(f.Token))
 	for _, e := range f.Token {
 		if _, dup := out[e.Name]; dup {
-			return nil, fmt.Errorf("%s lists %q twice", IndexName, e.Name)
+			return nil, nil, fmt.Errorf("%s lists %q twice", IndexName, e.Name)
 		}
 		out[e.Name] = e
 	}
-	return out, nil
+	return out, f.Default, nil
 }
 
 // readBounded opens path without following a symlink or blocking on a FIFO,

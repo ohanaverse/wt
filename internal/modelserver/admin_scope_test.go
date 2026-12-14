@@ -171,3 +171,34 @@ func TestRegisterRecordsTheAuthenticatedTokenName(t *testing.T) {
 		t.Errorf("session_tokens = %v, want peer:2 ops:1 default:1", got)
 	}
 }
+
+// TestPingReportsPresentedTokenGrants pins that the ping reports the grants of
+// the token that authenticated that very request: an admin-only token gets
+// header_mode=false admin=true, a full default both, and a demoted default
+// both false. It matters because token status and demote-default read it to
+// confirm the server holds what index.toml says.
+func TestPingReportsPresentedTokenGrants(t *testing.T) {
+	f := &fakeLife{snap: serverSnap()}
+	s, err := NewServer(Options{
+		Listen: "127.0.0.1:0", Token: "unused", IdleGrace: time.Hour,
+		Tokens: tokenfile.StaticSource(tokenfile.NewStaticStore(
+			tokenfile.Entry{Name: tokenfile.DefaultName, Token: "default-token"},
+			tokenfile.Entry{Name: "ops", Token: "ops-token", Admin: true},
+		)),
+	}, f.deps(serverCfg()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	for tok, want := range map[string]modelapi.TokenGrants{
+		"ops-token":     {HeaderMode: false, Admin: true},
+		"default-token": {HeaderMode: false, Admin: false}, // a demoted default
+	} {
+		st, b := callAuth(t, ts, "GET", "/control/v1/ping", "", "Bearer "+tok)
+		var p modelapi.Ping
+		if st != http.StatusOK || json.Unmarshal(b, &p) != nil || p.TokenGrants == nil || *p.TokenGrants != want {
+			t.Errorf("%s: status %d body %s, want grants %+v", tok, st, b, want)
+		}
+	}
+}
