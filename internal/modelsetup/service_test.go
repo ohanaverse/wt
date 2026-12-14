@@ -737,3 +737,75 @@ func TestObserveServiceSessionsTokenNames(t *testing.T) {
 		})
 	}
 }
+
+// TestObserveServiceTokenDirFromPlist pins where the host token's directory
+// comes from when the record cannot say: a dead record defers to the loaded
+// job's --token-dir (either flag form), then the plist's, then the default
+// <config home>/wt-model/tokens; a live record that names no directory means
+// the server reads none, so a host file in the default directory is not used.
+// It matters because a directory the server does not read would make every
+// host reader send a token the server refuses (#853).
+// obsTokenDir is the host-token directory ObserveService's state gives
+// hostTokenDir.
+func obsTokenDir(f *fakeEnv) string {
+	st := ObserveService(context.Background(), f.Env(), ServiceObserve{SkipSessions: true})
+	return hostTokenDir(st.Agent, st.Record.Seen && st.Record.Alive, st.Record.Record.TokenDir, st.ConfigHome)
+}
+
+func TestObserveServiceTokenDirFromPlist(t *testing.T) {
+	const hostVal = "host-token-value-0123456789abcdefgh\n"
+	defDir := svcHome + "/.config/wt-model/tokens"
+	unmanaged := func(extra string) string {
+		return "<plist><dict><key>ProgramArguments</key><array><string>/b</string><string>serve</string><string>--token-file</string><string>" + svcToken + "</string>" + extra + "</array></dict></plist>"
+	}
+
+	// Record dead; the loaded hand-written job names the directory.
+	for _, args := range [][]string{
+		{"/b", "serve", "--token-file", svcToken, "--token-dir", "/jobdir"},
+		{"/b", "serve", "--token-file", svcToken, "--token-dir=/jobdir"},
+	} {
+		f := newFakeEnv(t)
+		f.putFile(svcPlist, unmanaged("<string>--token-dir</string><string>/plistdir</string>"), 0o644)
+		f.putFile(svcToken, "default-token-value-0123456789abcdef\n", 0o600)
+		f.putFile("/jobdir/host", hostVal, 0o600)
+		f.putFile("/plistdir/host", hostVal, 0o600)
+		f.jobs[AgentLabel] = LaunchdJob{Loaded: true, Running: true, PID: 4242}
+		f.jobArgs = map[string][]string{AgentLabel: args}
+		f.setRecord(servestate.Record{PID: 99, Listen: svcListen, TokenFile: svcToken, TokenDir: "/recdir"})
+		f.pidsAlive = map[int]bool{99: false}
+		if got := obsTokenDir(f); got != "/jobdir" {
+			t.Errorf("job args %q: tokenDir = %q, want /jobdir", args, got)
+		}
+	}
+
+	// No record, plist not loaded: the plist's own --token-dir.
+	f := newFakeEnv(t)
+	f.putFile(svcPlist, unmanaged("<string>--token-dir</string><string>/plistdir</string>"), 0o644)
+	f.putFile("/plistdir/host", hostVal, 0o600)
+	if got := obsTokenDir(f); got != "/plistdir" {
+		t.Errorf("plist: tokenDir = %q, want /plistdir", got)
+	}
+
+	// The plist turns named tokens off: no host token, whatever the default holds.
+	f = newFakeEnv(t)
+	f.putFile(svcPlist, unmanaged("<string>--token-dir</string><string></string>"), 0o644)
+	f.putFile(defDir+"/host", hostVal, 0o600)
+	if got := obsTokenDir(f); got != "" {
+		t.Errorf("plist --token-dir \"\": tokenDir = %q, want none", got)
+	}
+
+	// Nothing names a directory: the default under the config home.
+	f = newFakeEnv(t)
+	f.putFile(defDir+"/host", hostVal, 0o600)
+	if got := obsTokenDir(f); got != defDir {
+		t.Errorf("default: tokenDir = %q, want %s", got, defDir)
+	}
+
+	// A live record naming no directory: that server reads none.
+	f = svcManaged(t, svcToken)
+	f.putFile(defDir+"/host", hostVal, 0o600)
+	f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken})
+	if got := obsTokenDir(f); got != "" {
+		t.Errorf("live record without token_dir: tokenDir = %q, want none", got)
+	}
+}

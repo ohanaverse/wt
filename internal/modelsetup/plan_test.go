@@ -926,3 +926,82 @@ func TestBuildPlanRotateLeavesAHandWrittenLoadedAgentAlone(t *testing.T) {
 	_, err = BuildPlan(st, rotate)
 	mustRefuse(t, Plan{}, err, "runs wt-model --listen 127.0.0.1:9000")
 }
+
+// TestLocalPlanStoresHostPath pins that wt-model setup's local plan stores the
+// host-only token as [model-server] token_file once one exists, while the
+// LaunchAgent keeps the server's own file as --token-file (serve reads it as
+// `default`) and the token step still acts on that file; with no host token
+// the plan is what it was. It matters because swapping the two would point
+// serve at the host token, or leave a local session on `default` (#853).
+func TestLocalPlanStoresHostPath(t *testing.T) {
+	host := plConfigHome + "/wt-model/tokens/host"
+	local := Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}}
+
+	p, err := BuildPlan(baseState(), local)
+	if err != nil {
+		t.Fatalf("no host: BuildPlan: %v", err)
+	}
+	if p.Want.TokenFile != plLocalTok || p.Agent.TokenFile != plLocalTok {
+		t.Errorf("no host: token_file %q, plist --token-file %q, want both %q", p.Want.TokenFile, p.Agent.TokenFile, plLocalTok)
+	}
+	if _, ok := stepOf(p, StepConfig); ok {
+		t.Errorf("no host: a config step on an applied host (steps %v)", kinds(p))
+	}
+
+	st := baseState()
+	st.HostToken = host
+	p, err = BuildPlan(st, local)
+	if err != nil {
+		t.Fatalf("host: BuildPlan: %v", err)
+	}
+	if p.Want.TokenFile != host {
+		t.Errorf("host: token_file = %q, want %q", p.Want.TokenFile, host)
+	}
+	if p.Agent.TokenFile != plLocalTok {
+		t.Errorf("host: plist --token-file = %q, want the server's own %q", p.Agent.TokenFile, plLocalTok)
+	}
+	if s, ok := stepOf(p, StepConfig); !ok || !strings.Contains(s.Detail, `token_file = "`+host+`"`) {
+		t.Errorf("host: config step = %+v (present %v), want one writing token_file = %q", s, ok, host)
+	}
+	if _, ok := stepOf(p, StepPlist); ok {
+		t.Errorf("host: the plist is rewritten (steps %v); its --token-file must not change", kinds(p))
+	}
+
+	// A fresh host: the token step creates the server's file, not the host's.
+	st = freshState()
+	st.HostToken = host
+	p, err = BuildPlan(st, local)
+	if err != nil {
+		t.Fatalf("fresh host: BuildPlan: %v", err)
+	}
+	if s, ok := stepOf(p, StepToken); !ok || s.Path != plLocalTok {
+		t.Errorf("fresh host: token step = %+v (present %v), want one on %q", s, ok, plLocalTok)
+	}
+	if p.Want.TokenFile != host || p.Agent.TokenFile != plLocalTok {
+		t.Errorf("fresh host: token_file %q, plist %q, want %q and %q", p.Want.TokenFile, p.Agent.TokenFile, host, plLocalTok)
+	}
+}
+
+// TestLocalPlanRefusesTheHostPathBeforeAHostTokenExists pins that a local
+// plan refuses a --token-file equal to <token dir>/host even while no host
+// token exists. It matters because serve would generate its default token at
+// that path and a later `token add host` would collide with it (#853).
+func TestLocalPlanRefusesTheHostPathBeforeAHostTokenExists(t *testing.T) {
+	host := plConfigHome + "/wt-model/tokens/host"
+	st := baseState()
+	p, err := BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal, TokenFile: host}})
+	mustRefuse(t, p, err, host, "host-only token")
+}
+
+// TestLocalPlanRefusesTheHostTokenAsServeTokenFile pins that a local plan
+// whose server token file would be the host-only token itself is refused: it
+// matters because serve would then read the host token as `default` and the
+// host would have no separate credential (#853).
+func TestLocalPlanRefusesTheHostTokenAsServeTokenFile(t *testing.T) {
+	host := plConfigHome + "/wt-model/tokens/host"
+	st := baseState()
+	st.HostToken = host
+	st.TokenFiles = append(st.TokenFiles, TokenState{Path: host, Exists: true})
+	p, err := BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal, TokenFile: host}})
+	mustRefuse(t, p, err, host, "host-only token")
+}

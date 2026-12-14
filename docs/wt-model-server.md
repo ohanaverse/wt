@@ -258,7 +258,14 @@ value (its `fp` differs from the file's fingerprint), has no grants. With
 `Authorization: Bearer` or `x-api-key`) and is refused in the header mode
 with 403 `subscription_token_scope`, after the 401 for an unknown token and
 before the host switch and the peer checks. A malformed `index.toml` leaves
-every named token valid and every named token's grants off (`default` keeps its own); the server logs it and goes on.
+every named token valid and every named token's grants off (`default` keeps its own, and so does `host`); the server logs it and goes on.
+
+The name `host` is the host-only token: when `tokens/host` exists the host's own
+clients (session counts for `stop` and `restart`, the Setup tab's check, a local
+plan's `[model-server] token_file`) authenticate with it instead of the token
+file. Its grants are pinned to `header_mode` and `admin` from the file alone, so
+an `index.toml` row or a damaged index cannot weaken it. `wt-model token add
+host` makes it; it is never sent to a peer (`copy-to --name host` is refused).
 
 The server checks the directory at most once a second (and rebuilds every 30
 seconds), so a token added, replaced or removed there takes effect without a

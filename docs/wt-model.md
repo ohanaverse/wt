@@ -1377,6 +1377,12 @@ value**: send it to the client with `copy-to HOST --name NAME`.
 
 - `NAME` is 1 to 32 characters of `a-z`, `0-9` and `-`, starting with a letter;
   `default` is reserved for the token file.
+- `host` is the host-only token, the one the host's own commands and a local
+  session use when `tokens/host` exists (`wt-model token add host`). It always
+  holds both grants whatever `index.toml` says, so `--header-mode` and
+  `--admin` with it are refused (exit 1, nothing created); the beyond-loopback
+  header-mode question still applies. `copy-to --name host` is refused: it
+  never leaves this host.
 - With no flag the token has no grants: it serves every ordinary request and
   is refused (403 `subscription_token_scope`) in the subscription header mode
   and (403 `forbidden_scope`) for `stop` and job cancel. `--header-mode` and
@@ -1505,15 +1511,17 @@ the plan, and that same value is sent. Without `--name`, while named tokens
 exist, the plan warns that the token file's token is header-mode and admin
 (the host's own), and the question names the shared default (`--yes` answers
 both; no terminal without it is exit 3): a peer should usually be sent its own
-token. `default` is not a valid `--name` (omit the flag), and an unknown name is
-exit 1 with nothing sent. The rerun command printed when the client has no
+token. `default` is not a valid `--name` (omit the flag), `host` is refused
+(exit 1: the host token never leaves this host; give the peer a named token of
+its own), and an unknown name is exit 1 with nothing sent. The rerun command printed when the client has no
 stored url carries the same `--name`.
 
 The token goes to ssh's stdin only, after HOST has printed
 `wt-token-import v1 ready`; it never appears in argv, the environment or the
 terminal, and only its fingerprint is printed. Before starting ssh, copy-to
-removes every inherited environment entry whose value contains the token, so
-`SendEnv` cannot forward it ahead of the handshake. HOST must be `[user@]host`
+removes every inherited environment entry whose value contains the token (and,
+when they differ from it, the token file's and the host token's values), so
+`SendEnv` cannot forward one ahead of the handshake. HOST must be `[user@]host`
 (letters, digits, `.`, `_`, `-`, or a bracketed IPv6 host), and already be in
 `known_hosts`: an unknown host is accepted only when a terminal answers ssh's
 own host-key prompt, and `--yes` never overrides that. So an agent with

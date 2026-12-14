@@ -362,3 +362,23 @@ func TestTokenStatusNeverPrintsTheToken(t *testing.T) {
 		t.Errorf("the ping did not carry the token")
 	}
 }
+
+// TestTokenStatusJudgesTheTokenFileWhileAHostTokenExists pins that `token
+// status` keeps describing and pinging with the token file (the one serve
+// reads as `default`, the one rotate replaces) when a host-only token exists:
+// the "server holds this token" line sits under that file's fingerprint and
+// its "restart" advice is about that file, so pinging with the host token
+// there would report on a file the block does not show (#853).
+func TestTokenStatusJudgesTheTokenFileWhileAHostTokenExists(t *testing.T) {
+	const hostTok = "host-fixture-token-0123456789abcdefgh"
+	f := statusFixture(t)
+	f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken, TokenDir: "/tokdir", Started: statusStarted})
+	f.putFile("/tokdir/host", hostTok+"\n", 0o600)
+	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	if s.File.Path != svcToken || s.File.Fingerprint != tokenfile.Fingerprint(statusToken) {
+		t.Errorf("File = %q %q, want the token file and its fingerprint", s.File.Path, s.File.Fingerprint)
+	}
+	if len(f.pingTokens) != 1 || f.pingTokens[0] != statusToken {
+		t.Errorf("pinged %d times, with the token file's token: %v; want once with it", len(f.pingTokens), len(f.pingTokens) == 1 && f.pingTokens[0] == statusToken)
+	}
+}

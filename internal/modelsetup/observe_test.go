@@ -679,3 +679,68 @@ func TestObservePlatformAndAgentMatchObserve(t *testing.T) {
 		})
 	}
 }
+
+// TestObserveTokenCheckAcceptsTheHostToken pins that the Setup tab's "server
+// holds this token" check is made when the session's token_file is the
+// host-only token the server reads (<token dir>/host), carrying the host
+// file's fingerprint, and that Observe hands modelmode the token directory it
+// resolved so the local plan finds the same file. It matters because once a
+// local session uses the host token the row must still say whether the server
+// accepts the credential the session sends (#853).
+func TestObserveTokenCheckAcceptsTheHostToken(t *testing.T) {
+	const hostPath = "/Users/user_name/.config/wt-model/tokens/host"
+	const hostTok = "host-SECRET-abcdef0123456789"
+	setup := func(t *testing.T) *fakeEnv {
+		f := obsConfigured(t)
+		f.files[obsAgentPath] = RenderAgentPlist(AgentSpec{Binary: "/b/wt-model", Listen: DefaultListen, TokenFile: obsTokenPath, Path: "/bin", Home: "/h"})
+		f.ping = modelapi.Ping{APIMajor: 1, Schema: 1, Server: "wt-model"}
+		f.configFile.Table.TokenFile = hostPath
+		return f
+	}
+
+	f := setup(t)
+	f.files[hostPath] = []byte(hostTok + "\n")
+	f.modes[hostPath] = 0o600
+	st := Observe(context.Background(), f.Env(), ObserveOptions{})
+	if st.HostToken != hostPath {
+		t.Fatalf("HostToken = %q, want %q", st.HostToken, hostPath)
+	}
+	if want := (TokenCheck{Checked: true, Fingerprint: tokenfile.Fingerprint(hostTok), Holds: HoldsYes}); st.TokenCheck != want {
+		t.Errorf("host token stored: TokenCheck = %+v, want %+v", st.TokenCheck, want)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", st), hostTok) {
+		t.Errorf("the State holds the host token's value")
+	}
+
+	// A live hand-started server (no plist) whose record names no token
+	// directory reads no host token: the stored path is then neither served
+	// nor the host's.
+	f = setup(t)
+	delete(f.files, obsAgentPath)
+	f.files[hostPath] = []byte(hostTok + "\n")
+	f.modes[hostPath] = 0o600
+	f.files["/Users/user_name/.config/wt-model/serve.json"] = []byte(`{"pid": 7, "listen": "127.0.0.1:8787", "token_file": "` + obsTokenPath + `"}`)
+	st = Observe(context.Background(), f.Env(), ObserveOptions{})
+	if st.HostToken != "" || st.TokenCheck != (TokenCheck{}) {
+		t.Errorf("record without token_dir: HostToken = %q, TokenCheck = %+v, want none and unchecked", st.HostToken, st.TokenCheck)
+	}
+
+	// With a plist the restart runs it, so the directory is the plist's
+	// (here the default), whatever the live record says.
+	f = setup(t)
+	f.files[hostPath] = []byte(hostTok + "\n")
+	f.modes[hostPath] = 0o600
+	f.files["/Users/user_name/.config/wt-model/serve.json"] = []byte(`{"pid": 7, "listen": "127.0.0.1:8787", "token_file": "` + obsTokenPath + `"}`)
+	st = Observe(context.Background(), f.Env(), ObserveOptions{})
+	if st.HostToken != hostPath {
+		t.Errorf("plist and a record without token_dir: HostToken = %q, want the plist's directory's %q", st.HostToken, hostPath)
+	}
+
+	// No host file: the stored path is a stray file, and nothing is claimed.
+	f = setup(t)
+	f.files[hostPath+".x"] = []byte(hostTok + "\n")
+	st = Observe(context.Background(), f.Env(), ObserveOptions{})
+	if st.HostToken != "" || st.TokenCheck != (TokenCheck{}) {
+		t.Errorf("no host file: HostToken = %q, TokenCheck = %+v, want none and unchecked", st.HostToken, st.TokenCheck)
+	}
+}

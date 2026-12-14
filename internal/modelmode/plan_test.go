@@ -720,3 +720,49 @@ func TestLeavingLocalNamesTheAnsweringServer(t *testing.T) {
 		t.Errorf("silent server: notes = %q, want the short note unchanged", text)
 	}
 }
+
+// TestLocalPlanStoresHostPath pins that the local pointer stores the host-only
+// token as token_file when one exists (State.HostToken) in place of the
+// server's own token file, adopts it over a stored token_file that is the
+// server's default file (written in full or with ~), keeps a token_file the
+// user set elsewhere, falls back to the default when a stored host path no
+// longer exists (the token was revoked), and with no host token stores exactly what it stored
+// before. It matters because a local session must authenticate with the host
+// credential once it exists, without overriding a hand-made choice (#853).
+func TestLocalPlanStoresHostPath(t *testing.T) {
+	host := plConfigHome + "/wt-model/tokens/host"
+	defaultTok := DefaultLocalTokenPath(plConfigHome)
+	storedLocal := func(tok string) State {
+		st := freshState()
+		st.Config.Exists = true
+		st.Config.Table = config.ModelServerState{Mode: "local", URL: "http://" + DefaultListen, TokenFile: tok}
+		st.Resolution = Resolution{Mode: ModeLocal, Source: SourceStored}
+		return st
+	}
+	withHost := func(st State) State { st.HostToken = host; return st }
+	for _, c := range []struct {
+		name string
+		st   State
+		tok  string
+	}{
+		{"fresh, no host", freshState(), defaultTok},
+		{"fresh, host", withHost(freshState()), host},
+		{"stored default, no host", storedLocal(defaultTok), defaultTok},
+		{"stored default, host", withHost(storedLocal(defaultTok)), host},
+		{"stored ~ default, host", withHost(storedLocal("~/.config/wt-model/server.token")), host},
+		{"stored by hand, host", withHost(storedLocal("/x/t")), "/x/t"},
+		{"stored host, host", withHost(storedLocal(host)), host},
+		// The host token was revoked: the stored path dangles, so the
+		// plan starts again from serve's own file.
+		{"stored host, host gone", storedLocal(host), defaultTok},
+	} {
+		p, err := BuildPlan(c.st, Desired{Mode: ModeLocal})
+		if err != nil {
+			t.Errorf("%s: BuildPlan: %v", c.name, err)
+			continue
+		}
+		if p.Want.TokenFile != c.tok {
+			t.Errorf("%s: token_file = %q, want %q", c.name, p.Want.TokenFile, c.tok)
+		}
+	}
+}

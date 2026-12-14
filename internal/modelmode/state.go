@@ -85,7 +85,12 @@ type State struct {
 	// (RemoteTokenPath), the agent's own token file and
 	// ObserveOptions.TokenPaths, each once, in that order.
 	TokenFiles []TokenState
-	Server     ServerState
+	// HostToken is the host-only token file <token dir>/host when that path
+	// exists in any form (tokenfile.HostPathFS; Local.TokenDir, else
+	// DefaultTokenDir), "" otherwise. A local plan stores it as token_file in
+	// place of the server's own token file. It holds a path, never a token.
+	HostToken string
+	Server    ServerState
 	// LocalServer is the check of the local server itself: in the
 	// local→remote flow Server holds the ping of the entered remote url
 	// (Observe pings CheckURL instead), so a leaving-local note reads the
@@ -109,6 +114,13 @@ type State struct {
 type LocalFallback struct {
 	TokenFile string
 	Listen    string
+	// TokenDir is the directory of named client tokens the local server
+	// reads, where the host-only token lives, when TokenDirSet (modelsetup
+	// resolves it from the runtime record and the plist; "" then means the
+	// server reads none). Unset, Observe uses the live runtime record's
+	// token_dir (ServeRecordTokenDir), else DefaultTokenDir.
+	TokenDir    string
+	TokenDirSet bool
 }
 
 // ObserveOptions tunes Observe's session half. TokenPaths are extra token

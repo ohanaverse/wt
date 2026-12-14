@@ -235,6 +235,35 @@ func namedServiceTokenPath(agent AgentState, recordToken string) string {
 	return path
 }
 
+// hostTokenDir is the directory of named client tokens the server reads, where
+// the host-only token lives: a live record's token_dir (empty when that server
+// reads none: --token-dir "" or an older build, so no host token is used),
+// else the --token-dir the next start passes (a hand-written plist's loaded
+// job's arguments when launchd gives them, as namedServiceTokenPath reads
+// --token-file, else the plist's own; an empty value turns named tokens off
+// and a relative one, which serve resolves against launchd's working
+// directory, is not guessed at), else the default under the config home. ""
+// means no directory: the host uses the token file.
+func hostTokenDir(agent AgentState, recordLive bool, recordDir, configHome string) string {
+	if recordLive {
+		return recordDir
+	}
+	args := agent.Args
+	if !agent.Managed && agent.Job.Loaded && agent.Job.Arguments != nil {
+		args = agent.Job.Arguments
+	}
+	if v, given := flagLookup(args, "--token-dir"); given {
+		if !filepath.IsAbs(v) {
+			return ""
+		}
+		return filepath.Clean(v)
+	}
+	if configHome == "" {
+		return ""
+	}
+	return modelmode.DefaultTokenDir(configHome)
+}
+
 // observeSessions asks the server for its client sessions: the per-model counts
 // first, then (when that answered) the per-token counts, each its own catalog
 // request, so the two can differ by a session that registered between them.

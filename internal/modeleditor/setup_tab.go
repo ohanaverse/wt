@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -306,7 +307,9 @@ func (m *model) resizeSetupInputs() {
 // fillSetupFields sets the non-secret fields from what is stored, unless
 // the user has edited one: the listen address and token file from wt's
 // LaunchAgent, else the stored token file of a stored local mode (a remote
-// table's token file is the remote server's, never local's). preset
+// table's token file is the remote server's, never local's, and a stored
+// host-only token is a session's, never serve's: the plist's own token file
+// takes its place). preset
 // (`wt-model setup --listen`, Options.SetupListen) takes the listen field's
 // place of the agent's when set. An empty field is a plan's default.
 func (st *setupTab) fillSetupFields(preset string) {
@@ -323,8 +326,16 @@ func (st *setupTab) fillSetupFields(preset string) {
 	if preset != "" {
 		listen = preset
 	}
+	// A stored token_file that is the host-only token is the session's
+	// credential, not serve's file: the field takes the file the plist's
+	// server runs (a hand-written plist a key rotate keeps, #708), else stays
+	// empty (the plan's default), never pointing serve at the host token.
 	if ltok == "" && stored == modelmode.ModeLocal {
-		ltok = t.TokenFile
+		if s.HostToken != "" && filepath.Clean(modelmode.ExpandIn(t.TokenFile, s.Host.Home)) == filepath.Clean(s.HostToken) {
+			ltok = s.Agent.TokenFile
+		} else {
+			ltok = t.TokenFile
+		}
 	}
 	for f, v := range map[int]string{sfListen: listen, sfLocalToken: ltok} {
 		st.fields[f].SetValue(v)

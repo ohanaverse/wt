@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -60,6 +61,21 @@ type Env struct {
 	Config ConfigStore
 	Net    Net
 	Host   Host
+	// PidAlive says whether a process is running, for the runtime record's
+	// pid. Nil means a real check (signal 0); a test sets it.
+	PidAlive func(pid int) bool
+}
+
+// pidAlive is the PidAlive seam with its nil default applied.
+func (e Env) pidAlive(pid int) bool {
+	if e.PidAlive != nil {
+		return e.PidAlive(pid)
+	}
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 // DefaultEnv is the real machine, under the exported seam types.

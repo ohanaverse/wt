@@ -228,6 +228,9 @@ func add(dir, name, token string, g Grants, now time.Time, hk writeHooks) (AddRe
 	if err := checkName(name); err != nil {
 		return AddResult{}, err
 	}
+	if IsHost(name) {
+		g = HostGrants() // pinned whatever the caller asked
+	}
 	if Short(token) || strings.ContainsAny(token, "\r\n") || strings.TrimSpace(token) != token {
 		return AddResult{}, fmt.Errorf("token for %q is shorter than %d characters, has a line break or has leading or trailing space", name, MinLength)
 	}

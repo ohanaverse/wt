@@ -11,6 +11,7 @@ import (
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 )
 
 // Secret holds a secret the user typed (a pasted token, a master key); every
@@ -443,11 +444,24 @@ func planLocal(st State, want Desired) (Plan, error) {
 		tokPath = DefaultLocalTokenPath(st.Host.ConfigHome)
 	}
 	tokPath = modelmode.ExpandIn(tokPath, st.Host.Home)
-	// A kept hand-written plist is never rewritten, so the url and token file
-	// the plan stores for [model-server] must be the ones the kept server
-	// runs: wt-model serve requires --listen and --token-file, so they are in
-	// the plist wt leaves as written, and the restart the plan makes changes
-	// neither. A plist wt cannot read as arguments stays refused (#708).
+	// The host-only token is the host's credential, never the file serve reads
+	// as `default`: serve pointed at it would leave the host no token of its
+	// own.
+	hostPath := st.HostToken
+	if hostPath == "" && st.Host.ConfigHome != "" {
+		hostPath = filepath.Join(modelmode.DefaultTokenDir(st.Host.ConfigHome), tokenfile.HostName)
+	}
+	if hostPath != "" && tokPath != "" && filepath.Clean(tokPath) == filepath.Clean(hostPath) {
+		reasons = append(reasons, reason("token file "+tokPath+" is the host-only token, not a server token file",
+			"leave the token field empty for the default, or enter the file wt-model serve should read as its token file"))
+	}
+	// A kept hand-written plist is never rewritten, so the url the plan
+	// stores for [model-server] and the serve token file tokPath must be the
+	// ones the kept server runs: wt-model serve requires --listen and
+	// --token-file, so they are in the plist wt leaves as written, and the
+	// restart the plan makes changes neither. (The token_file stored is the
+	// host-only token instead of tokPath once one exists; the check is on
+	// tokPath.) A plist wt cannot read as arguments stays refused (#708).
 	if keepUnmanaged {
 		switch {
 		case st.Agent.Err != "":
@@ -546,7 +560,10 @@ func planLocal(st State, want Desired) (Plan, error) {
 	}
 
 	want.Listen = listen
-	want.TokenFile = tokPath
+	// [model-server] token_file is the token a local session authenticates
+	// with: the host-only token when one exists, else serve's own file. The
+	// plist and the token step keep tokPath, the file serve reads as `default`.
+	want.TokenFile = modelmode.LocalSessionTokenFile(st.State, tokPath)
 	// https:// only while serve will speak TLS (decision 13).
 	want.URL = modelmode.LocalURL(listen, st.LocalTLS.On)
 	spec := AgentSpec{Label: st.Agent.Label, Binary: st.Tools.Binary, Listen: listen, TokenFile: tokPath, Path: st.Tools.Path, Home: st.Host.Home}

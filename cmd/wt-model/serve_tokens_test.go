@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
 )
 
 const peerToken = "peer-token-0123456789abcdef-0123456789" // at least tokenfile.MinLength
@@ -210,5 +211,23 @@ func TestServeTokenDirNotesFollowTheAnnounceLine(t *testing.T) {
 	}
 	if err := stop(); err != nil {
 		t.Fatalf("serve returned %v", err)
+	}
+}
+
+// TestDefaultTokenDirMatchesServe pins that the default directory the host
+// readers look in for the host-only token (modelmode.DefaultTokenDir under the
+// config home modelsetup reads) is the one serve watches when started without
+// --token-dir (resolveTokenDir("", false)). It matters because a reader that
+// looked elsewhere would miss the host token, or find one the server never
+// reads and be refused (#853).
+func TestDefaultTokenDirMatchesServe(t *testing.T) {
+	seedConfig(t, true)
+	home, herr := os.UserHomeDir()
+	ch := modelmode.ConfigHome(os.Getenv("XDG_CONFIG_HOME"), home, herr)
+	if ch == "" {
+		t.Fatal("no config home under the scratch environment")
+	}
+	if got, want := modelmode.DefaultTokenDir(ch), resolveTokenDir("", false); got != want {
+		t.Errorf("modelmode.DefaultTokenDir = %q, serve's default = %q; want the same", got, want)
 	}
 }

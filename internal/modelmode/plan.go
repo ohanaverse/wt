@@ -3,9 +3,11 @@ package modelmode
 import (
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
 )
 
@@ -384,6 +386,19 @@ func planLocalPointer(st State, want Desired) (Plan, error) {
 		}
 		if t.TokenFile != "" {
 			want.TokenFile = ExpandIn(t.TokenFile, st.Host.Home)
+			// The server's default file, stored by an earlier plan, gives way
+			// to the host-only token once one exists; a path set by hand
+			// elsewhere is kept as written.
+			if st.HostToken != "" && st.Host.ConfigHome != "" &&
+				filepath.Clean(want.TokenFile) == filepath.Clean(DefaultLocalTokenPath(st.Host.ConfigHome)) {
+				want.TokenFile = st.HostToken
+			}
+			// A stored host-only token whose file is gone (the token was
+			// revoked) dangles: start again from the default.
+			if st.HostToken == "" && filepath.Base(want.TokenFile) == tokenfile.HostName {
+				want.TokenFile = ""
+				needDefaultToken = true
+			}
 		} else {
 			needDefaultToken = true
 		}
@@ -397,7 +412,7 @@ func planLocalPointer(st State, want Desired) (Plan, error) {
 				"the config directory is not known, so the local token file has no default path",
 				"set HOME or XDG_CONFIG_HOME")}}
 		}
-		want.TokenFile = DefaultLocalTokenPath(st.Host.ConfigHome)
+		want.TokenFile = LocalSessionTokenFile(st, DefaultLocalTokenPath(st.Host.ConfigHome))
 	}
 	p := Plan{Want: want}
 	p.AddConfigStep(st) // an unchanged table gives its existing "keep [model-server] …" note
@@ -414,6 +429,17 @@ func planLocalPointer(st State, want Desired) (Plan, error) {
 	p.AddLocalTLSNotes(st)
 	p.AddEnvNote(st)
 	return p, nil
+}
+
+// LocalSessionTokenFile is the token_file a local plan stores for a server
+// whose own token file is served: the host-only token (st.HostToken) when one
+// exists, so a session on the host authenticates with the host credential,
+// else served itself.
+func LocalSessionTokenFile(st State, served string) string {
+	if st.HostToken != "" {
+		return st.HostToken
+	}
+	return served
 }
 
 // AddConfigStep appends the config step when the stored table differs from

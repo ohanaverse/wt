@@ -426,3 +426,86 @@ func TestConfigHome(t *testing.T) {
 		t.Errorf("ConfigHome(no home) = %q, want empty", got)
 	}
 }
+
+// TestObserveHostToken pins where Observe looks for the host-only token: the
+// directory the caller passes in Local (modelsetup's reading of the record and
+// the plist; an empty one set by the caller means the server reads none),
+// else the default <config home>/wt-model/tokens. It matters because the local
+// plans store the path it finds, and a path the server does not read would
+// lock a local session out (#853).
+func TestObserveHostToken(t *testing.T) {
+	const defHost = "/Users/user_name/.config/wt-model/tokens/host"
+	f := obsConfigured(t)
+	if st := Observe(context.Background(), f.Env(), ObserveOptions{}); st.HostToken != "" {
+		t.Errorf("no host file: HostToken = %q, want empty", st.HostToken)
+	}
+	f.files[defHost] = []byte("host-value\n")
+	f.modes[defHost] = 0o600
+	if st := Observe(context.Background(), f.Env(), ObserveOptions{}); st.HostToken != defHost {
+		t.Errorf("default dir: HostToken = %q, want %q", st.HostToken, defHost)
+	}
+	off := ObserveOptions{Local: LocalFallback{TokenDirSet: true}}
+	if st := Observe(context.Background(), f.Env(), off); st.HostToken != "" {
+		t.Errorf("caller says no directory: HostToken = %q, want empty", st.HostToken)
+	}
+	f.files["/srv/tokens/host"] = []byte("host-value\n")
+	f.modes["/srv/tokens/host"] = 0o600
+	custom := ObserveOptions{Local: LocalFallback{TokenDir: "/srv/tokens", TokenDirSet: true}}
+	if st := Observe(context.Background(), f.Env(), custom); st.HostToken != "/srv/tokens/host" {
+		t.Errorf("caller's dir: HostToken = %q, want /srv/tokens/host", st.HostToken)
+	}
+}
+
+// TestObserveHostTokenFollowsTheServeRecord pins that with no directory from
+// the caller (the session-side Mode tab), the host token is looked for in the
+// live runtime record's token_dir, an empty one meaning the server reads no
+// host token, and only a stale or absent record falls back to the default
+// directory. It matters because a server started with another --token-dir,
+// or with none, does not read <default dir>/host: storing that path as the
+// session's token_file gets the host session 401 until it is edited by hand.
+func TestObserveHostTokenFollowsTheServeRecord(t *testing.T) {
+	const (
+		defHost = "/Users/user_name/.config/wt-model/tokens/host"
+		record  = "/Users/user_name/.config/wt-model/serve.json"
+	)
+	f := newFakeEnv(t) // nothing configured: the local plan stores its own choice
+	for _, p := range []string{defHost, "/srv/tokens/host"} {
+		f.files[p] = []byte("host-value\n")
+		f.modes[p] = 0o600
+	}
+	alive := true
+	env := f.Env()
+	env.PidAlive = func(pid int) bool { return pid == 4242 && alive }
+	for _, c := range []struct {
+		name, body string
+		alive      bool
+		want       string
+	}{
+		{"live record names another directory", `{"version":1,"pid":4242,"token_dir":"/srv/tokens"}`, true, "/srv/tokens/host"},
+		{"live record names none", `{"version":1,"pid":4242}`, true, ""},
+		{"stale record", `{"version":1,"pid":4242,"token_dir":"/srv/tokens"}`, false, defHost},
+		{"unreadable record", `{not json`, true, defHost},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f.files[record] = []byte(c.body)
+			f.modes[record] = 0o600
+			alive = c.alive
+			st := Observe(context.Background(), env, ObserveOptions{})
+			if st.HostToken != c.want {
+				t.Errorf("HostToken = %q, want %q", st.HostToken, c.want)
+			}
+			// The Mode tab's local plan stores what the server reads.
+			want := c.want
+			if want == "" {
+				want = DefaultLocalTokenPath(st.Host.ConfigHome)
+			}
+			if p, err := BuildPlan(st, Desired{Mode: ModeLocal}); err != nil || p.Want.TokenFile != want {
+				t.Errorf("local plan token_file = %q (err %v), want %q", p.Want.TokenFile, err, want)
+			}
+		})
+	}
+	delete(f.files, record)
+	if st := Observe(context.Background(), env, ObserveOptions{}); st.HostToken != defHost {
+		t.Errorf("no record: HostToken = %q, want %q", st.HostToken, defHost)
+	}
+}

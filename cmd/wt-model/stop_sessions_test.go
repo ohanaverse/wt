@@ -206,3 +206,41 @@ func TestAliasCommandsSessionNoteFitsTheirContext(t *testing.T) {
 		t.Errorf("note = %q, want one line starting %q and not worded for wt-model stop", s, noteHead)
 	}
 }
+
+// TestHostSessionReaderUsesTheHostToken proves the host stop's session read
+// (servestate.Sessions over the record) authenticates with the host-only
+// token when the record's token directory holds one, and with the token file
+// otherwise: a server that accepts only the host token counts the sessions,
+// and the same server refuses the default token once no host file is there.
+// It matters because a stop must keep asking about live sessions once the
+// default token is demoted (#853).
+func TestHostSessionReaderUsesTheHostToken(t *testing.T) {
+	srv, catalogHits := fakeServer(t, "host-value", modelapi.Row{ID: "omlx/busy", Sessions: 1})
+	store := recordFor(t, srv, "default-value")
+	r, _, err := store.Read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.TokenDir = t.TempDir()
+	if err := store.Write(r); err != nil {
+		t.Fatal(err)
+	}
+
+	// No host file: the default token is sent and refused.
+	var w bytes.Buffer
+	if got := hostSessionReader(t.Context(), &w, store, nil)(); got != nil || catalogHits.Load() != 0 {
+		t.Fatalf("no host file: sessions = %v after %d catalog reads, want none read (the default token is refused)", got, catalogHits.Load())
+	}
+
+	if err := os.WriteFile(filepath.Join(r.TokenDir, "host"), []byte("host-value"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.Reset()
+	got := hostSessionReader(t.Context(), &w, store, nil)()
+	if len(got) != 1 || got["omlx/busy"] != 1 {
+		t.Fatalf("host file: sessions = %v, want map[omlx/busy:1] (note: %q)", got, w.String())
+	}
+	if strings.Contains(w.String(), "host-value") || strings.Contains(w.String(), "default-value") {
+		t.Errorf("a token value reached the output")
+	}
+}

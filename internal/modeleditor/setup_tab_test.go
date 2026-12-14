@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
@@ -2557,5 +2558,111 @@ func TestSetupTabRotateDepsAreCapturedWithTheCommand(t *testing.T) {
 	apply()
 	if sm.rotatePlans != 1 || sm.rotateApplies != 1 || other.rotatePlans != 0 || other.rotateApplies != 0 {
 		t.Errorf("the commands did not use the deps captured with them: %d/%d here, %d/%d swapped in", sm.rotatePlans, sm.rotateApplies, other.rotatePlans, other.rotateApplies)
+	}
+}
+
+// TestFillSetupFieldsSkipsTheHostToken pins that the Setup tab never fills
+// the local token field (the file wt-model serve reads as its token file)
+// from a stored [model-server] token_file that is the host-only token: a
+// local plan stores that path once the host token exists, and filling it back
+// would ask setup to point serve at the host token. A token_file set by hand
+// elsewhere still fills the field as before (#853).
+func TestFillSetupFieldsSkipsTheHostToken(t *testing.T) {
+	const host = "/Users/user_name/.config/wt-model/tokens/host"
+	fill := func(stored string) string {
+		var st setupTab
+		for f := range st.fields {
+			st.fields[f] = editorkit.NewTextInput("", "")
+		}
+		st.state.Config.Table = config.ModelServerState{Mode: "local", TokenFile: stored}
+		st.state.HostToken = host
+		st.fillSetupFields("")
+		return st.fields[sfLocalToken].Value()
+	}
+	if got := fill(host); got != "" {
+		t.Errorf("stored host token: local token field = %q, want empty (the plan's default)", got)
+	}
+	if got := fill("/x/t"); got != "/x/t" {
+		t.Errorf("stored hand-set file: local token field = %q, want /x/t", got)
+	}
+}
+
+// TestKeptHandWrittenAgentRotatesTwiceWithAHostToken pins the two-rotate
+// sequence on a host whose loaded LaunchAgent plist is hand-written (kept as
+// written by a LiteLLM key rotate, #708) and runs a custom --token-file, once
+// a host-only token exists. The first rotate fills the token field from the
+// stored token_file and stores the host token. The second must then fill the
+// field from the kept plist's --token-file, not leave it empty: empty, the
+// plan's default token file would not match the kept server's and the rotate
+// would be refused, a flow that worked before the host token (#853).
+func TestKeptHandWrittenAgentRotatesTwiceWithAHostToken(t *testing.T) {
+	const (
+		home     = "/Users/user_name"
+		cfgHome  = home + "/.config"
+		keys     = home + "/keys/token"
+		host     = cfgHome + "/wt-model/tokens/host"
+		binary   = home + "/.local/bin/wt-model"
+		pathEnv  = "/usr/bin:/bin"
+		litePl   = home + "/Library/LaunchAgents/local.litellm.proxy.plist"
+		agentPl  = home + "/Library/LaunchAgents/local.wt-model.serve.plist"
+		listen   = modelsetup.DefaultListen
+		localURL = "http://" + modelsetup.DefaultListen
+	)
+	state := func(stored string) modelsetup.State {
+		return modelsetup.State{
+			Platform: modelsetup.Platform{OK: true},
+			State: modelmode.State{
+				Resolution: modelmode.Resolution{Mode: modelmode.ModeLocal, Source: modelmode.SourceStored},
+				Config: modelsetup.ConfigState{Path: cfgHome + "/agent-wt/config.toml", Exists: true,
+					Table: config.ModelServerState{Mode: "local", URL: localURL, TokenFile: stored}},
+				Token:      modelsetup.TokenState{Path: stored, Exists: true},
+				TokenFiles: []modelsetup.TokenState{{Path: keys, Exists: true}, {Path: cfgHome + "/wt-model/server.token"}},
+				Server:     modelsetup.ServerState{Checked: true, OK: true, API: 1, Schema: 1, URL: localURL},
+				Host:       modelmode.HostState{Home: home, ConfigHome: cfgHome},
+				HostToken:  host,
+			},
+			Pair: modelsetup.PairState{URL: "http://localhost:4000", KeySet: true},
+			Agent: modelsetup.AgentState{
+				PlistPath: agentPl, Present: true,
+				Job:    modelsetup.LaunchdJob{Loaded: true, Running: true, PID: 4123},
+				Listen: listen, Binary: binary, TokenFile: keys,
+				Content: []byte("hand written, not wt's"),
+			},
+			Listener:       modelsetup.ListenerState{Port: 8787, PID: 4123, Ours: true},
+			Tools:          modelsetup.ToolsState{Binary: binary, Path: pathEnv, UID: 501},
+			LiteLLMPlist:   modelsetup.LiteLLMPlistState{Path: litePl, Present: true, Port: 4000, Mode: 0o600, HasMasterKey: true, HasSaltKey: true},
+			LiteLLMInstall: modelsetup.LiteLLMInstallState{Binary: home + "/.local/bin/litellm", ConfigPath: cfgHome + "/litellm/config.yaml", ConfigExists: true},
+		}
+	}
+	rotate := func(stored string) (string, modelsetup.Plan, error) {
+		var st setupTab
+		for f := range st.fields {
+			st.fields[f] = editorkit.NewTextInput("", "")
+		}
+		st.state = state(stored)
+		st.fillSetupFields("")
+		field := st.fields[sfLocalToken].Value()
+		var d modelsetup.Desired
+		d.Mode = modelmode.ModeLocal
+		d.Listen, d.TokenFile = st.fields[sfListen].Value(), field
+		d.LiteLLM = modelsetup.LiteLLMRotateKey
+		p, err := modelsetup.BuildPlan(st.state, d)
+		return field, p, err
+	}
+
+	field, p, err := rotate(keys)
+	if err != nil {
+		t.Fatalf("first rotate: %v", err)
+	}
+	if field != keys || p.Want.TokenFile != host {
+		t.Fatalf("first rotate: field %q, stored token_file %q; want %q and the host token %q", field, p.Want.TokenFile, keys, host)
+	}
+
+	field, p, err = rotate(p.Want.TokenFile)
+	if err != nil {
+		t.Fatalf("second rotate (token field %q): %v", field, err)
+	}
+	if field != keys || p.Want.TokenFile != host {
+		t.Errorf("second rotate: field %q, stored token_file %q; want %q and the host token %q", field, p.Want.TokenFile, keys, host)
 	}
 }

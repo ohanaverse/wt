@@ -2,6 +2,7 @@ package modelmode
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
 )
 
@@ -77,6 +79,19 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		st.Host.Home = home
 	}
 	st.Host.ConfigHome = configHome(getenv("XDG_CONFIG_HOME"), home, herr)
+
+	// The host-only token, where the local server reads named tokens: the
+	// caller's directory, else the live runtime record's token_dir (empty: the
+	// server reads no host token), else the default directory.
+	tokenDir := opts.Local.TokenDir
+	if !opts.Local.TokenDirSet && st.Host.ConfigHome != "" {
+		if dir, live := ServeRecordTokenDir(env, st.Host.ConfigHome); live {
+			tokenDir = dir
+		} else {
+			tokenDir = DefaultTokenDir(st.Host.ConfigHome)
+		}
+	}
+	st.HostToken = tokenfile.HostPathFS("", tokenDir, env.FS.Lstat)
 
 	// TLS: this machine's wt-model home decides a local url's scheme; the
 	// session's CA file decides whether a local plan notes the line to add.
@@ -339,4 +354,29 @@ func readToken(env Env, ts *TokenState) string {
 		ts.Err = "token file is empty"
 	}
 	return tok
+}
+
+// serveRecordFields are the two fields of wt-model serve's runtime record
+// (servestate.Record, serve.json in the wt-model home) the session side
+// reads; the rest are ignored. servestate's tests hold the two equal.
+type serveRecordFields struct {
+	PID      int    `json:"pid"`
+	TokenDir string `json:"token_dir"`
+}
+
+// ServeRecordTokenDir reads the runtime record under configHome through the
+// FS seam and returns its token_dir and whether the record names a running
+// process. live is false when there is no record, it cannot be read or parsed,
+// or its pid is not running; dir is then meaningless. An empty dir from a live
+// record means that server reads no token directory, so no host token.
+func ServeRecordTokenDir(env Env, configHome string) (dir string, live bool) {
+	raw, err := env.FS.ReadFile(ServeRecordPath(configHome))
+	if err != nil {
+		return "", false
+	}
+	var r serveRecordFields
+	if json.Unmarshal(raw, &r) != nil || !env.pidAlive(r.PID) {
+		return "", false
+	}
+	return r.TokenDir, true
 }

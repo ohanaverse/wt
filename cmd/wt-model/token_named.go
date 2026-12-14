@@ -147,7 +147,10 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 			"for every ordinary request and is refused in the subscription header mode\n" +
 			"and for stop and job cancel. --header-mode allows the header mode (asked\n" +
 			"about first when the server listens beyond loopback: --yes answers),\n" +
-			"--admin allows stop and job cancel. An existing token of that name is\n" +
+			"--admin allows stop and job cancel. The name 'host' is the token only\n" +
+			"the host's own admin commands use: it always holds both grants (the\n" +
+			"beyond-loopback question applies), and --header-mode or --admin with it\n" +
+			"is refused. An existing token of that name is\n" +
 			"refused (revoke it first); so is a malformed index.toml, which a rewrite\n" +
 			"would damage. --dry-run prints what would be done and creates nothing.\n\n" +
 			"Exit codes:\n" +
@@ -159,7 +162,7 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 			"     under another wt-model home, is an older build, or was started with\n" +
 			"     --token-dir \"\"\n" +
 			"  3  approval missing or declined (--header-mode beyond loopback)",
-		Example: "  wt-model token add vm-build\n  wt-model token add ci --header-mode --yes",
+		Example: "  wt-model token add vm-build\n  wt-model token add ci --header-mode --yes\n  wt-model token add host",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dry, _ := cmd.Flags().GetBool("dry-run")
@@ -180,6 +183,12 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 func runTokenAdd(ctx context.Context, h *host, rec servestate.Store, out io.Writer, name string, g tokenfile.Grants, dry, yes bool) error {
 	if !tokenfile.ValidName(name) {
 		return exitcode.New(1, badNameError(name), false)
+	}
+	if tokenfile.IsHost(name) {
+		if g.HeaderMode || g.Admin {
+			return exitcode.New(1, errors.New(`the token "host" always holds both grants (header mode and admin): drop --header-mode and --admin; nothing was created`), false)
+		}
+		g = tokenfile.HostGrants()
 	}
 	env := h.serviceEnv()
 	env.Record = rec

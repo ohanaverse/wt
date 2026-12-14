@@ -193,3 +193,106 @@ func TestCopyToNameRerunNamesTheTokenAtTheCallSite(t *testing.T) {
 		t.Fatalf("err = %v, want a rerun that names --name peer", err)
 	}
 }
+
+// TestCopyToWithoutNameSendsDefaultWhileAHostTokenExists pins that copy-to
+// with no --name still sends the token file's (default) value when the
+// host-only token exists in the token directory, never the host's: the host
+// token is this machine's own credential and must not leave it through the
+// default path (#853).
+func TestCopyToWithoutNameSendsDefaultWhileAHostTokenExists(t *testing.T) {
+	const hostTok = "host-only-token-0123456789-abcdefghijk"
+	seedConfig(t, false)
+	dir := filepath.Join(config.ModelHome(), "tokens")
+	if _, err := tokenfile.Add(dir, tokenfile.HostName, hostTok, tokenfile.HostGrants(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSSH{known: true, script: importsAfterReady(nil, "done")}
+	out, errOut, err := execWTModel(t, copyHost(t, f, "0.0.0.0:8787"), "token", "copy-to", "--yes", "client.example")
+	if err != nil {
+		t.Fatalf("err = %v\n%s%s", err, out, errOut)
+	}
+	if f.in.String() != copyTok+"\n" {
+		t.Errorf("the remote's stdin did not receive exactly the token file's token")
+	}
+	if strings.Contains(f.in.String(), hostTok) || strings.Contains(out+errOut, hostTok) {
+		t.Error("the host token was sent or printed")
+	}
+}
+
+// TestCopyToWithoutNameAsksNoSharedTokenQuestionForTheHostTokenAlone pins that
+// a host token is not a peer token: with only it in the directory, copy-to
+// with no --name asks the ordinary question, not the shared-default one. It
+// matters because no peer token exists to send instead, so the warning would
+// only mislead.
+func TestCopyToWithoutNameAsksNoSharedTokenQuestionForTheHostTokenAlone(t *testing.T) {
+	seedConfig(t, false)
+	dir := filepath.Join(config.ModelHome(), "tokens")
+	if _, err := tokenfile.Add(dir, tokenfile.HostName, "host-only-token-0123456789-abcdefghijk", tokenfile.HostGrants(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSSH{known: true, script: importsAfterReady(nil, "done")}
+	h := copyHost(t, f, "0.0.0.0:8787")
+	var asked []string
+	h.confirmChange = func(q string) (bool, error) { asked = append(asked, q); return true, nil }
+	out, _, err := execWTModel(t, h, "token", "copy-to", "client.example")
+	if err != nil || len(asked) != 1 || strings.Contains(asked[0], "shared default token") || strings.Contains(out, "header-mode and admin") {
+		t.Errorf("err %v, questions %q, out:\n%s; want the ordinary question and no warning", err, asked, out)
+	}
+}
+
+// TestCopyToNameHostIsRefused pins that copy-to --name host is exit 1 saying
+// the host token never leaves this host, with nothing started or sent and no
+// value shown. It matters because the host token holds every grant for this
+// machine's own clients; a peer gets a named token of its own.
+func TestCopyToNameHostIsRefused(t *testing.T) {
+	const hostTok = "host-only-token-0123456789-abcdefghijk"
+	namedCopyRig(t)
+	dir := filepath.Join(config.ModelHome(), "tokens")
+	if _, err := tokenfile.Add(dir, tokenfile.HostName, hostTok, tokenfile.HostGrants(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSSH{known: true, script: importsAfterReady(nil, "done")}
+	out, errOut, err := execWTModel(t, copyHost(t, f, "0.0.0.0:8787"), "token", "copy-to", "--yes", "--name", tokenfile.HostName, "client.example")
+	if exitcode.Of(err) != 1 || f.started != 0 || f.in.String() != "" || err == nil || !strings.Contains(err.Error(), "never leaves this host") {
+		t.Fatalf("exit %d err %v started %d; want exit 1 saying the host token never leaves this host, nothing sent", exitcode.Of(err), err, f.started)
+	}
+	if strings.Contains(out+errOut+err.Error(), hostTok) {
+		t.Error("the host token's value reached an output")
+	}
+}
+
+// TestCopyToKeepsTheHostTokenOutOfSshsEnvironment pins that the host token's
+// value (found the way the host's own clients find it) is stripped from ssh's
+// inherited environment on both paths, sending default and sending a named
+// token. It matters because a host session started on the host token holds it
+// in a variable a SendEnv line could forward ahead of the handshake.
+func TestCopyToKeepsTheHostTokenOutOfSshsEnvironment(t *testing.T) {
+	const hostTok = "host-only-token-0123456789-abcdefghijk"
+	for _, args := range [][]string{
+		{"token", "copy-to", "--yes", "client.example"},
+		{"token", "copy-to", "--yes", "--name", "peer", "client.example"},
+	} {
+		t.Run(strings.Join(args[2:len(args)-1], " "), func(t *testing.T) {
+			namedCopyRig(t)
+			dir := filepath.Join(config.ModelHome(), "tokens")
+			if _, err := tokenfile.Add(dir, tokenfile.HostName, hostTok, tokenfile.HostGrants(), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("ANTHROPIC_CUSTOM_HEADERS", "x-wt-token: "+hostTok)
+			f := &fakeSSH{known: true, script: importsAfterReady(nil, "done")}
+			if _, _, err := execWTModel(t, copyHost(t, f, "0.0.0.0:8787"), args...); err != nil {
+				t.Fatal(err)
+			}
+			if f.started == 0 {
+				t.Fatal("ssh never started")
+			}
+			for _, env := range f.envs {
+				for _, e := range env {
+					if strings.Contains(e, hostTok) {
+						t.Fatalf("ssh inherited an environment entry holding the host token: %s", strings.SplitN(e, "=", 2)[0])
+					}
+				}
+			}
+		})
+	}
+}

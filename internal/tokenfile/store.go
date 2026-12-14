@@ -164,19 +164,20 @@ func (s *Store) Notes() []string {
 	return append(out, s.notes...)
 }
 
-// restricted returns a copy of s with every named token's grants dropped and
-// dirErr set; the default keeps its grants.
+// restricted returns a copy of s with every peer token's grants dropped and
+// dirErr set; the default and the host token keep theirs (the host's are
+// pinned from its file alone).
 func (s *Store) restricted(dirErr string) *Store {
 	c := newStore(append([]Entry(nil), s.entries...))
 	c.status = append([]EntryStatus(nil), s.status...)
 	c.notes, c.idxErr, c.dirErr = s.notes, s.idxErr, dirErr
 	for i := range c.entries {
-		if c.entries[i].Name != DefaultName {
+		if c.entries[i].Name != DefaultName && !IsHost(c.entries[i].Name) {
 			c.entries[i].HeaderMode, c.entries[i].Admin = false, false
 		}
 	}
 	for i := range c.status {
-		if !c.status[i].Default {
+		if !c.status[i].Default && !IsHost(c.status[i].Name) {
 			c.status[i].HeaderMode, c.status[i].Admin = false, false
 		}
 	}
@@ -325,7 +326,10 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 		seen[c.tok] = c.name
 		e := Entry{Name: c.name, Token: c.tok}
 		fp := Fingerprint(c.tok)
-		if ie, ok := idx[c.name]; ok {
+		if IsHost(c.name) {
+			g := HostGrants()
+			e.HeaderMode, e.Admin = g.HeaderMode, g.Admin
+		} else if ie, ok := idx[c.name]; ok {
 			if ie.FP == fp {
 				e.HeaderMode, e.Admin = ie.HeaderMode, ie.Admin
 			} else {
@@ -352,12 +356,12 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 	if idxErr != nil {
 		st.idxErr = idxErr.Error()
 		for i := range entries {
-			if entries[i].Name != DefaultName {
+			if entries[i].Name != DefaultName && !IsHost(entries[i].Name) {
 				entries[i].HeaderMode, entries[i].Admin = false, false
 			}
 		}
 		for i := range st.status {
-			if !st.status[i].Default {
+			if !st.status[i].Default && !IsHost(st.status[i].Name) {
 				st.status[i].HeaderMode, st.status[i].Admin = false, false
 			}
 		}

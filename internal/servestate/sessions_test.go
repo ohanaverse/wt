@@ -376,3 +376,86 @@ func TestSummaryReadsBothMapsFromOneRequest(t *testing.T) {
 		})
 	}
 }
+
+// TestSessionsUsesHostTokenWhenPresent checks that the catalog is asked with
+// the host-only token when the record's token directory holds a `host` file,
+// and with the token file's (default) token when it does not: the host's own
+// readers must authenticate with the host credential once it exists, and a
+// single-token install must behave exactly as before (#853).
+func TestSessionsUsesHostTokenWhenPresent(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/control/v1/ping" {
+			_ = json.NewEncoder(w).Encode(modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: "wt-model"})
+			return
+		}
+		mu.Lock()
+		seen = append(seen, r.Header.Get("Authorization"))
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(modelapi.Catalog{Schema: modelapi.SchemaVersion})
+	}))
+	t.Cleanup(srv.Close)
+	addr := srv.Listener.Addr().String()
+
+	// No host file: the default token is sent.
+	r := rec(t, addr, "default-value")
+	r.TokenDir = t.TempDir()
+	if _, err := Sessions(context.Background(), r); err != nil {
+		t.Fatalf("Sessions without host: %v", err)
+	}
+	// A host file in the record's directory: its value is sent instead.
+	if err := os.WriteFile(filepath.Join(r.TokenDir, tokenfile.HostName), []byte("host-value"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sessions(context.Background(), r); err != nil {
+		t.Fatalf("Sessions with host: %v", err)
+	}
+	// A record naming no directory (named tokens off) keeps the default.
+	r.TokenDir = ""
+	if _, err := Sessions(context.Background(), r); err != nil {
+		t.Fatalf("Sessions with no directory: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{"Bearer default-value", "Bearer host-value", "Bearer default-value"}
+	if strings.Join(seen, ",") != strings.Join(want, ",") {
+		t.Fatalf("Authorization sent = %d values, want the default, the host, then the default again (match: %v)", len(seen), equalStrings(seen, want))
+	}
+}
+
+// equalStrings reports whether a and b hold the same values in order (a
+// helper that keeps token values out of a failure message).
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// TestSessionsBrokenHostFileIsAnError checks that a `host` path that exists
+// but cannot be loaded (mode 0644) is reported as a token-file error before
+// any request, never silently replaced by the default token: a fallback would
+// send the admin token where the host token was meant (#853).
+func TestSessionsBrokenHostFileIsAnError(t *testing.T) {
+	srv, hits := fakeServer(t, "default-value")
+	r := rec(t, srv.Listener.Addr().String(), "default-value")
+	r.TokenDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(r.TokenDir, tokenfile.HostName), []byte("host-value"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Sessions(context.Background(), r)
+	var te *tokenfile.Error
+	if !errors.As(err, &te) || te.Path != filepath.Join(r.TokenDir, tokenfile.HostName) {
+		t.Fatalf("Sessions = %v, want a *tokenfile.Error naming the host file", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("catalog hits = %d, want 0 (no request with a broken host file)", n)
+	}
+}

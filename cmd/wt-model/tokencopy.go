@@ -83,7 +83,8 @@ func tokenCopyToCmd(h *host, rec servestate.Store) *cobra.Command {
 			"'token rotate --name') instead of the token file's, which is the shared\n" +
 			"token with every grant. Without --name, while named tokens exist, the\n" +
 			"plan warns that the token file's token is header-mode and admin and the\n" +
-			"question says so (--yes answers it): a peer should usually get its own.\n\n" +
+			"question says so (--yes answers it): a peer should usually get its own.\n" +
+			"--name host is refused: the host token never leaves this host.\n\n" +
 			"HOST must be [user@]host (letters, digits, '.', '_', '-', or a bracketed\n" +
 			"IPv6 host) and already be in known_hosts, unless a terminal can answer\n" +
 			"ssh's own host-key prompt (--yes never overrides that). --remote-wt\n" +
@@ -167,6 +168,8 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		switch {
 		case o.Name == tokenfile.DefaultName:
 			return exitcode.New(1, errors.New(`"default" is the token file: omit --name to send it`), false)
+		case tokenfile.IsHost(o.Name):
+			return exitcode.New(1, errors.New(`the host token never leaves this host: it is this machine's own credential, with every grant; give the peer a named token of its own ('wt-model token add NAME', then 'copy-to --name NAME'); nothing was sent`), false)
 		case !tokenfile.ValidName(o.Name):
 			return exitcode.New(1, badNameError(o.Name), false)
 		}
@@ -209,11 +212,11 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		}
 		if dir != "" {
 			// A directory that cannot be trusted gives a default-only store
-			// and an error; only named entries make the warning.
+			// and an error; only peer entries make the warning (the host token is this machine's own).
 			store, _ := tokenfile.LoadStore(info.Path, dir)
 			if store != nil {
 				for _, e := range store.Entries() {
-					if e.Name != tokenfile.DefaultName {
+					if e.Name != tokenfile.DefaultName && !tokenfile.IsHost(e.Name) {
 						warnDefault = true
 						break
 					}
@@ -229,6 +232,13 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		// is not meant to learn the one with every grant.
 		if def, derr := tokenfile.Load(info.Path); derr == nil {
 			childEnv = withoutTokenEnv(childEnv, def)
+		}
+	}
+	// Nor the host token, which a host session started on it holds: found the
+	// way the host's own clients find it, and never printed.
+	if hp := tokenfile.HostPath(info.Path, dir); hp != info.Path {
+		if ht, herr := tokenfile.Load(hp); herr == nil {
+			childEnv = withoutTokenEnv(childEnv, ht)
 		}
 	}
 	fp := tokenfile.Fingerprint(token)

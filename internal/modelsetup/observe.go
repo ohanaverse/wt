@@ -254,13 +254,17 @@ type TokenCheck struct {
 }
 
 // ServeState is serve.json in the wt-model home as a plan needs it: whether
-// it was read, the pid and token-file path it names and whether serve speaks
-// TLS (the record has tls_cert iff it does). No token value is kept.
+// it was read, the pid, token-file path and token directory it names and
+// whether serve speaks TLS (the record has tls_cert iff it does). No token
+// value is kept.
 type ServeState struct {
 	Seen      bool
 	PID       int
 	TokenFile string
-	TLS       bool
+	// TokenDir is the record's token_dir: the directory of named client
+	// tokens that server reads ("" when it reads none, or an older build).
+	TokenDir string
+	TLS      bool
 }
 
 // ToolsState is the admin host facts a plan needs: the wt-model binary
@@ -293,10 +297,19 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 	// The session half, over the four session seams: config and mode read,
 	// the token choice, the files a plan may choose and the ping. The agent's
 	// own token file and listen go along as the local fallback a local-mode
-	// read with nothing stored falls back to.
+	// read with nothing stored falls back to, with the directory where the
+	// host-only token lives (hostTokenDir: the plist when one exists, since a restart
+	// runs it and the server then reads its --token-dir, else the running
+	// serve's record, which a plan also compares its scheme against since
+	// serve reads [gateway] only at start), for the local plan.
+	home, herr := env.Host.Home()
+	configHome := modelmode.ConfigHome(getenv("XDG_CONFIG_HOME"), home, herr)
+	serve := readServeRecord(env, configHome)
 	o := opts.ObserveOptions
-	o.Local = modelmode.LocalFallback{TokenFile: st.Agent.TokenFile, Listen: st.Agent.Listen}
+	o.Local = modelmode.LocalFallback{TokenFile: st.Agent.TokenFile, Listen: st.Agent.Listen,
+		TokenDir: hostTokenDir(st.Agent, serve.Seen && env.pidAlive(serve.PID) && !st.Agent.Present, serve.TokenDir, configHome), TokenDirSet: true}
 	st.State = modelmode.Observe(ctx, env.Mode(), o)
+	st.Serve = serve
 
 	// Pair.
 	pair, perr := env.Config.Pair()
@@ -403,26 +416,35 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		st.LiteLLM = CheckLiteLLM(ctx, env, pair)
 	}
 
-	// The running serve's record: serve reads [gateway] only at start, so
-	// a plan compares what it would write with what serve speaks now.
-	if st.Host.ConfigHome != "" {
-		if data, err := env.FS.ReadFile(filepath.Join(st.Host.ConfigHome, "wt-model", "serve.json")); err == nil {
-			var r struct {
-				PID       int    `json:"pid"`
-				TokenFile string `json:"token_file"`
-				TLSCert   string `json:"tls_cert"`
-			}
-			if json.Unmarshal(data, &r) == nil && r.PID > 0 {
-				st.Serve = ServeState{Seen: true, PID: r.PID, TokenFile: r.TokenFile, TLS: r.TLSCert != ""}
-			}
-		}
-	}
 	st.ServedToken = readTokenFile(env, serviceTokenPath(st.Agent, st.Serve.TokenFile, st.Host.ConfigHome))
 	st.TokenCheck = observeTokenCheck(env, opts, st, namedServiceTokenPath(st.Agent, st.Serve.TokenFile))
 	if env.Gateway != nil {
 		st.Gateway = env.Gateway()
 	}
 	return st
+}
+
+// readServeRecord reads serve.json in the wt-model home under configHome
+// through the FS seam: a zero ServeState when there is none or it does not
+// parse with a pid.
+func readServeRecord(env Env, configHome string) ServeState {
+	if configHome == "" {
+		return ServeState{}
+	}
+	data, err := env.FS.ReadFile(filepath.Join(configHome, "wt-model", "serve.json"))
+	if err != nil {
+		return ServeState{}
+	}
+	var r struct {
+		PID       int    `json:"pid"`
+		TokenFile string `json:"token_file"`
+		TokenDir  string `json:"token_dir"`
+		TLSCert   string `json:"tls_cert"`
+	}
+	if json.Unmarshal(data, &r) != nil || r.PID <= 0 {
+		return ServeState{}
+	}
+	return ServeState{Seen: true, PID: r.PID, TokenFile: r.TokenFile, TokenDir: r.TokenDir, TLS: r.TLSCert != ""}
 }
 
 // observeTokenCheck derives the Setup tab's token check from the ping Observe
@@ -447,9 +469,13 @@ func observeTokenCheck(env Env, opts ObserveOptions, st State, served string) To
 	// after a rotate that copy is exactly the stale one. With neither, no
 	// running server is known to have loaded any file (serve always writes
 	// its record), and the ping is all there is.
+	// The host-only token the server reads (st.HostToken) is checked too: a
+	// local plan stores it once it exists, and the ping then used it.
 	if served != "" {
 		home, _ := env.Host.Home()
-		if filepath.Clean(modelmode.ExpandIn(served, home)) != filepath.Clean(modelmode.ExpandIn(st.Token.Path, home)) {
+		mine := filepath.Clean(modelmode.ExpandIn(st.Token.Path, home))
+		isHost := st.HostToken != "" && mine == filepath.Clean(st.HostToken)
+		if !isHost && filepath.Clean(modelmode.ExpandIn(served, home)) != mine {
 			return TokenCheck{}
 		}
 	}

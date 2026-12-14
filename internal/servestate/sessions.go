@@ -11,7 +11,9 @@ import (
 
 // Sessions asks the server r names for its catalog and returns the model ids
 // that have at least one client session, mapped to that count (a non-nil,
-// empty map when none has). The token is read from r.TokenFile (its
+// empty map when none has). The token is the host's own credential,
+// tokenfile.HostPath(r.TokenFile, r.TokenDir): the host-only token when the
+// record's token directory holds one, else r.TokenFile (its
 // *tokenfile.Error returned as is, before any request); the address dialled
 // is r.Listen, on loopback when it is bound to every interface. A record with
 // TLSCert is dialled over https, trusting exactly that certificate file and
@@ -77,7 +79,12 @@ func catalog(ctx context.Context, r Record, alive func(int) bool) (modelapi.Cata
 	if !alive(r.PID) {
 		return cat, &StaleError{PID: r.PID}
 	}
-	tok, err := tokenfile.Load(r.TokenFile)
+	// The host's own credential: the host-only token in the record's token
+	// directory when that file exists (a broken one is loaded and reported,
+	// never replaced by the default), else the token file. A record naming
+	// no directory (named tokens off, or an older build) keeps the token
+	// file: that server reads no host token.
+	tok, err := tokenfile.Load(tokenfile.HostPath(r.TokenFile, r.TokenDir))
 	if err != nil {
 		return cat, err
 	}

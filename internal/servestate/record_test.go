@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
 )
 
 // newStore returns a store whose record lives in a not-yet-made "home"
@@ -280,5 +282,37 @@ func TestTokenDirIsAdditive(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "token_dir") {
 		t.Errorf("record %s names token_dir with none set", raw)
+	}
+}
+
+// TestRecordReadsInModelmodeAsWritten pins that the session side's reader of
+// the runtime record (modelmode.ServeRecordTokenDir, which decodes only pid and
+// token_dir because modelmode may not import this package) finds the record
+// where Default keeps it and reads back the token_dir a Store wrote, empty
+// when named tokens are off. It matters because the Mode tab's local plan
+// stores <token_dir>/host from it: a renamed key or a moved file would send
+// the host session back to the default directory the server does not read.
+func TestRecordReadsInModelmodeAsWritten(t *testing.T) {
+	xdg := os.Getenv("XDG_CONFIG_HOME")
+	if xdg == "" {
+		t.Skip("the isolated config home sets XDG_CONFIG_HOME")
+	}
+	if got, want := modelmode.ServeRecordPath(xdg), Default().Path; got != want {
+		t.Fatalf("modelmode reads the record at %s, Default keeps it at %s", got, want)
+	}
+	env := modelmode.Env{FS: modelmode.RealFS{}, PidAlive: func(pid int) bool { return pid == 4242 }}
+	for _, dir := range []string{"/srv/tokens", ""} {
+		home := t.TempDir()
+		s := Store{Path: modelmode.ServeRecordPath(home)}
+		if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Write(Record{PID: 4242, Listen: "127.0.0.1:8787", TokenFile: "/x/server.token", TokenDir: dir}); err != nil {
+			t.Fatal(err)
+		}
+		got, live := modelmode.ServeRecordTokenDir(env, home)
+		if !live || got != dir {
+			t.Errorf("token_dir %q: read %q live=%v", dir, got, live)
+		}
 	}
 }

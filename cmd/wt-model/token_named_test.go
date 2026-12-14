@@ -437,3 +437,71 @@ func TestRevokeAndRotateNameTheSessionsRegisteredUnderTheToken(t *testing.T) {
 		}
 	}
 }
+
+// TestTokenAddHostForcesBothGrants pins that adding "host" with no flags stores
+// both grants in the index and says so. It matters because host is the
+// admin-and-header-mode token, and older readers rely on the index row.
+func TestTokenAddHostForcesBothGrants(t *testing.T) {
+	f, h, dir := namedRig(t, "")
+	stdout, stderr, err := f.exec(t, h, "token", "add", "host")
+	if err != nil {
+		t.Fatalf("token add host: %v (stderr %q)", err, stderr)
+	}
+	tok, rerr := tokenfile.ReadNamed(dir, "host")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "index.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "host") || !strings.Contains(string(raw), "header_mode = true") || !strings.Contains(string(raw), "admin = true") {
+		t.Errorf("index.toml lacks both grants for host:\n%s", raw)
+	}
+	if !strings.Contains(stdout, "header_mode=yes admin=yes") {
+		t.Errorf("stdout lacks both grants:\n%s", stdout)
+	}
+	if strings.Contains(stdout+stderr, tok) {
+		t.Error("the new token value reached an output")
+	}
+}
+
+// TestTokenAddHostRefusesGrantFlags pins that --admin or --header-mode with
+// "host" is refused (exit 1) with a message that host always holds both, and
+// nothing is created. It matters because a flag implying a choice would
+// mislead: host's grants are fixed.
+func TestTokenAddHostRefusesGrantFlags(t *testing.T) {
+	f, h, dir := namedRig(t, "")
+	for _, flag := range []string{"--admin", "--header-mode"} {
+		_, _, err := f.exec(t, h, "token", "add", "host", flag)
+		if exitCodeOf(err) != 1 {
+			t.Fatalf("add host %s: exit %d, want 1", flag, exitCodeOf(err))
+		}
+		if err == nil || !strings.Contains(err.Error(), "always holds both") {
+			t.Errorf("add host %s: message %v does not say host always holds both grants", flag, err)
+		}
+	}
+	if _, serr := os.Stat(dir); !os.IsNotExist(serr) {
+		t.Errorf("a refused add created %s", dir)
+	}
+}
+
+// TestTokenAddHostAsksBeyondLoopback pins that host, which holds header mode,
+// gets the beyond-loopback question: no terminal and no --yes is exit 3 with
+// nothing written, and --yes goes through. It matters because the grant is as
+// sensitive as --header-mode's.
+func TestTokenAddHostAsksBeyondLoopback(t *testing.T) {
+	f, h, dir := namedRig(t, "0.0.0.0:8787")
+	f.answerErr = cli.ErrNoTerminal
+	_, _, err := f.exec(t, h, "token", "add", "host")
+	if exitCodeOf(err) != cli.ExitApprovalMissing {
+		t.Fatalf("no terminal: exit %d, want 3", exitCodeOf(err))
+	}
+	if _, serr := os.Stat(dir); !os.IsNotExist(serr) {
+		t.Fatalf("a refused add created %s", dir)
+	}
+	f.answerErr = nil
+	if _, _, err := f.exec(t, h, "token", "add", "host", "--yes"); err != nil {
+		t.Fatalf("--yes: %v", err)
+	}
+}

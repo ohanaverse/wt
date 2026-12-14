@@ -376,15 +376,22 @@ func listenHostClass(h string) string {
 // flagValue is the value args give flag, in either the two-token form
 // (--flag V) or the joined one (--flag=V); "" when absent.
 func flagValue(args []string, flag string) string {
+	v, _ := flagLookup(args, flag)
+	return v
+}
+
+// flagLookup is flagValue that also says whether the flag was given, so an
+// explicit empty value (--token-dir "") is told apart from no flag.
+func flagLookup(args []string, flag string) (string, bool) {
 	for i := 1; i < len(args); i++ {
 		if args[i] == flag && i+1 < len(args) {
-			return args[i+1]
+			return args[i+1], true
 		}
 		if v, ok := strings.CutPrefix(args[i], flag+"="); ok {
-			return v
+			return v, true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // plural is the singular or the plural word by count (modelmode's twin).
