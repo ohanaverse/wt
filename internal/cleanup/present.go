@@ -483,7 +483,7 @@ func HeaderLines(r Report, now time.Time) []string {
 
 	switch {
 	case r.PRNotApplicable:
-		lines = append(lines, "gh:    origin is not on GitHub; no PR evidence")
+		lines = append(lines, "gh:    origin is not on GitHub or Gitea; no PR evidence")
 		return append(lines, NoteLines(r)...)
 	}
 	switch r.GH {

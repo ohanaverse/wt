@@ -108,12 +108,17 @@ proven by any rung — including `changes-in-base`, how a squash merge reads
 even after the base later edited the same file — needs no typed phrase:
 `wt remove --yes`, or `y` when every item is proven, removes it directly.
 
+On a Gitea or Forgejo origin the lookup reads the server's REST API instead of
+`gh` (token: `WT_GITEA_TOKEN`, else the git credential helper over https; `WT_GITEA_URL` for a server not at the remote host on https;
+`WT_FORGE=github|gitea|none` overrides the detection); the rest of this page
+reads the same for both.
+
 An unknown PR lookup (`gh` missing, signed out or offline, or the lookup
 failed) floors a row below proven, with `?` in its `PR#` column, because a
 merged PR is
 part of the proof. The exception is a repository whose `origin` is not on
-GitHub: the lookup does not apply there (an origin wt does not recognise as
-github.com, such as an ssh host alias, an `insteadOf` short form or GitHub
+GitHub or Gitea: the lookup does not apply there (an origin wt does not recognise as
+github.com or a Gitea server, such as an ssh host alias, an `insteadOf` short form or GitHub
 Enterprise, counts as having no pull requests), so it floors nothing and shows no
 tag or `needs gh` wording on any row. An `origin` branch there is still never
 proven by a PR: its row reads `not_checked` (no pull request is checked) and

@@ -1015,7 +1015,7 @@ func (c *classifier) remoteRow(rf RefFact) Row {
 	// nor has a lookup of its own (nothing asks gh about upstream/foo), so
 	// it is judged on git's proofs, and its PR state is unknown (below).
 	origin := rf.Remote == "origin"
-	// With no own repository (origin is not on GitHub) there are no pull
+	// With no own repository (origin is not on GitHub or Gitea) there are no pull
 	// requests to look up, so origin's row has no lookup to fail either: it is
 	// judged on git's proofs like another remote's, and no origin-only check
 	// (gh answers, the origin fetch, the open PRs that target it) applies.

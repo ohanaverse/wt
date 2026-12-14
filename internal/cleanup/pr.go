@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ohanaverse/local-ai-setup/wt/internal/forge"
 )
 
 // prTimeout bounds one `gh pr list` call; a timeout makes the branch UNKNOWN.
@@ -53,7 +55,8 @@ type PRResult struct {
 	Err    string
 }
 
-// ghPRList is the test seam: it returns `gh pr list --head <branch>` JSON.
+// ghPRList is the test seam: it returns `gh pr list --head <branch>` JSON
+// (for a Gitea origin, the same shape built from its API by internal/forge).
 var ghPRList = realGhPRList
 
 var errGhUnderTest = errors.New("gh pr list is not run from a test binary")
@@ -61,6 +64,9 @@ var errGhUnderTest = errors.New("gh pr list is not run from a test binary")
 func realGhPRList(dir, branch string) ([]byte, error) {
 	if testing.Testing() {
 		return nil, errGhUnderTest
+	}
+	if r := forgeOf(dir); r.Kind == forge.KindGitea {
+		return forge.PRsByHead(r, branch)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
 	defer cancel()
@@ -242,6 +248,9 @@ var ghPRBaseList = realGhPRBaseList
 func realGhPRBaseList(dir, base string) ([]byte, error) {
 	if testing.Testing() {
 		return nil, errGhUnderTest
+	}
+	if r := forgeOf(dir); r.Kind == forge.KindGitea {
+		return forge.PRsByBase(r, base)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
 	defer cancel()
