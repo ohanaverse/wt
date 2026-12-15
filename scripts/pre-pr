@@ -1,7 +1,9 @@
 #!/bin/bash
 # pre-pr — the whole of what CI used to check, run locally in a CI-like environment.
 #
-# Gitea Actions runs this as the required check (.gitea/workflows/pre-pr.yml); run it locally to get the answer before pushing a PR. It checks
+# Gitea Actions (.gitea/workflows/pre-pr.yml) is meant to run this as the required check once
+# the runner is registered and branch protection is on; that is not yet live. Run it locally
+# before pushing a PR. It checks
 # what `make test-all` checks (root lint, llmbench, modeltiers, wt build/vet/tests
 # and the GOMAXPROCS=1 pass), then `wt`'s own `make check` (format and shell
 # lint), then bin/check-config-dirs-untouched.
