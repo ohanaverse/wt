@@ -52,7 +52,7 @@ func TestHeaderFetchNotAttempted(t *testing.T) {
 
 // TestOriginFetchReasonIsNotAGhReason: the origin-fetch reason reuses the
 // cannot_verify code, but it is not about gh: the row shows its own words
-// (no "needs gh" label, not folded into "PR lookup failed") and the header's
+// (no "needs PR lookup" label, not folded into "PR lookup failed") and the header's
 // gh line does not list it as a gh cause.
 func TestOriginFetchReasonIsNotAGhReason(t *testing.T) {
 	for _, f := range []FetchResult{{NotAttempted: true}, {}} {
@@ -60,7 +60,7 @@ func TestOriginFetchReasonIsNotAGhReason(t *testing.T) {
 		rep := Classify(s, Options{Now: later()})
 		row := rowByRef(t, rep, "refs/remotes/origin/topic")
 		text := RowText(rep, row)
-		if strings.Contains(text, "needs gh") || !strings.Contains(text, "origin was not") {
+		if strings.Contains(text, "needs PR lookup") || !strings.Contains(text, "origin was not") {
 			t.Errorf("fetch %+v: row text %q, want the fetch reason without a gh label", f, text)
 		}
 		// gh down too: the fetch reason still reads as itself, and the gh

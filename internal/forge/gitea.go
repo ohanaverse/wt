@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 )
 
@@ -38,9 +39,12 @@ type giteaPR struct {
 	Merged         bool   `json:"merged"`
 	MergeCommitSHA string `json:"merge_commit_sha"`
 	Head           struct {
-		Ref  string `json:"ref"`
-		SHA  string `json:"sha"`
-		Repo *struct {
+		// Label is the bare branch name. Ref is that name only while the
+		// branch exists: once deleted, it is the PR's own refs/pull/N/head.
+		Label string `json:"label"`
+		Ref   string `json:"ref"`
+		SHA   string `json:"sha"`
+		Repo  *struct {
 			FullName string `json:"full_name"`
 		} `json:"repo"`
 	} `json:"head"`
@@ -76,6 +80,15 @@ var (
 	cache   = map[string]*cacheEntry{}
 )
 
+// Flush forgets every cached listing. A caller starting a new round of
+// lookups (a gather, a re-check before a removal) calls it, so the answer is
+// never older than the round that asked.
+func Flush() {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	cache = map[string]*cacheEntry{}
+}
+
 // ghRow is the shape `gh pr list --json ...` prints, which internal/cleanup
 // reads for every forge.
 type ghRow struct {
@@ -93,6 +106,15 @@ type ghRow struct {
 	IsCrossRepository bool `json:"isCrossRepository"`
 }
 
+// headBranch is the name of a PR's head branch, which outlives the branch in
+// Head.Label. A git branch name holds no ':', so an "owner:" prefix is cut.
+func headBranch(p giteaPR) string {
+	if l := p.Head.Label; l != "" {
+		return l[strings.LastIndex(l, ":")+1:]
+	}
+	return p.Head.Ref
+}
+
 func toRow(p giteaPR) ghRow {
 	state := "OPEN"
 	switch {
@@ -101,7 +123,7 @@ func toRow(p giteaPR) ghRow {
 	case p.State != "open":
 		state = "CLOSED"
 	}
-	row := ghRow{Number: p.Number, State: state, HeadRefName: p.Head.Ref, HeadRefOid: p.Head.SHA, BaseRefName: p.Base.Ref}
+	row := ghRow{Number: p.Number, State: state, HeadRefName: headBranch(p), HeadRefOid: p.Head.SHA, BaseRefName: p.Base.Ref}
 	if p.Merged && p.MergeCommitSHA != "" {
 		row.MergeCommit = &struct {
 			Oid string `json:"oid"`
@@ -125,8 +147,8 @@ func toRow(p giteaPR) ghRow {
 // PRsByHead is `gh pr list --head <branch> --state all` for a Gitea remote:
 // every PR (any state) whose head branch is branch, as gh's JSON. Gitea's list
 // cannot filter by head, so the open and closed listings are read (cached for
-// a few seconds) and filtered here. A closed listing cut off at the page cap
-// with no match is an error, never "none".
+// a few seconds) and filtered here. An open listing cut off at the page cap is
+// an error (an open PR may be missing), as is a closed one with no match.
 func PRsByHead(r Remote, branch string) ([]byte, error) {
 	e, err := listPRs(r)
 	if err != nil {
@@ -135,12 +157,12 @@ func PRsByHead(r Remote, branch string) ([]byte, error) {
 	rows := []ghRow{}
 	for _, l := range []listing{e.open, e.closed} {
 		for _, p := range l.prs {
-			if p.Head.Ref == branch {
+			if headBranch(p) == branch {
 				rows = append(rows, toRow(p))
 			}
 		}
 	}
-	if len(rows) == 0 && (e.closed.truncated || e.open.truncated) {
+	if e.open.truncated || (len(rows) == 0 && e.closed.truncated) {
 		return nil, fmt.Errorf("gitea pr list: more than %d PRs in a state; %q may have one beyond the page cap", maxPages*pageSize, branch)
 	}
 	return json.Marshal(rows)
@@ -244,7 +266,7 @@ func getPage(ctx context.Context, u string, auth func(*http.Request)) ([]giteaPR
 	if resp.StatusCode != http.StatusOK {
 		hint := ""
 		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
-			hint = " (a private repository needs WT_GITEA_TOKEN or a git credential for the host)"
+			hint = " (a private repository needs a git credential for the host, or WT_GITEA_TOKEN with WT_GITEA_URL)"
 		}
 		return nil, -1, fmt.Errorf("gitea pr list: HTTP %d%s", resp.StatusCode, hint)
 	}
@@ -265,27 +287,24 @@ var httpClient = &http.Client{}
 
 // isTest is a seam: true under `go test`, so no test reaches a real server
 // unless it sets its own transport through UseClientForTest.
-var isTest = func() bool { return testingTesting() && httpClient.Transport == nil }
+var isTest = func() bool { return testing.Testing() && httpClient.Transport == nil }
 
 // UseClientForTest points the Gitea calls at c (an httptest server's client)
 // and returns the function that restores the default.
 func UseClientForTest(c *http.Client) (restore func()) {
 	old := httpClient
 	httpClient = c
-	cacheMu.Lock()
-	cache = map[string]*cacheEntry{}
-	cacheMu.Unlock()
+	Flush()
 	return func() { httpClient = old }
 }
 
-// credentialFor finds how to authenticate to r: WT_GITEA_TOKEN, then
-// GITEA_TOKEN (a token header), else the git credential helper's answer for
-// the host (basic auth), else nothing (public repositories answer anyway).
+// credentialFor finds how to authenticate to r: WT_GITEA_TOKEN (a token
+// header, sent only to the server WT_GITEA_URL names), else the git credential
+// helper's answer for the host (basic auth), else nothing (public repositories
+// answer anyway).
 func credentialFor(r Remote) func(*http.Request) {
-	for _, name := range []string{"WT_GITEA_TOKEN"} {
-		if t := strings.TrimSpace(os.Getenv(name)); t != "" {
-			return func(req *http.Request) { req.Header.Set("Authorization", "token "+t) }
-		}
+	if t := strings.TrimSpace(os.Getenv("WT_GITEA_TOKEN")); t != "" && tokenAllowed(r.APIRoot) {
+		return func(req *http.Request) { req.Header.Set("Authorization", "token "+t) }
 	}
 	if isTest() {
 		return nil
@@ -303,6 +322,8 @@ func credentialFor(r Remote) func(*http.Request) {
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_ASKPASS=true", "SSH_ASKPASS=true")
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	// A helper's child holding stdout open must not outlast the timeout.
+	cmd.WaitDelay = time.Second
 	if cmd.Run() != nil {
 		return nil
 	}
@@ -319,4 +340,17 @@ func credentialFor(r Remote) func(*http.Request) {
 		return nil
 	}
 	return func(req *http.Request) { req.SetBasicAuth(user, pass) }
+}
+
+// tokenAllowed says whether WT_GITEA_TOKEN may be sent to apiRoot: only to the
+// host WT_GITEA_URL names. The origin URL comes from the cloned repository, so
+// it cannot say where the token may go.
+func tokenAllowed(apiRoot string) bool {
+	base := giteaURL()
+	if base == "" {
+		return false
+	}
+	a, aerr := url.Parse(apiRoot)
+	b, berr := url.Parse(base)
+	return aerr == nil && berr == nil && strings.EqualFold(a.Host, b.Host)
 }

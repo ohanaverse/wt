@@ -186,7 +186,7 @@ type Snapshot struct {
 	PRsSkipped bool
 	// PRNotApplicable is true when the repository has no known own
 	// repository (origin is not on GitHub or Gitea): there is no PR lookup to fail, so
-	// no row reads "?", "PR lookup failed" or "needs gh" in its PR# column.
+	// no row reads "?", "PR lookup failed" or "needs PR lookup" in its PR# column.
 	PRNotApplicable bool
 	// Claims are every live claim recorded in this repository's wt-sessions
 	// (sessionclaim.Holders, read only: one Claim per holding session, the
@@ -366,6 +366,7 @@ func Gather(g Git, in GatherInputs) (Snapshot, error) {
 // askPRs runs the gh lookups (PRs, the merge-commit checks, BasePRs) and
 // marks the snapshot as asked.
 func (s *Snapshot) askPRs(g Git, in GatherInputs) {
+	forge.Flush() // a gather or a refresh asks the server again
 	s.PRs = LookupPRs(g.Dir, s.branchNames(), s.OwnRepo, in.Parallel, in)
 	s.checkMerges(g)
 	// The live "who targets this branch" query is gh's to answer: with no

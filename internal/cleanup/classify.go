@@ -1105,7 +1105,7 @@ const originFetchPrefix = "origin was not "
 
 // IsOriginFetchReason is whether r is the origin-fetch cannot_verify reason
 // (originFetchProblem), which is about the fetch, not gh: the text view shows
-// it without the "needs gh" label and keeps it out of the gh header line.
+// it without the "needs PR lookup" label and keeps it out of the gh header line.
 func IsOriginFetchReason(r Reason) bool {
 	return r.Code == ReasonCannotVerify && strings.HasPrefix(r.Detail, originFetchPrefix)
 }

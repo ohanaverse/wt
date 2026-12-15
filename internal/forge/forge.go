@@ -100,20 +100,33 @@ func realProbe(apiRoot string) bool {
 	if testing.Testing() {
 		return false
 	}
-	c := &http.Client{Timeout: ProbeTimeout}
+	return mayBeGitea(&http.Client{Timeout: ProbeTimeout}, apiRoot)
+}
+
+// mayBeGitea is false only when the host clearly answers that it is not a
+// Gitea server. No answer, a server error, a rate limit or a sign-in wall is
+// true: the lookup then runs and, failing, reads as unknown rather than as
+// "no PRs apply here".
+func mayBeGitea(c *http.Client, apiRoot string) bool {
 	resp, err := c.Get(apiRoot + "/version")
 	if err != nil {
-		return false
+		return true
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch s := resp.StatusCode; {
+	case s == http.StatusUnauthorized, s == http.StatusForbidden, s == http.StatusTooManyRequests, s >= 500:
+		return true
+	case s != http.StatusOK:
 		return false
 	}
 	var v struct {
 		Version string `json:"version"`
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	return err == nil && json.Unmarshal(b, &v) == nil && v.Version != ""
+	if err != nil {
+		return true
+	}
+	return json.Unmarshal(b, &v) == nil && v.Version != ""
 }
 
 func isGitea(apiRoot string) bool {
@@ -142,9 +155,10 @@ func StubProbeForTest(fn func(apiRoot string) bool) (restore func()) {
 }
 
 // Detect reads a remote URL: github.com is GitHub; any other host is Gitea
-// when its /api/v1/version answers (one probe per host per process), or when
-// WT_FORGE=gitea says so; WT_FORGE=none turns every lookup off. A URL it
-// cannot read, or a host that is neither, is KindNone.
+// unless its /api/v1/version clearly says otherwise (mayBeGitea; one probe per
+// host per process), or when WT_FORGE=gitea says so; WT_FORGE=none turns every
+// lookup off. A URL it cannot read, or a host that says it is neither, is
+// KindNone.
 func Detect(rawURL string) Remote {
 	scheme, host, owner, repo, ok := parse(rawURL)
 	if !ok {
@@ -174,8 +188,10 @@ func Detect(rawURL string) Remote {
 	}
 	root := (&url.URL{Scheme: web, Host: host, Path: "/api/v1"}).String()
 	// WT_GITEA_URL names the web address when it is not the remote's host on
-	// the default port (an ssh remote to a server on http://host:3000).
-	if u := strings.TrimRight(strings.TrimSpace(os.Getenv("WT_GITEA_URL")), "/"); u != "" {
+	// the default port (an ssh remote to a server on http://host:3000). It
+	// speaks for that host only, so an origin elsewhere is never looked up on
+	// it; WT_FORGE=gitea applies it to a remote under another host name.
+	if u := giteaURL(); u != "" && (isForced || hostname(u) == hostname("//"+bare)) {
 		root = u + "/api/v1"
 	}
 	if isForced || isGitea(root) {
@@ -185,4 +201,21 @@ func Detect(rawURL string) Remote {
 	return Remote{Host: host}
 }
 
-func testingTesting() bool { return testing.Testing() }
+// giteaURL is WT_GITEA_URL without a trailing slash, https when it names no
+// scheme; "" when unset.
+func giteaURL() string {
+	u := strings.TrimRight(strings.TrimSpace(os.Getenv("WT_GITEA_URL")), "/")
+	if u != "" && !strings.Contains(u, "://") {
+		u = "https://" + u
+	}
+	return u
+}
+
+// hostname is the lower-cased host of a URL without its port; "" if unreadable.
+func hostname(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
