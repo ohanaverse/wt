@@ -39,6 +39,7 @@ jobs:
           uv --version
           shellcheck --version
           shfmt --version
+          command -v gofmt
       - name: Go toolchain matches wt/go.mod
         run: |
           want="go$(tr -d '\r' < wt/go.mod | awk '$1=="go"{print $2}')"
