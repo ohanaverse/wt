@@ -41,7 +41,7 @@ jobs:
           shfmt --version
       - name: Go toolchain matches wt/go.mod
         run: |
-          want="go$(awk '$1=="go"{print $2}' wt/go.mod)"
+          want="go$(tr -d '\r' < wt/go.mod | awk '$1=="go"{print $2}')"
           have=$(go env GOVERSION)
           if [ "$have" != "$want" ]; then
             echo "go toolchain is $have, wt/go.mod wants $want" >&2
@@ -49,4 +49,5 @@ jobs:
           fi
           echo "go toolchain $have matches wt/go.mod"
       - name: pre-pr
-        run: bin/pre-pr </dev/null
+        # The runner may export its tokens into every step; the code under test must not see them.
+        run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL bin/pre-pr </dev/null

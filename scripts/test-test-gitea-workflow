@@ -2,8 +2,10 @@
 # test-test-gitea-workflow — mutation cases for bin/test-gitea-workflow.
 #
 # Copies the files the structural test reads into a scratch tree, applies one mutation per case
-# and expects the test to exit non-zero; the unmutated copy must pass. Run it in the repo; it
-# never changes the real tree.
+# and expects the test to exit non-zero AND to print the FAIL line of the check the mutation
+# targets (a mutant rejected for another reason does not count). Edits go through a temporary
+# file outside the tree and a mv, so no editor backup file lands beside the workflow. The
+# unmutated copy must pass. It never changes the real tree.
 #
 # Usage:
 #   test-test-gitea-workflow   # exit 0 all cases behave, 1 a case did not
@@ -13,74 +15,94 @@ t=$root/bin/test-gitea-workflow
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-test-gitea-workflow.XXXXXX") || exit 1
 trap 'rm -rf "$scratch"' EXIT
 failed=0
+tmp=$scratch/edit.tmp # outside every case tree
+d=""
+wf=""
 
-# fresh DIR: a scratch tree with copies of what the test reads.
 fresh() {
-    rm -rf "$1"
-    mkdir -p "$1/.gitea/workflows" "$1/wt" "$1/bin"
-    cp "$root/.gitea/workflows/pre-pr.yml" "$1/.gitea/workflows/" 2> /dev/null
-    cp "$root/wt/go.mod" "$1/wt/" 2> /dev/null
-    cp "$root/bin/pre-pr" "$1/bin/" 2> /dev/null
+    d=$scratch/$1
+    wf=$d/.gitea/workflows/pre-pr.yml
+    mkdir -p "$d/.gitea/workflows" "$d/wt" "$d/bin"
+    cp "$root/.gitea/workflows/pre-pr.yml" "$d/.gitea/workflows/"
+    cp "$root/wt/go.mod" "$d/wt/"
+    cp "$root/bin/pre-pr" "$d/bin/"
 }
 
-# expect_fail NAME: run the test against $d, which must exit non-zero.
-expect_fail() {
-    if "$t" --root "$d" > /dev/null 2>&1; then
+# ins_after PREFIX TEXT: insert TEXT (awk escapes, \n for newline) after the first line starting with PREFIX.
+ins_after() {
+    awk -v pat="$1" -v txt="$2" '{print} !done && index($0, pat) == 1 {print txt; done = 1}' "$wf" > "$tmp" && mv "$tmp" "$wf"
+}
+# rep OLD NEW: replace the first literal OLD on each line that holds it.
+rep() {
+    awk -v old="$1" -v new="$2" '{i = index($0, old); if (i) $0 = substr($0, 1, i - 1) new substr($0, i + length(old)); print}' "$wf" > "$tmp" && mv "$tmp" "$wf"
+}
+append() { printf '%s\n' "$1" >> "$wf"; }
+
+# verdict NAME EXPECTED_FAIL_TEXT: run the test on $d; it must fail and print "FAIL: <EXPECTED>...".
+verdict() {
+    local out rc
+    out=$("$t" --root "$d" 2>&1)
+    rc=$?
+    if [ "$rc" = 0 ]; then
         echo "FAIL: case '$1': the test passed a broken tree"
         failed=1
+    elif ! printf '%s\n' "$out" | grep -qF "FAIL: $2"; then
+        echo "FAIL: case '$1': rejected, but not by the check '$2':"
+        printf '%s\n' "$out" | grep '^FAIL' | sed 's/^/        /'
+        failed=1
     else
-        echo "ok:   case '$1' rejected"
+        echo "ok:   case '$1' rejected by '$2'"
     fi
 }
-wf() { echo "$d/.gitea/workflows/pre-pr.yml"; }
+# changed: the mutation must have altered the workflow (a no-op edit proves nothing).
+changed() {
+    if cmp -s "$wf" "$root/.gitea/workflows/pre-pr.yml"; then
+        echo "FAIL: case '$1': the mutation changed nothing"
+        failed=1
+    fi
+}
+# case NAME EXPECTED: the mutation was applied to $wf by the caller.
+mut() { changed "$1"; verdict "$1" "$2"; }
 
-d=$scratch/clean
-fresh "$d"
+fresh clean
 if "$t" --root "$d" > /dev/null 2>&1; then echo "ok:   clean copy passes"; else
     echo "FAIL: clean copy rejected"
     failed=1
 fi
 
-d=$scratch/uses
-fresh "$d"
-printf '      - uses: actions/checkout@v4\n' >> "$(wf)"
-expect_fail "added uses: line"
-
-d=$scratch/nopre
-fresh "$d"
-sed -i.bak 's|bin/pre-pr||g' "$(wf)"
-expect_fail "bin/pre-pr removed from the workflow"
-
-d=$scratch/label
-fresh "$d"
-sed -i.bak 's|runs-on: macos-tart|runs-on: macos-latest|' "$(wf)"
-expect_fail "wrong runs-on label"
-
-d=$scratch/ghwf
-fresh "$d"
+fresh uses; append '      - uses: actions/checkout@v4'; mut "added uses: line" "no uses: anywhere"
+fresh nopre; rep 'bin/pre-pr </dev/null' 'make </dev/null'; mut "bin/pre-pr removed" "last non-blank line runs bin/pre-pr </dev/null"
+fresh label; rep 'runs-on: macos-tart' 'runs-on: macos-latest'; mut "wrong runs-on label" "runs-on: macos-tart"
+fresh ghwf
 mkdir -p "$d/.github/workflows"
 echo 'name: x' > "$d/.github/workflows/x.yml"
-expect_fail "surviving .github/workflows/x.yml"
-
-d=$scratch/prt
-fresh "$d"
-sed -i.bak 's|^  workflow_dispatch:|  pull_request_target:\n  workflow_dispatch:|' "$(wf)"
-expect_fail "pull_request_target added"
-
-d=$scratch/devnull
-fresh "$d"
-sed -i.bak 's|</dev/null||' "$(wf)"
-expect_fail "</dev/null removed"
-
-d=$scratch/token
-fresh "$d"
-sed -i.bak 's|^\(  *\)- name: Print tool versions|\1- name: leak\n\1  run: echo ${{ github.token }}\n&|' "$(wf)"
-expect_fail "token inside run text"
-
-d=$scratch/missing
-fresh "$d"
-rm "$d/wt/go.mod"
-expect_fail "wt/go.mod missing"
+verdict "surviving .github/workflows/x.yml" ".github/workflows still holds a workflow"
+fresh prt; ins_after '  workflow_dispatch:' '  pull_request_target:'; mut "pull_request_target added" "no pull_request_target"
+fresh devnull; rep ' </dev/null' ''; mut "</dev/null removed" "last non-blank line runs bin/pre-pr </dev/null"
+fresh runtok; ins_after '          go version' '          echo ${{ github.token }}'; mut "token expression in run text" "no \${{ inside run: text"
+fresh nogomod; rm "$d/wt/go.mod"; verdict "wt/go.mod missing" "reads wt/go.mod: exists"
+fresh orTrue; rep '</dev/null' '</dev/null || true'; mut "|| true on the pre-pr line" "no || anywhere"
+fresh coe; ins_after '      - name: Tool versions' '        continue-on-error: true'; mut "continue-on-error" "no continue-on-error"
+fresh ifalways; ins_after '      - name: Tool versions' '        if: always()'; mut "if: always()" "no if: anywhere"
+fresh job2; append '  ubuntu:
+    runs-on: ubuntu-latest
+    steps: []'; mut "second job" "exactly one job"
+fresh runs2; ins_after '      - name: Tool versions' '        runs-on: x'; mut "second runs-on" "exactly one runs-on line"
+fresh gofalse; rep 'if [ "$have" != "$want" ]; then' 'if false; then'; mut "go guard neutered" "go guard compares have with want"
+fresh goexit0; rep 'exit 1' 'exit 0'; mut "go guard exit 0" "go guard exits 1"
+fresh gocrlf
+crlf_old="tr -d '\\\\r' < wt/go.mod | " # awk -v unescapes the doubled backslash to a literal one
+rep "$crlf_old" ''
+mut "go.mod CRLF tolerance dropped" "Go version guard reads wt/go.mod (CRLF-tolerant)"
+fresh echotok; ins_after '          go version' '          echo "$JOB_TOKEN"'; mut "echo of the token in a later step" "JOB_TOKEN used only in the checkout step"
+fresh echoauth; ins_after '          git fetch' '          echo "$auth"'; mut "echo of the auth header" "no echo of the token or the auth header"
+fresh laterenv; ins_after '      - name: Tool versions' '        env:\n          LEAK: ${{ github.token }}'; mut "token in a later step's env" "github.token appears exactly once, as JOB_TOKEN in the checkout step"
+fresh jobenv; ins_after '    timeout-minutes: 30' '    env:\n      LEAK: ${{ github.token }}'; mut "token in the job env" "github.token appears exactly once, as JOB_TOKEN in the checkout step"
+fresh gitcfg; ins_after '          git init' '          git config --global http.extraHeader "$auth"'; mut "git config persists the header" "no git config (the auth header is never persisted)"
+fresh noenvu; rep 'env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL ' ''; mut "env -u prefix dropped" "last line unsets the runner token variables (env -u)"
+fresh lastline; append '      - name: after
+        run: true'; mut "a step after pre-pr" "last non-blank line runs bin/pre-pr </dev/null"
+fresh headref; ins_after '          REPO:' '          REF: ${{ github.head_ref }}'; mut "untrusted head_ref in env" "\${{ }} only as env values of allowed expressions"
 
 [ "$failed" = 0 ] && echo "test-test-gitea-workflow: all cases behave" || echo "test-test-gitea-workflow: FAILED"
 exit "$failed"

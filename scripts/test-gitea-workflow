@@ -55,6 +55,8 @@ else
     ok ".github/workflows holds no *.yml or *.yaml"
 fi
 
+check "exactly one job" test "$(awk '/^jobs:/{j=1;next} j && /^  [^ #]/{n++} END{print n+0}' "$wf")" = 1
+check "exactly one runs-on line" test "$(grep -c 'runs-on:' "$wf")" = 1
 check "runs-on: macos-tart" has '^[[:space:]]+runs-on: macos-tart[[:space:]]*$'
 check "timeout-minutes: 30" has '^[[:space:]]+timeout-minutes: 30[[:space:]]*$'
 check "trigger pull_request" has '^  pull_request:'
@@ -64,16 +66,54 @@ check "push branches: [main]" has 'branches: \[main\]'
 check "trigger workflow_dispatch" has '^  workflow_dispatch:'
 check "no pull_request_target" lacks 'pull_request_target'
 check "no uses: anywhere (no external action)" lacks 'uses:'
-check "invokes bin/pre-pr with stdin from /dev/null" has 'bin/pre-pr </dev/null'
-check "Go version guard reads wt/go.mod" has 'wt/go.mod'
-check "Go version guard compares go env GOVERSION" has 'go env GOVERSION'
-check "no untrusted PR fields (head_ref, pull_request.title/body)" lacks 'head_ref|pull_request\.(title|body)|head\.ref'
-
-# The job token (and any secret) may appear only as the value of an env entry: a line that is
-# KEY: ${{ ... }} with KEY upper-case, never in run: text or an echo.
-tok=$(grep -nE 'github\.token|secrets\.' "$wf" | grep -vE '^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: "?\$\{\{ *(github\.token|secrets\.[A-Za-z0-9_]+) *\}\}"?[[:space:]]*$')
-if [ -z "$tok" ]; then ok "token/secrets referenced only as env entries"; else bad "token/secrets outside an env entry: $tok"; fi
+check "no continue-on-error" lacks 'continue-on-error'
+check "no if: anywhere (every step always runs, in order)" lacks '(^|[[:space:]-])if:'
+check "no || anywhere (no failure swallowed)" lacks '\|\|'
+check "no git config (the auth header is never persisted)" lacks 'git[[:space:]]+config'
 check "no set -x (would echo the token header)" lacks 'set -[a-z]*x'
+
+last=$(grep -Ev '^[[:space:]]*$' "$wf" | tail -1)
+case "$last" in
+    *"bin/pre-pr </dev/null") ok "last non-blank line runs bin/pre-pr </dev/null" ;;
+    *) bad "last non-blank line runs bin/pre-pr </dev/null (found: $last)" ;;
+esac
+unset_re='run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL bin/pre-pr </dev/null$'
+if printf '%s\n' "$last" | grep -Eq -- "$unset_re"; then ok "last line unsets the runner token variables (env -u)"; else bad "last line unsets the runner token variables (env -u)"; fi
+
+check "Go version guard reads wt/go.mod (CRLF-tolerant)" has "tr -d '[\\]r' < wt/go.mod"
+check "Go version guard compares go env GOVERSION" has 'go env GOVERSION'
+check "go guard compares have with want" has 'if \[ "\$have" != "\$want" \]; then'
+check "go guard exits 1" has '^[[:space:]]+exit 1$'
+
+# ${{ }} may stand only as the value of an env entry (KEY: ${{ expr }}), with an expression from
+# the allowed list; never in run: text, never an untrusted PR field.
+exprs=$(grep -n '\${{' "$wf")
+if [ -z "$exprs" ] || ! printf '%s\n' "$exprs" | grep -Evq '^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: \$\{\{ (github\.(server_url|repository|sha|token)) \}\}[[:space:]]*$'; then
+    ok "\${{ }} only as env values of allowed expressions"
+else
+    bad "\${{ }} only as env values of allowed expressions: $(printf '%s\n' "$exprs" | grep -Ev '^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: \$\{\{ (github\.(server_url|repository|sha|token)) \}\}[[:space:]]*$')"
+fi
+inrun=$(awk '
+    { match($0, /^ */); ind = RLENGTH }
+    inrun && ($0 ~ /^[[:space:]]*$/ || ind > runind) { if (index($0, "${{")) print NR; next }
+    { inrun = 0 }
+    $0 ~ /^[[:space:]]*(- )?run:/ { inrun = 1; runind = ind; if (index($0, "${{")) print NR }
+' "$wf")
+[ -z "$inrun" ] && ok "no \${{ inside run: text" || bad "no \${{ inside run: text (lines: $inrun)"
+
+# The token: one env entry, in the checkout step, used only there, never echoed.
+range=$(awk '/^      - name:/{n++; if (n==1) s=NR; else if (n==2) e=NR} END{print s, (e ? e : NR+1)}' "$wf")
+cs=${range% *}
+ce=${range#* }
+tokl=$(grep -nE 'github\.token|secrets\.' "$wf" | cut -d: -f1)
+if [ "$(printf '%s\n' "$tokl" | grep -c .)" = 1 ] && [ "$tokl" -gt "$cs" ] && [ "$tokl" -lt "$ce" ] && sed -n "${tokl}p" "$wf" | grep -Eq '^[[:space:]]+JOB_TOKEN: \$\{\{ github\.token \}\}[[:space:]]*$'; then
+    ok "github.token appears exactly once, as JOB_TOKEN in the checkout step"
+else
+    bad "github.token appears exactly once, as JOB_TOKEN in the checkout step (lines: $tokl; step $cs-$ce)"
+fi
+outside=$(grep -n 'JOB_TOKEN' "$wf" | cut -d: -f1 | awk -v s="$cs" -v e="$ce" '$1<=s || $1>=e')
+[ -z "$outside" ] && ok "JOB_TOKEN used only in the checkout step" || bad "JOB_TOKEN used only in the checkout step (lines: $outside)"
+check "no echo of the token or the auth header" lacks '(^|[^a-z])echo[^|]*(JOB_TOKEN|\$auth|GIT_CONFIG_VALUE)'
 
 [ "$failed" = 0 ] && echo "test-gitea-workflow: all checks passed" || echo "test-gitea-workflow: FAILED"
 exit "$failed"
