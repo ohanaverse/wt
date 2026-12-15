@@ -1,0 +1,52 @@
+name: pre-pr
+
+# The merge gate: `bin/pre-pr`, in a fresh macOS VM clone per job. No external action runs here
+# (the VM has no node and an action would download third-party code), and the PR-target trigger
+# variant is deliberately absent so a PR never runs with the base repository's token privileges.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: macos-tart
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the commit
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q .
+          git remote add origin "$SERVER_URL/$REPO"
+          # The token goes to git through the environment, never argv, and is not echoed.
+          auth=$(printf 'x-access-token:%s' "$JOB_TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+          git fetch -q --depth=1 origin "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='checked out %H'
+      - name: Tool versions
+        run: |
+          go version
+          uv --version
+          shellcheck --version
+          shfmt --version
+      - name: Go toolchain matches wt/go.mod
+        run: |
+          want="go$(awk '$1=="go"{print $2}' wt/go.mod)"
+          have=$(go env GOVERSION)
+          if [ "$have" != "$want" ]; then
+            echo "go toolchain is $have, wt/go.mod wants $want" >&2
+            exit 1
+          fi
+          echo "go toolchain $have matches wt/go.mod"
+      - name: pre-pr
+        run: bin/pre-pr </dev/null

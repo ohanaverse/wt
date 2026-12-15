@@ -1,0 +1,79 @@
+#!/bin/bash
+# test-gitea-workflow — structural check of the Gitea Actions gate, grep only (no yq, no python).
+#
+# Asserts that .gitea/workflows/pre-pr.yml is the only workflow, runs on the macos-tart label with
+# a 30-minute timeout, triggers on pull_request (opened, synchronize, reopened), push to main and
+# workflow_dispatch and never on pull_request_target, uses no external action, runs
+# `bin/pre-pr </dev/null`, guards the Go version against wt/go.mod, mentions the job token only
+# as an env entry, and that .github/workflows holds no workflow any more.
+#
+# Usage:
+#   test-gitea-workflow [--root DIR]   # DIR defaults to the repo root derived from this script
+#   Exit 0 all checks pass, 1 one or more failed (every failure is printed), 2 bad usage.
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --root)
+            [ $# -ge 2 ] || { echo "usage: test-gitea-workflow [--root DIR]" >&2; exit 2; }
+            root=$2
+            shift 2
+            ;;
+        *) echo "usage: test-gitea-workflow [--root DIR]" >&2; exit 2 ;;
+    esac
+done
+
+wf=$root/.gitea/workflows/pre-pr.yml
+failed=0
+
+ok() { echo "ok:   $*"; }
+bad() { echo "FAIL: $*"; failed=1; }
+# check DESCRIPTION CMD...: CMD is run quietly; success is ok, failure is FAIL.
+check() {
+    local d=$1
+    shift
+    if "$@" > /dev/null 2>&1; then ok "$d"; else bad "$d"; fi
+}
+has() { grep -Eq -- "$1" "$wf"; }
+lacks() { ! grep -Eq -- "$1" "$wf"; }
+
+# Every file this test reads must exist.
+for f in .gitea/workflows/pre-pr.yml wt/go.mod bin/pre-pr; do
+    check "reads $f: exists" test -f "$root/$f"
+done
+if [ ! -f "$wf" ]; then
+    echo "test-gitea-workflow: no workflow, nothing more to check"
+    exit 1
+fi
+
+n=$(find "$root/.gitea/workflows" -type f | wc -l | tr -d ' ')
+[ "$n" = 1 ] && ok "pre-pr.yml is the only file under .gitea/workflows" || bad "expected exactly one file under .gitea/workflows, found $n"
+
+if [ -d "$root/.github/workflows" ] && [ -n "$(find "$root/.github/workflows" -type f \( -name '*.yml' -o -name '*.yaml' \))" ]; then
+    bad ".github/workflows still holds a workflow"
+else
+    ok ".github/workflows holds no *.yml or *.yaml"
+fi
+
+check "runs-on: macos-tart" has '^[[:space:]]+runs-on: macos-tart[[:space:]]*$'
+check "timeout-minutes: 30" has '^[[:space:]]+timeout-minutes: 30[[:space:]]*$'
+check "trigger pull_request" has '^  pull_request:'
+check "pull_request types opened, synchronize, reopened" has 'types: \[opened, synchronize, reopened\]'
+check "trigger push on main" has '^  push:'
+check "push branches: [main]" has 'branches: \[main\]'
+check "trigger workflow_dispatch" has '^  workflow_dispatch:'
+check "no pull_request_target" lacks 'pull_request_target'
+check "no uses: anywhere (no external action)" lacks 'uses:'
+check "invokes bin/pre-pr with stdin from /dev/null" has 'bin/pre-pr </dev/null'
+check "Go version guard reads wt/go.mod" has 'wt/go.mod'
+check "Go version guard compares go env GOVERSION" has 'go env GOVERSION'
+check "no untrusted PR fields (head_ref, pull_request.title/body)" lacks 'head_ref|pull_request\.(title|body)|head\.ref'
+
+# The job token (and any secret) may appear only as the value of an env entry: a line that is
+# KEY: ${{ ... }} with KEY upper-case, never in run: text or an echo.
+tok=$(grep -nE 'github\.token|secrets\.' "$wf" | grep -vE '^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: "?\$\{\{ *(github\.token|secrets\.[A-Za-z0-9_]+) *\}\}"?[[:space:]]*$')
+if [ -z "$tok" ]; then ok "token/secrets referenced only as env entries"; else bad "token/secrets outside an env entry: $tok"; fi
+check "no set -x (would echo the token header)" lacks 'set -[a-z]*x'
+
+[ "$failed" = 0 ] && echo "test-gitea-workflow: all checks passed" || echo "test-gitea-workflow: FAILED"
+exit "$failed"

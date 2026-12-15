@@ -1,0 +1,86 @@
+#!/bin/bash
+# test-test-gitea-workflow — mutation cases for bin/test-gitea-workflow.
+#
+# Copies the files the structural test reads into a scratch tree, applies one mutation per case
+# and expects the test to exit non-zero; the unmutated copy must pass. Run it in the repo; it
+# never changes the real tree.
+#
+# Usage:
+#   test-test-gitea-workflow   # exit 0 all cases behave, 1 a case did not
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+t=$root/bin/test-gitea-workflow
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-test-gitea-workflow.XXXXXX") || exit 1
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+
+# fresh DIR: a scratch tree with copies of what the test reads.
+fresh() {
+    rm -rf "$1"
+    mkdir -p "$1/.gitea/workflows" "$1/wt" "$1/bin"
+    cp "$root/.gitea/workflows/pre-pr.yml" "$1/.gitea/workflows/" 2> /dev/null
+    cp "$root/wt/go.mod" "$1/wt/" 2> /dev/null
+    cp "$root/bin/pre-pr" "$1/bin/" 2> /dev/null
+}
+
+# expect_fail NAME: run the test against $d, which must exit non-zero.
+expect_fail() {
+    if "$t" --root "$d" > /dev/null 2>&1; then
+        echo "FAIL: case '$1': the test passed a broken tree"
+        failed=1
+    else
+        echo "ok:   case '$1' rejected"
+    fi
+}
+wf() { echo "$d/.gitea/workflows/pre-pr.yml"; }
+
+d=$scratch/clean
+fresh "$d"
+if "$t" --root "$d" > /dev/null 2>&1; then echo "ok:   clean copy passes"; else
+    echo "FAIL: clean copy rejected"
+    failed=1
+fi
+
+d=$scratch/uses
+fresh "$d"
+printf '      - uses: actions/checkout@v4\n' >> "$(wf)"
+expect_fail "added uses: line"
+
+d=$scratch/nopre
+fresh "$d"
+sed -i.bak 's|bin/pre-pr||g' "$(wf)"
+expect_fail "bin/pre-pr removed from the workflow"
+
+d=$scratch/label
+fresh "$d"
+sed -i.bak 's|runs-on: macos-tart|runs-on: macos-latest|' "$(wf)"
+expect_fail "wrong runs-on label"
+
+d=$scratch/ghwf
+fresh "$d"
+mkdir -p "$d/.github/workflows"
+echo 'name: x' > "$d/.github/workflows/x.yml"
+expect_fail "surviving .github/workflows/x.yml"
+
+d=$scratch/prt
+fresh "$d"
+sed -i.bak 's|^  workflow_dispatch:|  pull_request_target:\n  workflow_dispatch:|' "$(wf)"
+expect_fail "pull_request_target added"
+
+d=$scratch/devnull
+fresh "$d"
+sed -i.bak 's|</dev/null||' "$(wf)"
+expect_fail "</dev/null removed"
+
+d=$scratch/token
+fresh "$d"
+sed -i.bak 's|^\(  *\)- name: Print tool versions|\1- name: leak\n\1  run: echo ${{ github.token }}\n&|' "$(wf)"
+expect_fail "token inside run text"
+
+d=$scratch/missing
+fresh "$d"
+rm "$d/wt/go.mod"
+expect_fail "wt/go.mod missing"
+
+[ "$failed" = 0 ] && echo "test-test-gitea-workflow: all cases behave" || echo "test-test-gitea-workflow: FAILED"
+exit "$failed"
