@@ -29,8 +29,8 @@
 #     model_name/location/fetch/draft only; ignores [[aliases]])
 #
 # The point of this file is that changing a field here without updating
-# every test listed above should make each of their CI jobs (wt-ci,
-# llmbench-ci) fail in the same PR.
+# every test listed above should make the pre-pr gate fail in the
+# same PR.
 
 [[providers]]
 id = "ollama"
