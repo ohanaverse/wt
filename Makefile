@@ -141,7 +141,7 @@ format-check:           # Check formatting without modifying
 	shfmt -d -i 2 -ci $(SRCDIR)/*-wt scripts/agents-smoke.sh
 
 go-format-check:        # Fail if any Go file is not gofmt-clean
-	@unformatted=$$(gofmt -l .); \
+	@unformatted=$$(gofmt -l .) || { echo "gofmt failed (is it installed and on PATH?)"; exit 1; }; \
 	if [ -n "$$unformatted" ]; then \
 		echo "gofmt: these files need formatting (run 'make format'):"; \
 		echo "$$unformatted"; \

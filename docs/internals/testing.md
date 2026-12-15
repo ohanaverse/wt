@@ -43,7 +43,7 @@ go test ./...                        # all Go tests
 go test ./internal/worktree -v       # verbose, one package
 go test ./internal/agents -run TestOpenCodeOllamaPrefix -v   # one test
 go vet ./...                         # static analysis
-make check                           # shellcheck + shfmt check + go-format-check (gofmt -l gate wt-ci runs); `make format` writes both
+make check                           # shellcheck + shfmt check + go-format-check (gofmt -l gate `bin/pre-pr` runs); `make format` writes both
 ```
 
 From the monorepo root, `make test-all` runs the CI-equivalent sweep (root lint + llmbench + wt build/vet/test).
