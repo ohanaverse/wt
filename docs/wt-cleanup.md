@@ -108,14 +108,27 @@ proven by any rung — including `changes-in-base`, how a squash merge reads
 even after the base later edited the same file — needs no typed phrase:
 `wt remove --yes`, or `y` when every item is proven, removes it directly.
 
+On a Gitea or Forgejo origin the lookup reads the server's REST API instead of
+`gh`. It authenticates with the git credential helper (https only), or with
+`WT_GITEA_TOKEN`, which is sent only to the server `WT_GITEA_URL` names: set
+both to use a token. `WT_GITEA_URL` also covers a server not at the remote host
+on https. It applies to an origin on the same host name, or to any origin with
+`WT_FORGE=gitea`. A host counts as not Gitea only when it clearly says so (for
+example a 404 for `/api/v1/version`). One that does not answer, errors or asks
+for a sign-in reads as an unknown lookup, and so does an ssh alias or a git
+host with no web server: `WT_FORGE=none` turns the lookups off for those.
+`WT_FORGE=gitea` skips the detection; `github` only stops the Gitea probe (the
+`gh` lookup still needs a github.com origin).
+The rest of this page reads the same for both.
+
 An unknown PR lookup (`gh` missing, signed out or offline, or the lookup
 failed) floors a row below proven, with `?` in its `PR#` column, because a
 merged PR is
 part of the proof. The exception is a repository whose `origin` is not on
-GitHub: the lookup does not apply there (an origin wt does not recognise as
-github.com, such as an ssh host alias, an `insteadOf` short form or GitHub
+GitHub or Gitea: the lookup does not apply there (an origin wt does not recognise as
+github.com or a Gitea server, such as an ssh host alias, an `insteadOf` short form or GitHub
 Enterprise, counts as having no pull requests), so it floors nothing and shows no
-tag or `needs gh` wording on any row. An `origin` branch there is still never
+tag or `needs PR lookup` wording on any row. An `origin` branch there is still never
 proven by a PR: its row reads `not_checked` (no pull request is checked) and
 stays less sure or worse.
 
@@ -360,7 +373,7 @@ items will be removed and how many need force or `-D`, and how many are not
 on screen. The list does not fetch when it opens, so without a fetch this run
 (`--fetch`, or the list's `F`) an `origin` row is never proven. These
 fetch reasons appear only where pull requests are checked (a
-GitHub-recognised origin); a non-GitHub origin's rows read `not_checked`
+GitHub or Gitea origin); any other origin's rows read `not_checked`
 (above) and never name the fetch state. With no fetch
 flags its reason says `origin was not refreshed in this list` (it names no
 flag, since you passed none) and the header says
@@ -868,7 +881,7 @@ the rules are narrower than for a local branch:
   gone because someone else deleted it while wt's own push failed (nothing is
   recorded as deleted by wt and no restore line is printed). The JSON `branch_tip` and the printed restore line
   (`git push origin <sha>:refs/heads/<n>`) are present whenever the ref may be
-  gone; GitHub's "Restore branch" button on the merged PR also works. Your
+  gone; the merged PR's page may also offer "Restore branch". Your
   clone keeps the commit only until `git gc`.
 - A same-named local branch and its worktree are not touched; a warning names
   a local branch that tracked it.

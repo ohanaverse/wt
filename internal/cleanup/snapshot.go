@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ohanaverse/local-ai-setup/wt/internal/forge"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/rootclaim"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
 	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
@@ -184,8 +185,8 @@ type Snapshot struct {
 	// hand-built Snapshot has neither flag and keeps the older behavior.
 	PRsSkipped bool
 	// PRNotApplicable is true when the repository has no known own
-	// repository (origin is not on GitHub): there is no PR lookup to fail, so
-	// no row reads "?", "PR lookup failed" or "needs gh" in its PR# column.
+	// repository (origin is not on GitHub or Gitea): there is no PR lookup to fail, so
+	// no row reads "?", "PR lookup failed" or "needs PR lookup" in its PR# column.
 	PRNotApplicable bool
 	// Claims are every live claim recorded in this repository's wt-sessions
 	// (sessionclaim.Holders, read only: one Claim per holding session, the
@@ -333,11 +334,11 @@ func FillDetails(g Git, s Snapshot, in GatherInputs) (Snapshot, error) {
 
 	s.OwnRepo = in.OwnRepo
 	if s.OwnRepo == "" {
-		s.OwnRepo = ownRepoFromURL(originURL(g))
+		s.OwnRepo = forgeRepo(originURL(g))
 	}
 	s.PRNotApplicable = s.OwnRepo == ""
 	if in.SkipPRs {
-		// With no own repository (origin is not on GitHub) no PR can exist:
+		// With no own repository (origin is not on GitHub or Gitea) no PR can exist:
 		// PR state is not applicable, so nothing is pending.
 		s.PRsSkipped = s.OwnRepo != ""
 		return s, nil
@@ -365,6 +366,7 @@ func Gather(g Git, in GatherInputs) (Snapshot, error) {
 // askPRs runs the gh lookups (PRs, the merge-commit checks, BasePRs) and
 // marks the snapshot as asked.
 func (s *Snapshot) askPRs(g Git, in GatherInputs) {
+	forge.Flush() // a gather or a refresh asks the server again
 	s.PRs = LookupPRs(g.Dir, s.branchNames(), s.OwnRepo, in.Parallel, in)
 	s.checkMerges(g)
 	// The live "who targets this branch" query is gh's to answer: with no
@@ -898,11 +900,29 @@ func originURL(g Git) string {
 }
 
 // OwnRepoOf is the owner/repo of dir's origin remote when it is on github.com
+// or a Gitea server
 // (the form LookupPRs filters head repositories by), through the package's git
 // runner; "" means not applicable: no origin, a non-GitHub host, or a git that
 // cannot answer. It is read-only.
 func OwnRepoOf(dir string) string {
-	return ownRepoFromURL(originURL(Git{Dir: dir, Timeout: 5 * time.Second}))
+	return forgeRepo(originURL(Git{Dir: dir, Timeout: 5 * time.Second}))
+}
+
+// forgeOf is the forge dir's origin lives on (GitHub, Gitea, or neither).
+func forgeOf(dir string) forge.Remote {
+	return forge.Detect(originURL(Git{Dir: dir, Timeout: 5 * time.Second}))
+}
+
+// forgeRepo is owner/repo of a remote URL on GitHub or on a Gitea server
+// (internal/forge); "" for any other host, which makes PR state not applicable.
+func forgeRepo(url string) string {
+	if os.Getenv("WT_FORGE") != "" {
+		return forge.Detect(url).OwnRepo()
+	}
+	if r := ownRepoFromURL(url); r != "" {
+		return r
+	}
+	return forge.Detect(url).OwnRepo()
 }
 
 var githubURL = regexp.MustCompile(`^(?:https?://(?:[^@/]+@)?github\.com/|ssh://git@github\.com(?::\d+)?/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)

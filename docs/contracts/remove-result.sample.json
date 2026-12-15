@@ -158,7 +158,7 @@
       "worktree": "not_requested",
       "branch": "deleted",
       "reason": "origin/old-spike (was 7a1b2c3d4e5f60718293a4b5c6d7e8f901234567) deleted; restore: git push origin 7a1b2c3d4e5f60718293a4b5c6d7e8f901234567:refs/heads/old-spike",
-      "warnings": ["GitHub's 'Restore branch' button on the merged PR also brings it back", "your clone keeps the commit until git gc prunes it"],
+      "warnings": ["the merged PR's page may also offer 'Restore branch'", "your clone keeps the commit until git gc prunes it"],
       "losses": [],
       "branch_tip": "7a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
     }

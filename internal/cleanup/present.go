@@ -130,7 +130,7 @@ var reasonWording = map[string]string{
 	ReasonPRUnknown:             "PR lookup failed",
 	ReasonPRMergeUnknown:        "could not check the merged PR against the base",
 	ReasonUnpushedUnknown:       "could not count unpushed commits",
-	ReasonCannotVerify:          "needs gh",
+	ReasonCannotVerify:          "needs PR lookup",
 	ReasonNotChecked:            notCheckedDetail,
 	ReasonUnpushed:              "unpushed commits",
 	ReasonNetZeroUnpushed:       "commits that undo each other exist only on this machine",
@@ -284,7 +284,7 @@ func RowText(rep Report, row Row) string {
 		}
 		detail := r.Detail
 		if IsOriginFetchReason(r) {
-			// Not about gh: its own words, with no "needs gh" label.
+			// Not about gh: its own words, with no "needs PR lookup" label.
 			parts = append(parts, detail)
 			continue
 		}
@@ -483,7 +483,7 @@ func HeaderLines(r Report, now time.Time) []string {
 
 	switch {
 	case r.PRNotApplicable:
-		lines = append(lines, "gh:    origin is not on GitHub; no PR evidence")
+		lines = append(lines, "gh:    origin is not on GitHub or Gitea; no PR evidence")
 		return append(lines, NoteLines(r)...)
 	}
 	switch r.GH {

@@ -668,7 +668,7 @@ func TestOnlyOriginRemoteRowsAreTagged(t *testing.T) {
 // TestNonGitHubOriginHasNoPRWordingOnAnyRowKind: with no own repository (origin
 // is a bare path) there is no PR lookup to fail. An unmerged worktree row and a
 // remote-only origin row carry no pr_unknown / cannot_verify, no PR tag and no
-// "needs gh" wording. The remote row is still less_sure, for the non-PR reason
+// "needs PR lookup" wording. The remote row is still less_sure, for the non-PR reason
 // that nothing checks a pull request for it (not_checked): never proven.
 func TestNonGitHubOriginHasNoPRWordingOnAnyRowKind(t *testing.T) {
 	f := newFixture(t)
@@ -690,7 +690,7 @@ func TestNonGitHubOriginHasNoPRWordingOnAnyRowKind(t *testing.T) {
 			if row.PRUnknown || hasReason(row, ReasonPRUnknown) || hasReason(row, ReasonCannotVerify) {
 				t.Errorf("skip=%v %s %s: PR failure state on a non-GitHub origin: %+v", skip, row.Kind, row.Name, row.Reasons)
 			}
-			if txt := RowText(rep, row); strings.Contains(txt, "needs gh") || strings.Contains(txt, "PR lookup failed") {
+			if txt := RowText(rep, row); strings.Contains(txt, "needs PR lookup") || strings.Contains(txt, "PR lookup failed") {
 				t.Errorf("skip=%v %s: misleading wording %q", skip, row.Name, txt)
 			}
 		}

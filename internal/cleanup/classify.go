@@ -1015,7 +1015,7 @@ func (c *classifier) remoteRow(rf RefFact) Row {
 	// nor has a lookup of its own (nothing asks gh about upstream/foo), so
 	// it is judged on git's proofs, and its PR state is unknown (below).
 	origin := rf.Remote == "origin"
-	// With no own repository (origin is not on GitHub) there are no pull
+	// With no own repository (origin is not on GitHub or Gitea) there are no pull
 	// requests to look up, so origin's row has no lookup to fail either: it is
 	// judged on git's proofs like another remote's, and no origin-only check
 	// (gh answers, the origin fetch, the open PRs that target it) applies.
@@ -1105,7 +1105,7 @@ const originFetchPrefix = "origin was not "
 
 // IsOriginFetchReason is whether r is the origin-fetch cannot_verify reason
 // (originFetchProblem), which is about the fetch, not gh: the text view shows
-// it without the "needs gh" label and keeps it out of the gh header line.
+// it without the "needs PR lookup" label and keeps it out of the gh header line.
 func IsOriginFetchReason(r Reason) bool {
 	return r.Code == ReasonCannotVerify && strings.HasPrefix(r.Detail, originFetchPrefix)
 }

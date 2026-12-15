@@ -295,7 +295,7 @@ func (e Engine) remoteAct(it Item, g gated, dry bool) (Outcome, []string) {
 	case !still:
 		o.Branch = BrDeleted
 		o.SetReason(fmt.Sprintf("origin/%s (was %s) deleted; restore: %s", name, sha, restore))
-		o.AddWarning("GitHub's 'Restore branch' button on the merged PR also brings it back")
+		o.AddWarning("the merged PR's page may also offer 'Restore branch'")
 		if timedOut {
 			o.AddWarning("the push timed out, but origin no longer has the branch")
 		}

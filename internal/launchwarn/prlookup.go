@@ -22,7 +22,7 @@ const PRBudget = prBudget
 // about to start in (--root, -W, --cwd). The picker never uses it: its rows
 // carry PR facts already (FromRow). Design (#585, recorded here): read-only,
 // started early, waited for at most the budget at confirmLaunch time; gh
-// missing or failing, a non-github.com origin, a slow answer, or an answer
+// missing or failing, an origin on neither GitHub nor Gitea, a slow answer, or an answer
 // that is not provably this branch's PR all mean no warning — the lookup
 // never delays a launch past the budget, blocks it or errors it.
 type PRLookup struct {
@@ -37,7 +37,7 @@ type prAnswer struct {
 // StartPRLookup starts the lookup for branch in dir and returns at once. list
 // is the gh seam (the per-call hook, as cleanup.GatherInputs.PRList); nil is
 // the real gh. A branch that is empty or the default branch, or a directory
-// whose origin is not on github.com, skips the lookup: the returned handle
+// whose origin is on neither GitHub nor Gitea, skips the lookup: the handle
 // resolves to "unknown" immediately. A nil *PRLookup is a skipped one.
 func StartPRLookup(dir, branch string, list func(dir, branch string) ([]byte, error)) *PRLookup {
 	if branch == "" || branch == "(detached)" || dir == "" {

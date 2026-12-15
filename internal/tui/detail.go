@@ -359,7 +359,7 @@ func detailBlock(rep cleanup.Report, row cleanup.Row, d *rowDetail, th themes.Th
 	if row.Kind == cleanup.KindRemote {
 		note := "note: deleting an origin branch is visible to everyone with access to the repository; it is restored by pushing its commit back (git push origin <sha>:refs/heads/<name>)"
 		if row.PR != nil {
-			note += ", or from its merged PR on GitHub"
+			note += ", or from its merged PR's page, where offered"
 		}
 		say(note + ".")
 	}

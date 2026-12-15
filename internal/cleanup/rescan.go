@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/ohanaverse/local-ai-setup/wt/internal/forge"
 )
 
 // ErrTargetGone means the rescanned target no longer exists: its worktree is
@@ -185,6 +187,7 @@ func Rescan(g Git, prior Snapshot, in GatherInputs, o Options, t Target) (Row, e
 		// branch only, both who has it as a head and who targets it. The
 		// maps are copied; the prior snapshot is never written.
 		name := mini.Remotes[0].Name
+		forge.Flush() // live: not the listing the gather just cached
 		s.PRs = maps.Clone(prior.PRs)
 		if s.PRs == nil {
 			s.PRs = map[string]PRResult{}

@@ -174,7 +174,7 @@ func TestRowTextSentences(t *testing.T) {
 		t.Errorf("ancestor = %q", got)
 	}
 	u := Row{Reasons: []Reason{{Code: ReasonUnpushed, Detail: "4 commits on no remote-tracking ref"}, {Code: ReasonCannotVerify, Detail: "gh answered for no branch"}}}
-	if got := RowText(rep, u); got != "4 commits on no remote-tracking ref; needs gh (gh answered for no branch)" {
+	if got := RowText(rep, u); got != "4 commits on no remote-tracking ref; needs PR lookup (gh answered for no branch)" {
 		t.Errorf("unique = %q", got)
 	}
 }
@@ -260,7 +260,7 @@ func TestRowTextShortPRDetailWhenGHUnavailable(t *testing.T) {
 		{Code: ReasonCannotVerify, Detail: "gh pr list: exit status 4: To get started with GitHub CLI"},
 	}}
 	rep := Report{Base: Base{Ref: "origin/main"}, GH: GHUnavailable}
-	if got, want := RowText(rep, row), "PR lookup failed; needs gh (PR lookup failed)"; got != want {
+	if got, want := RowText(rep, row), "PR lookup failed; needs PR lookup (PR lookup failed)"; got != want {
 		t.Errorf("unavailable: RowText = %q, want %q", got, want)
 	}
 	rep.GH = GHPartial
@@ -433,7 +433,7 @@ func names(rows []Row) []string {
 
 // TestRowTextDropsRepeatedReasonWording pins that one sentence never says the
 // same thing twice: several PR-lookup reasons (one per lookup that failed)
-// read as one "needs gh (PR lookup failed)".
+// read as one "needs PR lookup (PR lookup failed)".
 func TestRowTextDropsRepeatedReasonWording(t *testing.T) {
 	row := Row{Kind: KindRemote, Name: "origin/x", Reasons: []Reason{
 		{Code: ReasonCannotVerify, Detail: "gh exited 1"},
@@ -441,8 +441,8 @@ func TestRowTextDropsRepeatedReasonWording(t *testing.T) {
 		{Code: ReasonCannotVerify, Detail: "gh exited 1"},
 	}}
 	got := RowText(Report{GH: GHUnavailable}, row)
-	if n := strings.Count(got, "needs gh"); n != 1 {
-		t.Errorf("%q says needs gh %d times, want once", got, n)
+	if n := strings.Count(got, "needs PR lookup"); n != 1 {
+		t.Errorf("%q says needs PR lookup %d times, want once", got, n)
 	}
 }
 

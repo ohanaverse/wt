@@ -152,11 +152,11 @@ func TestNotCheckedRowIsNotAGHProblem(t *testing.T) {
 }
 
 // TestHeaderNonGitHubOriginDoesNotBlameGH: with no own repository the header
-// says origin is not on GitHub, not that gh is unavailable.
+// says origin is not on GitHub or Gitea, not that gh is unavailable.
 func TestHeaderNonGitHubOriginDoesNotBlameGH(t *testing.T) {
 	r := ghDownReport()
 	r.PRNotApplicable = true
-	if got, want := ghLine(t, r), "gh:    origin is not on GitHub; no PR evidence"; got != want {
+	if got, want := ghLine(t, r), "gh:    origin is not on GitHub or Gitea; no PR evidence"; got != want {
 		t.Errorf("header = %q, want %q", got, want)
 	}
 }
