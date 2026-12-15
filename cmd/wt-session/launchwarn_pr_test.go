@@ -3,9 +3,15 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+// ghWord matches the word gh, not the letters g and h inside another word:
+// the launch note names a temp directory, and a machine's per-user temp path
+// can hold "gh" by chance (/var/folders/.../32ghh4.../T).
+var ghWord = regexp.MustCompile(`\bgh\b`)
 
 // mergedPRList is a gh hook answering one MERGED PR #n whose head is head.
 func mergedPRList(n int, head string) func(string, string) ([]byte, error) {
@@ -77,7 +83,7 @@ func TestFlagLaunchIgnoresAFailingGh(t *testing.T) {
 	if res.err != nil || res.agentDir != linked {
 		t.Fatalf("err=%v agentDir=%q; want a launch in %s", res.err, res.agentDir, linked)
 	}
-	if strings.Contains(notes.String(), "PR #") || strings.Contains(notes.String(), "gh") {
+	if strings.Contains(notes.String(), "PR #") || ghWord.MatchString(notes.String()) {
 		t.Errorf("output %q carries a PR line for a failed lookup", notes.String())
 	}
 }
