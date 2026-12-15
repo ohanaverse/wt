@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -176,7 +177,7 @@ func TestRestartExit2WhenNewServerNeverAnswers(t *testing.T) {
 	if !strings.Contains(err.Error(), "still shutting down") {
 		t.Errorf("err = %q, want it to say the old server is still shutting down", err)
 	}
-	if !strings.Contains(stderr, "wt-model: note: to restart it by hand: launchctl kickstart -k gui/501/local.wt-model.serve") {
+	if want := fmt.Sprintf("wt-model: note: to restart it by hand: launchctl kickstart -k gui/%d/local.wt-model.serve", os.Getuid()); !strings.Contains(stderr, want) {
 		t.Errorf("stderr = %q, want the by-hand restart note", stderr)
 	}
 	if strings.Contains(stderr, serviceSentinel) {

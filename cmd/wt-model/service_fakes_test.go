@@ -274,8 +274,13 @@ type fakeServiceHost struct {
 func (x fakeServiceHost) Home() (string, error)  { return x.f.home, nil }
 func (x fakeServiceHost) Getenv(k string) string { return x.f.env[k] }
 func (x fakeServiceHost) GOOS() string           { return "darwin" }
-func (x fakeServiceHost) UID() int               { return 501 }
-func (x fakeServiceHost) Now() time.Time         { return x.f.now }
+
+// UID is the running user's, not a fixed 501: the token tests write real
+// files, and a token file is trusted only when its owner is the host's UID,
+// so a fixed value fails on every machine whose user is not 501 (a CI guest
+// account, for one).
+func (x fakeServiceHost) UID() int       { return os.Getuid() }
+func (x fakeServiceHost) Now() time.Time { return x.f.now }
 func (x fakeServiceHost) Sleep(ctx context.Context, d time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
