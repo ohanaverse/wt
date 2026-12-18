@@ -125,7 +125,7 @@ func TestEveryGoroutineWaitingPackageIsInTheSingleP(t *testing.T) {
 			}
 			continue
 		}
-		t.Errorf("%s: its tests wait on a goroutine or timer (%s) but it is not in SINGLE_P_PKGS; add ./%s to SINGLE_P_PKGS in wt/Makefile", dir, found[dir], dir)
+		t.Errorf("%s: its tests wait on a goroutine or timer (%s) but it is not in SINGLE_P_PKGS; add ./%s to SINGLE_P_PKGS in Makefile", dir, found[dir], dir)
 	}
 
 	// The scan must still see the packages known to wait.

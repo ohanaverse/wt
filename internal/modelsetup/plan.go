@@ -249,7 +249,7 @@ func reason(fact, wayOut string) string { return modelmode.Reason(fact, wayOut) 
 
 // litellmSetupPage is the LiteLLM setup page the LiteLLM refusals and notes
 // point at.
-const litellmSetupPage = "docs/litellm-setup.md"
+const litellmSetupPage = "https://github.com/ohanaverse/wt/blob/main/docs/litellm-setup.md"
 
 // DefaultLiteLLMPort is the proxy's port when its plist names none.
 const DefaultLiteLLMPort = 4000

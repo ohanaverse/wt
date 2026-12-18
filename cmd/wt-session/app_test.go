@@ -232,7 +232,7 @@ default = 3
 // a config with no legacy key prints nothing, and a legacy `[launch]
 // exit_prompt` gets exactly one note naming it per call. Once per process
 // holds because newApp runs once per process (rootCmd), not because of state
-// here (wt/CLAUDE.md: no package-global seams).
+// here (CLAUDE.md: no package-global seams).
 func TestWarnIgnoredLaunchKeysNamesTheKeyOnce(t *testing.T) {
 	var buf bytes.Buffer
 	warnIgnoredLaunchKeys(&buf, &config.Config{})

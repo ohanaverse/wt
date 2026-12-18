@@ -132,13 +132,13 @@ Quick reference (homepage, GitHub, install): [supported-agents.md](supported-age
 
 | Agent | File | Verification status |
 |---|---|---|
-| Claude Code | [claude-wt.md](claude-wt.md) | Verified on this machine, 2026-06-01 |
-| OpenAI Codex CLI | [codex-wt.md](codex-wt.md) | Convention only (used on other machines) |
-| GitHub Copilot CLI | [copilot-wt.md](copilot-wt.md) | Convention only (not installed on this machine) |
-| pi-coding-agent | [pi-wt.md](pi-wt.md) | Verified on this machine, 2026-06-01 — includes corporate LiteLLM worked example |
-| Antigravity CLI | [agy-wt.md](agy-wt.md) | Convention only (not installed on this machine) |
-| OpenCode | [opencode-wt.md](opencode-wt.md) | Verified on this machine, 2026-09-02 |
-| Shell command | [shell-wt.md](shell-wt.md) | Verified on this machine, 2026-07-22 |
+| Claude Code | [claude-wt.md](claude-wt.md) | Verified 2026-06-01 |
+| OpenAI Codex CLI | [codex-wt.md](codex-wt.md) | Convention only |
+| GitHub Copilot CLI | [copilot-wt.md](copilot-wt.md) | Convention only |
+| pi-coding-agent | [pi-wt.md](pi-wt.md) | Verified 2026-06-01 |
+| Antigravity CLI | [agy-wt.md](agy-wt.md) | Convention only |
+| OpenCode | [opencode-wt.md](opencode-wt.md) | Verified 2026-09-02 |
+| Shell command | [shell-wt.md](shell-wt.md) | Verified 2026-07-22 |
 
 Claude Code can also be launched with a **slot profile**, which maps each of
 its model slots to a registry model in one launch: [slot-profiles.md](slot-profiles.md).
@@ -147,7 +147,7 @@ Automatic launch profiles, which adjust a single-model launch, are in
 
 ## Verification convention
 
-Each per-agent file ends with a "Verified on this machine" section. Verified files carry a `Verified on this machine, YYYY-MM-DD` stamp inside that section; convention-only files state non-verification explicitly. Re-verifying a file is a single-file edit, not a rename.
+Each per-agent file ends with a "Verification" section. Verified files carry a `Verified YYYY-MM-DD` stamp inside that section; convention-only files state non-verification explicitly. Re-verifying a file is a single-file edit, not a rename.
 
 ## Common launcher flags
 

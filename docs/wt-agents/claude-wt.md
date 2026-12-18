@@ -234,11 +234,6 @@ mtplx refused some of Claude Code's 30–41k-token requests with HTTP 507
 
 Claude natively supports `@path` imports in `CLAUDE.md`. When Claude reads `CLAUDE.md`, it automatically expands the `@AGENTS.md` import. Users can add Claude-specific instructions below the import.
 
-## Verified on this machine
+## Verification
 
-**Verified on this machine, 2026-06-01.**
-
-- **Binary:** `~/.local/bin/claude`.
-- **Home directory:** `~/.claude/` exists with `CLAUDE.md`, `settings.json`, `hooks/`, `skills/`, `plugins/`, `sessions/`, and additional subdirectories (`backups/`, `bin/`, `cache/`, `debug/`, `docs/`, `downloads/`, `file-history/`, `history.jsonl`, `ide/`, `memory/`, `plans/`, `projects/`, `security/`, `session-env/`).
-- **OAuth state:** `~/.claude.json` exists. Internals are an OAuth-token cache; treat as opaque.
-- **No credential wrapper.** `claude-wt`'s `exec claude …` works directly against the installed `claude` binary; no equivalent to pi's `pi-wrapper.sh` is needed in this deployment.
+**Verified 2026-06-01.** The binary is found on `PATH` (for example `~/.local/bin/claude`); Claude Code keeps its state under `~/.claude/` (`settings.json`, `CLAUDE.md`, `skills/`, `projects/` and others) and its login in `~/.claude.json`, which wt treats as opaque. `claude-wt` execs `claude` directly: no credential wrapper is needed.

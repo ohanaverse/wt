@@ -10,7 +10,7 @@
 npm install -g @mariozechner/pi-coding-agent
 ```
 
-This installs the `pi` binary globally. The `pi-wt` file in this repo is a shim that forwards to `wt --agent pi`. Install `pi-wt` itself by copying `bin/pi-wt` (and the rest of `bin/`) into `~/.local/bin/`. The launcher verifies models against `~/.pi/agent/models.json` using native Go JSON parsing (no `jq` dependency).
+This installs the `pi` binary globally. The `pi-wt` file in this repo is a shim that forwards to `wt --agent pi`; `make install` (or `install.sh`, [deployment.md](../deployment.md#install-the-wt-client-without-the-repo)) puts it in `~/.local/bin/` beside `wt`. The launcher verifies models against `~/.pi/agent/models.json` using native Go JSON parsing (no `jq` dependency).
 
 ## Configuration files & locations
 
@@ -20,7 +20,6 @@ pi reads from `~/.pi/agent/`. Key files:
 |---|---|
 | `~/.pi/agent/models.json` | Provider and model catalogue. pi only shows models declared here. |
 | `~/.pi/agent/settings.json` | Non-credential UI state (last-seen pi version, theme, installed packages). |
-| `~/.pi/agent/pi-wrapper.sh` | **Site-specific wrapper.** Fetches LiteLLM credentials, exports them, and `exec`s `pi`. Optional — vanilla pi users do not have this file. |
 
 `models.json` supports environment-variable substitution at runtime: `apiKey: $ANTHROPIC_API_KEY` reads the env var when pi launches, so credentials never have to live on disk inside `models.json`.
 
@@ -28,13 +27,11 @@ pi reads from `~/.pi/agent/`. Key files:
 
 pi obtains API keys from environment variables referenced in `~/.pi/agent/models.json`. The credential-refresh-on-launch pattern is: a wrapper script fetches a fresh key (typically via a credential helper that talks to a vault or SSO endpoint), exports the key into the environment, and `exec`s `pi`. pi then resolves `$ANTHROPIC_API_KEY` (or whichever variable the provider references) when it parses `models.json`.
 
-In the corporate LiteLLM deployment on this machine, the wrapper is `~/.pi/agent/pi-wrapper.sh`. It calls `/usr/local/bin/corp-credential-helper.sh` to fetch a LiteLLM key, exports `ANTHROPIC_API_KEY` and `LITELLM_API_KEY`, sets `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-4-7` and `ANTHROPIC_CUSTOM_HEADERS="x-user-tag: team-a"`, then `exec`s `pi "$@"`. The wrapper also injects `--provider anthropic --model claude-opus-4-7` when neither `--model` nor `--provider` is already in `"$@"`.
-
 **A model server over `https://` with a private certificate.** When the gateway's url is `https://` and `ca_file` (or `WT_MODEL_CA_FILE`) is set ([wt-session.md](../wt-session.md#tls)), wt sets `NODE_EXTRA_CA_CERTS` to that file for pi (and `WT_NODE_EXTRA_CA_CERTS`, a marker naming the same path), unless your environment already names another file there: then wt leaves yours and prints one `wt: note:`. A launch that does not reach an `https://` gateway removes a value wt set (the marker says which). Whether pi honours it end to end is to be confirmed by the phase 3 live check (#597).
 
 ## Model selection
 
-pi picks a model from `~/.pi/agent/models.json` based on `--model <id>` and `--provider <name>` arguments. With no flags, pi prompts the user (or, in the LiteLLM wrapper, falls back to the injected default).
+pi picks a model from `~/.pi/agent/models.json` based on `--model <id>` and `--provider <name>` arguments. With no flags, pi prompts the user (or, behind a wrapper that injects one, uses the wrapper's default).
 
 `pi-wt` interacts with this via `--model` passthrough. The model comes from the model server's catalog (`wt-model serve`; agents and their eligibility live in `~/.config/agent-wt/config.toml`); `pi-wt` then verifies the model is both present in `~/.pi/agent/models.json` under the `litellm` provider **and** marked `._launch: true` (only models explicitly configured for launch are used — orphaned entries are skipped) using native Go JSON parsing (no `jq` dependency). If verified, `pi-wt` execs `pi --model litellm/<gateway id>` (the model's gateway id is its registry id unless the server names another, e.g. `litellm/ollama/minimax-m3:cloud`). The route is always the model server's gateway: there are no direct routes, so pi's own provider entries are never used for a wt launch. See the "Model id contract" note in [docs/internals/agents.md](../internals/agents.md) for the rationale shared across all drivers.
 
@@ -54,29 +51,13 @@ For `pi/native` (the launcher's "use pi's own default" sentinel), `pi-wt` execs 
 
 Pi has no project-level instruction file convention, so no pointer file is created.
 
-## Verified on this machine
+## Notes
 
-**Verified on this machine, 2026-06-01.**
+### A shell function or wrapper around pi is not seen
 
-Concrete observations from this machine:
+`pi-wt` is a shim for the Go `wt` binary, which resolves `pi` by PATH lookup. It never sees a shell `pi()` function, so it finds the raw npm binary, not a wrapper that function calls. If your pi needs credentials a wrapper fetches, pi launches without them and reports "No models available."
 
-- **Binary:** `$(npm prefix -g)/bin/pi` (npm-installed, raw).
-- **Wrapper script:** `~/.pi/agent/pi-wrapper.sh`. Fetches LiteLLM key via `/usr/local/bin/corp-credential-helper.sh`, exports `ANTHROPIC_API_KEY` and `LITELLM_API_KEY`, sets `ANTHROPIC_DEFAULT_OPUS_MODEL=claude-opus-4-7` and `ANTHROPIC_CUSTOM_HEADERS="x-user-tag: team-a"`. Injects `--provider anthropic --model claude-opus-4-7` only when neither `--model` nor `--provider` is present in the args, then `exec pi "$@"`.
-- **Interactive entry point:** `pi()` zsh function in `~/.zshrc`, calling `pi-wrapper.sh "$@"`.
-- **Provider config:** `~/.pi/agent/models.json` declares one provider, `anthropic`, named "Anthropic (LiteLLM proxy)", with:
-  - `baseUrl: https://litellm.corp.example`
-  - `api: openai-completions` (an OpenAI-compatible API surface routed through LiteLLM to Anthropic)
-  - `apiKey: $ANTHROPIC_API_KEY` (env-var substitution at runtime)
-  - Four model IDs: `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5`
-  - Bare model IDs (no `anthropic/` prefix), differing from the separate note's generic example.
-- **Credential helper:** `/usr/local/bin/corp-credential-helper.sh` (root-owned, executable, ~5.9KB). Implementation details out of scope; treated as opaque dependency.
-- **Settings:** `~/.pi/agent/settings.json` records last-seen pi version (`0.78.0`), theme, and one installed package (`https://github.com/obra/superpowers`).
-
-### Documented gotcha (pi-wt-specific)
-
-`pi-wt` is a shim for the Go `wt` binary, which resolves `pi` by PATH lookup. It never sees a zsh `pi()` function, so it finds the raw npm binary, not the wrapper. The result: pi launches without LiteLLM credentials and reports "No models available."
-
-wt does not auto-detect `~/.pi/agent/pi-wrapper.sh` (an old proposal to do so was never implemented). To launch pi through a wrapper, declare it as a `wrapper` profile for pi in `profiles.toml` (see [profiles.md](profiles.md)). A profile applies only when `profiles.toml` has `enabled` on and the launched model is a non-native model the profile matches. A `pi/native` launch never gets a profile: it always runs the `pi` found on PATH.
+wt does not auto-detect wrapper scripts. To launch pi through a wrapper, declare it as a `wrapper` profile for pi in `profiles.toml` (see [profiles.md](profiles.md)). A profile applies only when `profiles.toml` has `enabled` on and the launched model is a non-native model the profile matches. A `pi/native` launch never gets a profile: it always runs the `pi` found on PATH.
 
 ### The window wt writes into models.json (#689)
 
@@ -125,4 +106,6 @@ For a LiteLLM gateway that is not the `wt-model` server (for instance an enterpr
 
 pi's provider system is provider-agnostic: any provider declared in `models.json` (or via an extension that overrides selection) can serve models, as long as its API surface matches one of pi's supported types (`openai-completions`, `anthropic`, etc.). The env-var substitution syntax (`$NAME` in any string field) is resolved at launch. The credential-refresh-on-launch pattern — fetch a fresh key in a wrapper, then `exec pi` — keeps short-lived enterprise credentials working without persisting them to disk.
 
-A separate note describes a generic LiteLLM topology with `localhost:4000` and `anthropic/`-prefixed model IDs. The deployed reality on this machine differs (real gateway URL `https://litellm.corp.example`, bare model IDs). This file records the deployed reality; the separate note remains the broader narrative reference for users with a different LiteLLM topology.
+## Verification
+
+**Verified 2026-06-01.** Statements about pi itself are sourced from its own documentation; re-verify after a pi upgrade.

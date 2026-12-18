@@ -90,6 +90,8 @@ make pre-pr        # the merge gate, in a scratch HOME (about 5 minutes)
 
 Every `Test*` function has a top-level comment saying what it tests and why. Contributor rules and gotchas: [CLAUDE.md](CLAUDE.md).
 
+Issue and pull request numbers in the docs, code comments and CHANGELOG that predate this repository (for example `#597`) refer to an earlier, private tracker, not to this repository's issues.
+
 ## License
 
 See [LICENSE](LICENSE).

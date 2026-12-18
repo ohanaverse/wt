@@ -15,7 +15,7 @@ import (
 )
 
 // litellmSetupPage is the LiteLLM setup page the menu's reasons point at.
-const litellmSetupPage = "docs/litellm-setup.md"
+const litellmSetupPage = "https://github.com/ohanaverse/wt/blob/main/docs/litellm-setup.md"
 
 // menuOption is one choice of the LiteLLM key menu.
 type menuOption struct {

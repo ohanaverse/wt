@@ -1,4 +1,4 @@
-// wt/internal/profiles/apply.go
+// internal/profiles/apply.go
 package profiles
 
 import (

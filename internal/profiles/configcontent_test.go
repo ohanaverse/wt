@@ -1,4 +1,4 @@
-// wt/internal/profiles/configcontent_test.go
+// internal/profiles/configcontent_test.go
 package profiles
 
 import (

@@ -83,6 +83,6 @@ wt attaches the value (`=true`) because `--auto` is declared per opencode comman
 
 OpenCode reads `AGENTS.md` natively and also has its own `/init` command for project-specific setup. No pointer file is needed.
 
-## Verified on this machine
+## Verification
 
-Verified on this machine, 2026-09-02 — opencode v1.17.7 at `~/.opencode/bin/opencode`. Statements above are sourced from the [OpenCode docs](https://opencode.ai/docs) and the [Ollama integration guide](https://docs.ollama.com/integrations/opencode). The `models` map (catalog bypass) was verified end-to-end with `scripts/agents-smoke.sh --only opencode`, straight against ollama and through LiteLLM, before the model server.
+Verified 2026-09-02 with opencode v1.17.7. Statements above are sourced from the [OpenCode docs](https://opencode.ai/docs) and the [Ollama integration guide](https://docs.ollama.com/integrations/opencode). The `models` map (catalog bypass) was verified end-to-end with `scripts/agents-smoke.sh --only opencode`, straight against ollama and through LiteLLM, before the model server.

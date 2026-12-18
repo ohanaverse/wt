@@ -1,5 +1,5 @@
 {
-  "_comment": "Fixture for the id of an on-disk local model that has no registry entry: <family>/<artifact as the provider lists it>. Read by wt/internal/litellm/discovered_ids_fixture_test.go (litellm.DiscoveredModel). The LiteLLM route wt writes and wt's usage and survey history key on this string. mlx_lm_server has no case because a pairing is never discovered.",
+  "_comment": "Fixture for the id of an on-disk local model that has no registry entry: <family>/<artifact as the provider lists it>. Read by internal/litellm/discovered_ids_fixture_test.go (litellm.DiscoveredModel). The LiteLLM route wt writes and wt's usage and survey history key on this string. mlx_lm_server has no case because a pairing is never discovered.",
   "cases": [
     {"provider": "ollama", "artifact": "llama3.2:1b", "id": "ollama/llama3.2:1b"},
     {"provider": "omlx", "artifact": "Qwen3.8-27B-4bit", "id": "omlx/Qwen3.8-27B-4bit"},

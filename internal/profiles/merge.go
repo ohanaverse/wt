@@ -1,4 +1,4 @@
-// wt/internal/profiles/merge.go
+// internal/profiles/merge.go
 package profiles
 
 // mergeInto recursively merges src into dst: a key present in both whose

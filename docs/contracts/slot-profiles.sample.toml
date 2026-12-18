@@ -1,5 +1,5 @@
 # Contract fixture for ~/.config/agent-wt/slot-profiles.toml, read by
-# wt/internal/profiles/slot_fixture_test.go and wt/internal/agents/slots_test.go.
+# internal/profiles/slot_fixture_test.go and internal/agents/slots_test.go.
 # The model ids are illustrative.
 
 [[profile]]

@@ -1,4 +1,4 @@
-// wt/internal/agents/run.go
+// internal/agents/run.go
 package agents
 
 import (

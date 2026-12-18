@@ -111,7 +111,7 @@ func RunCheckout(ctx context.Context, root string, check bool, env Env) (int, er
 		if !env.Interactive || env.Confirm == nil {
 			return 3, ErrApprovalMissing
 		}
-		q := fmt.Sprintf("Run 'make -C %s install-all'? It rebuilds wt, wt-session and wt-model from the checkout as it stands ('git pull' it first for newer commits), installs them over the running ones, installs llmbench and modeltiers (uv venvs) and refreshes the wt-repo-cleanup skill for each agent on PATH.", root)
+		q := fmt.Sprintf("Run 'make -C %s install-all'? It rebuilds wt, wt-session and wt-model from the checkout as it stands ('git pull' it first for newer commits), installs them and the *-wt shims over the running ones, and refreshes the wt-repo-cleanup skill for each agent on PATH.", root)
 		yes, err := env.Confirm(q)
 		if err != nil {
 			if errors.Is(err, ErrApprovalMissing) {
@@ -137,7 +137,7 @@ func RunCheckout(ctx context.Context, root string, check bool, env Env) (int, er
 
 // checkNote follows every --check report that exits 0: what the check
 // compares and what an update would install.
-const checkNote = "This compares the checkout as it stands ('git pull' it first for newer commits); an update runs 'make install-all', which also installs llmbench and modeltiers (uv venvs)."
+const checkNote = "This compares the checkout as it stands ('git pull' it first for newer commits); an update runs 'make install-all', which installs wt, wt-session, wt-model and the *-wt shims and the wt-repo-cleanup skill for each agent on PATH."
 
 // runCheck runs the checkout's update script with --check and maps its
 // "[update:wt] <status> — <detail>" trailer and exit code (0 ok, 1 failed, 3

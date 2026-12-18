@@ -11,7 +11,7 @@
 # apply creates no models and removes no alias absent from the file.
 #
 # The model ids are placeholders: register your own models first, then point
-# the targets at them. Held by wt/cmd/wt-model's TestAliasApplySampleFileParses.
+# the targets at them. Held by cmd/wt-model's TestAliasApplySampleFileParses.
 
 [[aliases]]
 id = "alias/example-pro"

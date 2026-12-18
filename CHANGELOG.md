@@ -1,5 +1,7 @@
 # Changelog
 
+Issue and pull request numbers in entries written before this repository existed refer to an earlier, private tracker, not to this repository's issues.
+
 ## Unreleased
 
 ### Changed

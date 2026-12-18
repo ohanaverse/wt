@@ -20,11 +20,11 @@
 # protocols is routed through LiteLLM regardless of the on/off setting.
 #
 # Read by:
-#   - wt/internal/config/registry_fixture_test.go (Go)
-#   - wt/internal/localmodels/registry_fixture_test.go (Go)
-#   - wt/cmd/wt-session/litellm_proxy_test.go (Go)
-#   - wt/cmd/wt-model/litellm_sync_test.go (Go)
-#   - wt/internal/config/model_artifact_test.go (Go)
+#   - internal/config/registry_fixture_test.go (Go)
+#   - internal/localmodels/registry_fixture_test.go (Go)
+#   - cmd/wt-session/litellm_proxy_test.go (Go)
+#   - cmd/wt-model/litellm_sync_test.go (Go)
+#   - internal/config/model_artifact_test.go (Go)
 #   - llmbench's registry test (Python; reads id/family/provider_id/
 #     model_name/location/fetch/draft only; ignores [[aliases]])
 #
@@ -69,7 +69,7 @@ secret_ref = "PINNED_CLOUD_API_KEY"
 
 # mlx_lm_server: a local target+draft speculative-decoding pairing served by
 # mlx_lm.server --draft-model. Mirrors the default row wt seeds
-# (defaultProviderRow, wt/internal/config/registry_seed.go) — auth.type
+# (defaultProviderRow, internal/config/registry_seed.go) — auth.type
 # "none" with the OpenAI-compatible base_url, no model_dir (the default row
 # omits it).
 [[providers]]

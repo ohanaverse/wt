@@ -157,7 +157,7 @@ func TestResolveSecretExecEmptyOutputErrors(t *testing.T) {
 // after a bounded deadline instead of hanging wt forever — this is the
 // only unbounded subprocess in wt otherwise (every other exec site uses
 // exec.CommandContext with a deadline). execSecretTimeout is shrunk for
-// the duration of this test (wt/CLAUDE.md's var-seam convention) so the
+// the duration of this test (CLAUDE.md's var-seam convention) so the
 // test doesn't pay the real ~15-17s deadline in wall-clock time on every
 // run.
 func TestResolveSecretExecTimesOut(t *testing.T) {

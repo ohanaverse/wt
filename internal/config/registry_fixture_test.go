@@ -325,7 +325,7 @@ func TestRegistryFixtureTimePrices(t *testing.T) {
 
 // TestTypedReaderLoadsTheWrittenFixture pins that wt's own reader accepts a
 // registry in the form wt's writer produces: docs/contracts/
-// registry.written.sample.toml, which wt/internal/tomlw re-emits byte for
+// registry.written.sample.toml, which internal/tomlw re-emits byte for
 // byte. It holds what the hand-written sample cannot — integer prices, an
 // empty tags array, keys wt does not model at every level below the top,
 // [[header]] windows — and a reader that choked on any of them would fail on

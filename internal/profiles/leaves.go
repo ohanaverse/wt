@@ -1,4 +1,4 @@
-// wt/internal/profiles/leaves.go
+// internal/profiles/leaves.go
 package profiles
 
 import (

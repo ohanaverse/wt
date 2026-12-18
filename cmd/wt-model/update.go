@@ -58,8 +58,8 @@ func updateCmd(h *host, rec servestate.Store) *cobra.Command {
 		Long: "Update wt, wt-session and wt-model from the repo checkout this binary was\n" +
 			"built in: it runs 'make -C <checkout> install-all' on the checkout as it\n" +
 			"stands ('git pull' it first for newer commits), which also installs\n" +
-			"llmbench and modeltiers (uv venvs) and refreshes the wt-repo-cleanup\n" +
-			"skill for each agent on PATH. It asks first (--yes\n" +
+			"the *-wt shims and refreshes the wt-repo-cleanup skill for each\n" +
+			"agent on PATH. It asks first (--yes\n" +
 			"answers; with no terminal and no --yes: exit 3, nothing run).\n" +
 			"--check runs the checkout's scripts/update/wt --check instead and changes nothing.\n\n" +
 			"The running server keeps the old binary until it restarts, so after a\n" +

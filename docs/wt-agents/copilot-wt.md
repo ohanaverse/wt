@@ -55,6 +55,6 @@ Verified 2026-09-01 with `ollama/glm-5.3-flash:cloud` (one-shot prompt answered 
 
 Copilot doesn't support file imports, so the pointer file uses a plain-text instruction.
 
-## Verified on this machine
+## Verification
 
-**Not installed on this machine.** Statements above are sourced from the upstream GitHub Copilot CLI docs and the linked Ollama integration page. Re-verify before relying on details for env-var names or auth flow.
+**Not verified.** Statements above are sourced from the upstream GitHub Copilot CLI docs and the linked Ollama integration page. Re-verify before relying on details for env-var names or auth flow.

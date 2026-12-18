@@ -266,7 +266,7 @@ var envRefName = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 // This is the only unbounded-by-default subprocess wt would otherwise
 // spawn; every other exec site (proxy restart, git fetch, lifecycle
 // backends) already carries a deadline. A var (not const), following this
-// package's seam convention (wt/CLAUDE.md's Go tests section — "a var x =
+// package's seam convention (CLAUDE.md's Go tests section — "a var x =
 // realX plus a realX function"), so a test can shrink it instead of paying
 // the real deadline in wall-clock time.
 var execSecretTimeout = 15 * time.Second

@@ -394,7 +394,7 @@ output_price_per_million = 75.0
 
 // TestUpdateRegistryKeepsAHandTypedWindowPastMidnight pins the other half:
 // a registry typed by hand, with the row's window as an inline table and
-// comments beside it, the way wt/docs/wt-cloud-sync.md writes one. The first
+// comments beside it, the way docs/wt-cloud-sync.md writes one. The first
 // write by wt lays the whole file out in its own layout and drops the
 // comments, as it does for every entry (that is the writer's rule, not this
 // row's). What it keeps is what the row says: one window, "22:00" to

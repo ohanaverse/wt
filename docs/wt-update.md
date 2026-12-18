@@ -16,9 +16,8 @@ with `make install-client` or `install.sh` updates by re-running `install.sh`
 from its checkout.
 
 The update is `make -C <checkout> install-all`: it rebuilds `wt`, `wt-session`
-and `wt-model` from the checkout as it stands, installs them, installs
-llmbench and modeltiers (their uv venvs, so `uv` must be on `PATH`), and
-refreshes the `wt-repo-cleanup` skill for each agent found on `PATH`. The install removes each installed file before
+and `wt-model` from the checkout as it stands, installs them and the `*-wt`
+shims, and refreshes the `wt-repo-cleanup` skill for each agent found on `PATH`. The install removes each installed file before
 copying, so the running binary is replaced by a new file rather than rewritten
 in place (rewriting a running ad-hoc-signed executable can get it killed on
 macOS, and fails on Linux). It never runs `git pull`: the checkout is updated
@@ -30,12 +29,13 @@ by you, so `git pull` it first for newer commits.
 `failed` exits 2, and a manual step (`manual`, `not-installed`, script exit 3)
 exits 3 with the detail. Every exit-0 report adds one line: the check compares
 the checkout as it stands (`git pull` it first for newer commits), and an
-update runs `make install-all`, which also installs llmbench and modeltiers.
+update runs `make install-all`, which installs `wt`, `wt-session`, `wt-model`, the
+`*-wt` shims and the `wt-repo-cleanup` skill for each agent on `PATH`.
 
 Without `--yes` the command asks one question on the controlling terminal; the
 question names `make -C <checkout> install-all` and the checkout, says the
 build is of the checkout as it stands (`git pull` first for newer commits) and
-that it also installs llmbench and modeltiers (uv venvs). With no
+that it also installs the `*-wt` shims and refreshes the skill. With no
 terminal and no `--yes` it prints the approval-missing line, exits 3 and runs
 nothing; answering no is also exit 3.
 

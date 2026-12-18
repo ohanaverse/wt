@@ -21,7 +21,7 @@ var stdinTTY = func() bool { return term.IsTerminal(os.Stdin.Fd()) }
 // flushTTY discards unread input from the real TTY after the survey finishes
 // reading. It targets os.Stdin (not the injected r) because paste residue
 // lives in the kernel's input queue for the process's actual fd. A seam
-// (var/realfunc, per wt/CLAUDE.md) so tests don't ioctl the test process's
+// (var/realfunc, per CLAUDE.md) so tests don't ioctl the test process's
 // stdin; this package's TestMain stubs it, so it is a no-op for every test
 // that does not assign its own.
 var flushTTY = realFlushTTY

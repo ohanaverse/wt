@@ -247,7 +247,7 @@ tags = []
 				"ollama: error: could not resolve a cloud tag for any model on ollama.com/library; nothing was changed\n"},
 		{name: "the page changed shape", pages: map[string]string{cloudsync.PricingURL: "<html><p>pricing moved</p></html>"}, opts: cloudSyncOpts{yes: true}, code: 3,
 			stderr: "ollama: error: could not parse ollama.com/pricing: no <table> found on the page\n" +
-				"ollama: raw HTML saved to TMPDIR/ollama-pricing-20261007-090000.html — the parser to update is wt/internal/cloudsync/pricingpage.go; nothing was changed\n"},
+				"ollama: raw HTML saved to TMPDIR/ollama-pricing-20261007-090000.html — the parser to update is internal/cloudsync/pricingpage.go; nothing was changed\n"},
 		{name: "more than half the cloud entries would go", registry: massRegistry, pages: ollamaPages(), opts: cloudSyncOpts{yes: true, approve: "anything"}, code: 4,
 			stderr: "ollama: error: 2 of 3 ollama cloud entries would be removed — check the page parsed correctly, then re-run with --force. Nothing was changed by the ollama flow.\n"},
 		// The count is the guard's own: a re-tagged entry comes straight back,

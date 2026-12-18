@@ -34,6 +34,6 @@ Antigravity CLI authenticates against a Google account; see the [Antigravity CLI
 
 Agy has no project-level instruction file convention, so no pointer file is created.
 
-## Verified on this machine
+## Verification
 
-**Not installed on this machine.** Statements above are sourced from the upstream Antigravity CLI install page. Re-verify before relying on details for the home directory layout or auth flow.
+**Not verified.** Statements above are sourced from the upstream Antigravity CLI install page. Re-verify before relying on details for the home directory layout or auth flow.

@@ -238,8 +238,8 @@ registering a model does not rename it. For any other provider it is
 (`openrouter/qwen--qwen3.8-27b`). The id, the provider and the name cannot be
 changed afterwards: usage history and launch profiles key on the id.
 `wt-model model add sushi beamster/Qwen3.8-Flash-Next-Sushi-STQ-2.75bpw --family <family>`
-registers `sushi/beamster/Qwen3.8-Flash-Next-Sushi-STQ-2.75bpw`, the id
-llmbench's `eval-sushi-vs-ollama` suite names; only a cloud id spells its slash
+registers `sushi/beamster/Qwen3.8-Flash-Next-Sushi-STQ-2.75bpw`, an
+illustrative id; only a cloud id spells its slash
 `--`.
 
 In the same write wt adds the default provider row the model needs when it is
@@ -347,8 +347,7 @@ does, and so does a launch or `wt start` of a pairing that is not running:
 llmbench provider isolate --solo mlx_lm_server <target> --draft <draft>
 ```
 
-(from the repository: `uv run --directory llmbench llmbench provider isolate
---solo …`; `--solo` leaves the other local providers running; a path with a
+(llmbench is a separate benchmarking tool, not part of this repository; `--solo` leaves the other local providers running; a path with a
 space in it is printed quoted, so the line can be pasted). A pairing is a
 row of `wt-model model list` and of the Models tab with `STATUS -`, since no probe
 can enumerate it; its family, tags and prices are edited like any model's,
@@ -1576,8 +1575,7 @@ build installed and serving on the model host (`make install`, then
    demote-default` (answer the questions, or `--yes`). Exit 0 means the server
    reports the new grants for `default`; 2 means it was written but not
    confirmed (`wt-model token status`).
-5. Verify, as the owner, on the host (this repository's change was not live
-   checked; do these once after installing):
+5. Verify on the host, once after installing:
    - an admin call with `host` works (`wt-model stop <provider>` or `wt stop`),
      and a Claude subscription launch from the host works;
    - a request with the old `default` value to `POST /control/v1/jobs/x/cancel`

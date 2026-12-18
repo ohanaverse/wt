@@ -283,7 +283,7 @@ func TestContractMirrorEqualsTheEmbeddedData(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(mirror) != string(shippedData) {
-		t.Error("docs/contracts/identity-catalog.toml differs from wt/internal/identity/data/identity.toml; copy one over the other")
+		t.Error("docs/contracts/identity-catalog.toml differs from internal/identity/data/identity.toml; copy one over the other")
 	}
 }
 

@@ -133,7 +133,7 @@ func (h *host) planOllamaFlow(ctx context.Context, out, errOut io.Writer, cfg *c
 		if saveErr != nil {
 			where = "the raw HTML could not be saved: " + saveErr.Error()
 		}
-		return stop(3, "could not parse ollama.com/pricing: %v\nollama: %s — the parser to update is wt/internal/cloudsync/pricingpage.go; nothing was changed", err, where)
+		return stop(3, "could not parse ollama.com/pricing: %v\nollama: %s — the parser to update is internal/cloudsync/pricingpage.go; nothing was changed", err, where)
 	}
 
 	run := &ollamaRun{catalog: catalog, origin: origin}

@@ -84,8 +84,9 @@ func TestBuildPlanRefusalOnAWildcardAgentNamesTheFlag(t *testing.T) {
 }
 
 // TestBuildPlanAcceptsTheWildcardWithTheOptIn pins the opt-in (Tart VMs reach
-// the host on per-VM softnet bridges, so only 0.0.0.0 works): with AllowNonLoopback a 0.0.0.0:<port> listen plans exactly
-// the steps a loopback listen does, the LaunchAgent runs serve --listen
+// the host on per-VM softnet bridges, so only 0.0.0.0 works): with
+// AllowNonLoopback a 0.0.0.0:<port> listen plans exactly the steps a
+// loopback listen does, the LaunchAgent runs serve --listen
 // 0.0.0.0:<port> with the token file (the plist keeps wt's marker), and the
 // url stored for this machine's own sessions, and waited on, is loopback,
 // never http://0.0.0.0.

@@ -1,4 +1,4 @@
-// wt/internal/profiles/merge_test.go
+// internal/profiles/merge_test.go
 package profiles
 
 import (

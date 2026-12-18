@@ -1,10 +1,10 @@
 # wt CLI and TUI style guide
 
-One standard for how every wt tool talks, prompts, exits, prints machine output and draws screens, so the launcher (`wt`, called **wt-session** once the split lands) and the model server (`wt-model`) look and feel like one product, on a laptop, in a VM or on a remote host.
+One standard for how every wt tool talks, prompts, exits, prints machine output and draws screens, so the session client (`wt`, also installed as `wt-session`) and the model server (`wt-model`) look and feel like one product, on a laptop, in a VM or on a remote host.
 
 **Status.** Derived from what the shipped code already does, on 2026-11-15. Where the code was split, this guide picks one answer and marks it **[decided]**; the code that still differs is listed in [Divergences and migration](#divergences-and-migration). Where this guide and the code disagree, the code is wrong unless the table says the guide is waiting on a decision.
 
-**Scope.** The Go tools this guide governs: `cmd/wt-session`, in this module today, and `cmd/wt-model`, the server, on the `wt-model` branch until the split lands (W1 aligns it; `internal/modelapi` arrives with it). The Python tools (`llmbench`, `modeltiers`) are out of scope. Mechanisms live in [internals/](internals/); rules for working in the code live in [../CLAUDE.md](../CLAUDE.md); this page is the contract for what a user sees.
+**Scope.** The Go tools this guide governs: `cmd/wt-session` (the session client) and `cmd/wt-model` (the model server), which share `internal/modelapi`. Mechanisms live in [internals/](internals/); rules for working in the code live in [../CLAUDE.md](../CLAUDE.md); this page is the contract for what a user sees.
 
 **Rules are the target.** A rule states how every tool should behave, not that every tool already does; the code that still differs is in the migration table, each row named by file. The audit behind this guide checked every claim against the code on 2026-11-15.
 

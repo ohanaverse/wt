@@ -27,8 +27,8 @@ func updateCmd(envFor func(cmd *cobra.Command, yes bool) selfupdate.Env, root fu
 		Long: "Update wt, wt-session and wt-model from the repo checkout this binary was\n" +
 			"built in (only make install / install-all record one): it runs\n" +
 			"'make -C <checkout> install-all' on the checkout as it stands ('git pull'\n" +
-			"it first for newer commits), which also installs llmbench and modeltiers\n" +
-			"(uv venvs) and refreshes the wt-repo-cleanup skill for each agent on PATH.\n" +
+			"it first for newer commits), which also installs the *-wt shims and\n" +
+			"refreshes the wt-repo-cleanup skill for each agent on PATH.\n" +
 			"It asks first (--yes answers; with no terminal and no --yes: exit 3,\n" +
 			"nothing run). A running wt-model serve keeps the old build until\n" +
 			"'wt-model restart'. --check runs the checkout's scripts/update/wt --check\n" +

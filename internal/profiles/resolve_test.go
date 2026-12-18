@@ -1,4 +1,4 @@
-// wt/internal/profiles/resolve_test.go
+// internal/profiles/resolve_test.go
 package profiles
 
 import (

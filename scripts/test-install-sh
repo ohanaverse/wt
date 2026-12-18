@@ -3,7 +3,7 @@
 #
 # The script is always run the way users run it, as `cat install.sh | env -i … /bin/bash` (stdin is
 # the script; /bin/bash is macOS's 3.2 there), with LOCAL_AI_TARBALL_URL=file://<fixture tarball>.
-# The fixture tree holds the real Makefile, wt/Makefile, wt/go.mod, the *-wt shims and the skill, so
+# The fixture tree holds the real Makefile, go.mod, the *-wt shims and the skill, so
 # `go build` is only ever the stub. Scratch HOME, scratch PATH of symlinks to the tools the script and
 # the Makefile use, stub go/uname/codesign, fake agents. It never touches the real ~/.local, ~/.claude,
 # ~/.agents or ~/.codex.
@@ -34,7 +34,7 @@ failed=0
 fail() { echo "FAIL: $*" >&2; failed=1; }
 
 go_req=$(awk '/^go[ \t]/ {print $2; exit}' "$root/go.mod")
-[ -n "$go_req" ] || { echo "test-install-sh: no go line in wt/go.mod" >&2; exit 2; }
+[ -n "$go_req" ] || { echo "test-install-sh: no go line in go.mod" >&2; exit 2; }
 
 [ -f "$root/install.sh" ] || { fail "install.sh does not exist"; echo "test-install-sh: FAILED" >&2; exit 1; }
 
@@ -44,7 +44,7 @@ make_tools() {
     local dir=$1; shift
     local t skip s
     mkdir -p "$dir"
-    # printf and date: wt/Makefile's $(shell printf ...) and $(shell date ...) run them without a
+    # printf and date: Makefile's $(shell printf ...) and $(shell date ...) run them without a
     # shell (make execs a simple command directly), so they must be files on PATH, as on any machine.
     for t in sh cp rm mkdir chmod mv cmp tr sed awk grep head sort cat dirname basename find ls ln env \
         curl tar gzip gunzip mktemp wc make rmdir printf date sha256sum shasum; do
@@ -151,7 +151,7 @@ sha_of() {
 # serves them. KIND: good (a go that reports the required version and builds a "toolchain-wt"), badsum
 # (the .sha256 holds a wrong digest), nogobin (no go/bin/go in the tarball), oldgo (its go reports
 # 1.20.1), textsum (the .sha256 is not a digest). REQ, when given, is the version in the file name (and
-# the one the go reports) in place of wt/go.mod's: go<REQ>.linux-arm64.tar.gz.
+# the one the go reports) in place of go.mod's: go<REQ>.linux-arm64.tar.gz.
 make_gobase() {
     local dir=$1 kind=$2 req=${3:-$go_req} stage ver f
     ver=$req
@@ -549,7 +549,7 @@ guard_case() { # NAME MARKER GIT -> run with --src pointing at a seeded tree; mu
     diff -r "$s.before" "$s" > /dev/null 2>&1 || fail "srcguard $n: the directory was changed"
     [ ! -e "$sg/prefix-$n/wt" ] || fail "srcguard $n: wt was installed"
 }
-guard_case checkout nomarker git      # (a) a checkout: .git and wt/go.mod, no marker
+guard_case checkout nomarker git      # (a) a checkout: .git and go.mod, no marker
 guard_case markergit marker git       # (b) marker and .git: still refused
 guard_case foreign nomarker nogit     # a non-empty directory that is not ours
 # (c) a real previous install (marker, no .git) is replaced; (d) an empty directory is fine.

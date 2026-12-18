@@ -301,7 +301,7 @@ func TestBuildPlanRefusesWhenNoMasterKeyIsAvailable(t *testing.T) {
 	st := freshState()
 	st.LiteLLMPlist.HasMasterKey = false
 	p, err := BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}})
-	mustRefuse(t, p, err, "docs/litellm-setup.md")
+	mustRefuse(t, p, err, litellmSetupPage)
 }
 
 // TestBuildPlanTightensALooseTokenFile pins that a loose token file is kept

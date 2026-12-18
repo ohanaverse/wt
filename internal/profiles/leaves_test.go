@@ -1,4 +1,4 @@
-// wt/internal/profiles/leaves_test.go
+// internal/profiles/leaves_test.go
 package profiles
 
 import (

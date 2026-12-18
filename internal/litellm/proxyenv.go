@@ -73,7 +73,7 @@ func ProxyPlistPath() string {
 }
 
 // loadProxyEnv is the package var seam wt's test conventions use for
-// machine-touching behavior (wt/CLAUDE.md): production code calls the var,
+// machine-touching behavior (CLAUDE.md): production code calls the var,
 // tests swap it — the real one reads a file under the user's home, which no
 // test should probe unswapped.
 var loadProxyEnv = realLoadProxyEnv

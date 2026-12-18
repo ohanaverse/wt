@@ -1,7 +1,7 @@
 # Process-provider facts: a mirror of the `Process` specs and family facts in
-# wt/internal/provider/table.go. It is pinned to that table by
+# internal/provider/table.go. It is pinned to that table by
 # TestProcessProvidersContractMatchesTheProviderTable
-# (wt/internal/config/process_providers_contract_test.go) and read by llmbench,
+# (internal/config/process_providers_contract_test.go) and read by llmbench,
 # so it must change in the same commit as the Go table.
 #
 # Argv templates (spawn, stop) follow the binary and use {model} and {port}.
@@ -13,7 +13,7 @@
 # /v1/models lists packs it has not loaded, flagged `"loaded": false`, so only
 # the others count as served (FamilySpec.LoadedOnly). wired_limit = true means a
 # start is first checked against the GPU wired limit (pinned to
-# wiredLimitFamilies in wt/internal/lifecycle/wiredlimit.go).
+# wiredLimitFamilies in internal/lifecycle/wiredlimit.go).
 
 [[process]]
 family = "mtplx"

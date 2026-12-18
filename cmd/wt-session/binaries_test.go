@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// makeTargetBody returns the recipe lines of one wt/Makefile target (every
+// makeTargetBody returns the recipe lines of one Makefile target (every
 // line after "name:" up to the next target or blank line), so a test can
 // assert on the target alone.
 func makeTargetBody(t *testing.T, name string) string {

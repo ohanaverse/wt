@@ -323,7 +323,7 @@ func candidatesFrom(snap localmodels.Snapshot, d stopDeps) []Candidate {
 }
 
 // stopSignalCtx is a test seam: production uses realStopSignalCtx, following the
-// var/realfunc shape wt/CLAUDE.md documents for package-level seams.
+// var/realfunc shape CLAUDE.md documents for package-level seams.
 var stopSignalCtx = realStopSignalCtx
 
 // realStopSignalCtx returns a context cancelled by Ctrl+C or SIGTERM. Without

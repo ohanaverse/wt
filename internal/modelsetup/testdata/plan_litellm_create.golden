@@ -9,5 +9,5 @@ set up mode local in 9 steps:
   8. wait for wt-model to answer at http://127.0.0.1:8787
   9. create [model-server] in /Users/user_name/.config/agent-wt/config.toml: mode = "local", url = "http://127.0.0.1:8787", token_file = "/Users/user_name/.config/wt-model/server.token"
 left alone and notes:
-  - the new LiteLLM plist leaves out DATABASE_URL, the UI login and provider keys: add them as docs/litellm-setup.md describes (spend tracking and the admin UI need DATABASE_URL)
-  - the new LITELLM_SALT_KEY must never change once LiteLLM stores credentials with it: keep a copy of the plist (docs/litellm-setup.md)
+  - the new LiteLLM plist leaves out DATABASE_URL, the UI login and provider keys: add them as https://github.com/ohanaverse/wt/blob/main/docs/litellm-setup.md describes (spend tracking and the admin UI need DATABASE_URL)
+  - the new LITELLM_SALT_KEY must never change once LiteLLM stores credentials with it: keep a copy of the plist (https://github.com/ohanaverse/wt/blob/main/docs/litellm-setup.md)

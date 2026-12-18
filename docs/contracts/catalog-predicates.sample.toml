@@ -1,9 +1,9 @@
 # Contract for the catalog / pricing / routing predicates (#179, #180). Each
 # model exercises one branch; the expected id lists live in
 # catalog-predicates.expected.json, read by:
-#   - wt/internal/config/catalog_predicates_fixture_test.go  (in_catalog, openrouter_priced)
-#   - wt/internal/litellm/catalog_predicates_fixture_test.go (routable_cloud)
-#   - wt/internal/cloudsync/openrouter_test.go (openrouter_priced, over registry rows)
+#   - internal/config/catalog_predicates_fixture_test.go  (in_catalog, openrouter_priced)
+#   - internal/litellm/catalog_predicates_fixture_test.go (routable_cloud)
+#   - internal/cloudsync/openrouter_test.go (openrouter_priced, over registry rows)
 # Go only.
 
 [[providers]]

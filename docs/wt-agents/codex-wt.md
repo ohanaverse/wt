@@ -67,6 +67,6 @@ Two properties matter. First, the base_url is the gateway origin with the OpenAI
 
 > **Upstream incompatibility (litellm ≤ 1.98.0) — worked around.** codex ≥ 0.148 only speaks the responses API (`wire_api = "chat"` was removed), and litellm's responses→`ollama_chat` bridge crashes on codex's structured `reasoning` object (`TypeError: unhashable type: 'dict'` → 500 on every attempt; codex masks it as "high demand"). Workaround: add `additional_drop_params: ["reasoning_effort"]` to the model's `litellm_params` in `~/.config/litellm/config.yaml` and restart the proxy (applied to `ollama/glm-5.3-flash:cloud` on 2026-08-31; every `ollama_chat/*` model needs it for codex). Proper fix ships in a litellm release past 1.98.0. Details: [litellm-troubleshooting.md](litellm-troubleshooting.md).
 
-## Verified on this machine
+## Verification
 
 Before the LiteLLM cutover, ollama-routed `codex-wt` launches (straight to ollama, long gone) reproduced a `provider: ollama-launch`-style run against the local `http://127.0.0.1:11434` gateway with no sign-in prompt and no `~/.codex/` file writes, even with no `~/.codex/auth.json` and no `model_provider` set in the user's `config.toml`. The provider name shown in codex's banner is the configured `agent-wt` provider. Statements about codex CLI behavior are sourced from the [Codex CLI docs](https://developers.openai.com/codex/cli/) and the [Ollama Codex integration guide](https://docs.ollama.com/integrations/codex). Re-verify after codex CLI upgrades.

@@ -37,7 +37,8 @@ type piProvider struct {
 	WTOwned bool      `json:"_wtOwned,omitempty"`
 	// Compat carries pi's per-provider wire-compat overrides (its own
 	// ProviderConfigSchema.compat). Only SupportsStore is populated today,
-	// for the corp-litellm gateway workaround below; nil omits the field
+	// for an external gateway whose backend (Bedrock) rejects the OpenAI
+	// `store` parameter; nil omits the field
 	// entirely so providers that don't need it round-trip unchanged.
 	Compat *piCompat `json:"compat,omitempty"`
 }

@@ -85,6 +85,6 @@ Legacy short flag `-w` for `--worktree` has been removed — use `-W` or
 not supported by `wt` — passing them now exits with `unknown flag`, since
 `wt` picks the model in its picker and shell has no model concept.
 
-## Verified on this machine
+## Verification
 
-**Verified on this machine, 2026-08-16.**
+**Verified 2026-08-16.**

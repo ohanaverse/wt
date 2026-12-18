@@ -138,10 +138,11 @@ func TestUpdateAsksThenRunsMake(t *testing.T) {
 // TestCheckoutUpdateSaysWhatItInstalls proves the approval question and a
 // --check report (current and stale) both say the update is of the checkout
 // as it stands ('git pull' first for newer commits) and that install-all also
-// installs llmbench and modeltiers (uv venvs). Why: the update never pulls,
-// and installs more than the wt binaries; the person approving must know both.
+// installs the shims and the wt-repo-cleanup skill. Why: the update never
+// pulls, and installs more than the wt binaries; the person approving must
+// know both.
 func TestCheckoutUpdateSaysWhatItInstalls(t *testing.T) {
-	want := []string{"as it stands", "'git pull'", "llmbench", "modeltiers", "uv"}
+	want := []string{"as it stands", "'git pull'", "*-wt shims", "wt-repo-cleanup skill"}
 	f := checkout()
 	f.answer = true
 	if code, err := RunCheckout(context.Background(), "/r", false, f.env()); code != 0 || err != nil || len(f.asked) != 1 {
