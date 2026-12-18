@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for bin/go-test-sharded, on a small fixture Go module in a scratch directory.
+"""Tests for scripts/go-test-sharded, on a small fixture Go module in a scratch directory.
 
 Each case below pins a way the runner failed while it was being built, or a
 promise it makes: a failing test is reported by name and exits 1, a shard that

@@ -33,7 +33,7 @@ failed=0
 
 fail() { echo "FAIL: $*" >&2; failed=1; }
 
-go_req=$(awk '/^go[ \t]/ {print $2; exit}' "$root/wt/go.mod")
+go_req=$(awk '/^go[ \t]/ {print $2; exit}' "$root/go.mod")
 [ -n "$go_req" ] || { echo "test-install-sh: no go line in wt/go.mod" >&2; exit 2; }
 
 [ -f "$root/install.sh" ] || { fail "install.sh does not exist"; echo "test-install-sh: FAILED" >&2; exit 1; }
@@ -118,14 +118,13 @@ make_tarball() {
     local out=$1 marker=$2 gover=${3:-} stage
     stage=$(mktemp -d "$scratch/stage.XXXXXX") || exit 1
     local t="$stage/local-ai-setup-HEAD"
-    mkdir -p "$t/wt/bin" "$t/.claude/skills/wt-repo-cleanup"
+    mkdir -p "$t/bin" "$t/.claude/skills/wt-repo-cleanup"
     cp "$root/Makefile" "$t/Makefile"
-    cp "$root/wt/Makefile" "$t/wt/Makefile"
-    cp "$root/wt/go.mod" "$t/wt/go.mod"
+    cp "$root/go.mod" "$t/go.mod"
     if [ -n "$gover" ]; then
-        sed "s/^go[ \t].*/go $gover/" "$root/wt/go.mod" > "$t/wt/go.mod"
+        sed "s/^go[ \t].*/go $gover/" "$root/go.mod" > "$t/go.mod"
     fi
-    cp "$root"/wt/bin/*-wt "$t/wt/bin/"
+    cp "$root"/bin/*-wt "$t/bin/"
     cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
     echo "$marker" > "$t/$marker"
     "$real_tar" -czf "$out" -C "$stage" local-ai-setup-HEAD

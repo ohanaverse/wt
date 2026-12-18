@@ -2,9 +2,9 @@
 # update/wt — rebuild and reinstall the wt launcher from this repo.
 #
 # Why this is a rebuild rather than a download: wt is not published anywhere —
-# the checkout beside this script IS the source of truth. `make install` in
-# wt/ is the right entry point and not a shortcut: it builds to wt/bin/wt-session,
-# a copy wt/bin/wt, and wt/bin/wt-model, re-seals the ad-hoc code signature, then copies bin/* into ~/.local/bin and
+# the checkout beside this script IS the source of truth. `make install` at
+# the repo root is the right entry point and not a shortcut: it builds to bin/wt-session,
+# a copy bin/wt, and bin/wt-model, re-seals the ad-hoc code signature, then copies bin/* into ~/.local/bin and
 # re-seals the copy again. Both seals matter. A stale or drifted signature is
 # rejected by AMFI with "Taskgated Invalid Signature" and the binary is
 # SIGKILLed on launch (exit 137) — and the copy needs its own seal because
@@ -27,7 +27,7 @@ update_usage() {
     cat <<'EOF'
 usage: update/wt [--pull] [--dry-run] [--check]
 
-Rebuild and reinstall wt from this checkout (wt/Makefile `install`).
+Rebuild and reinstall wt from this checkout (`make install`).
 
   --pull    run `git pull --ff-only` in the repo root first
   --dry-run print the commands without running them
@@ -49,7 +49,7 @@ for arg in "${UPDATE_ARGS[@]}"; do
 done
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-WT_DIR="$REPO_ROOT/wt"
+WT_DIR="$REPO_ROOT"
 INSTALLED="$HOME/.local/bin/wt"
 # `make install` puts the same binary down under two names, wt-session and wt,
 # and the model server and host-admin binary beside them, wt-model.
@@ -61,7 +61,7 @@ INSTALLED_SESSION="$HOME/.local/bin/wt-session"
 INSTALLED_MODEL="$HOME/.local/bin/wt-model"
 
 if [ ! -x "$INSTALLED" ] && [ ! -x "$INSTALLED_SESSION" ] && [ ! -x "$INSTALLED_MODEL" ]; then
-    update_finish not-installed "no binary at $INSTALLED, $INSTALLED_SESSION or $INSTALLED_MODEL (run: make -C wt install)"
+    update_finish not-installed "no binary at $INSTALLED, $INSTALLED_SESSION or $INSTALLED_MODEL (run: make install)"
 fi
 
 # The three are built together from one checkout: read the version and judge
@@ -105,7 +105,7 @@ fi
 
 if [ "$UPDATE_CHECK" -eq 1 ]; then
     if [ -n "$MISSING_NAMES" ]; then
-        update_finish stale "$installed_version installed, no binary at $MISSING_PATHS (run: make -C wt install)"
+        update_finish stale "$installed_version installed, no binary at $MISSING_PATHS (run: make install)"
     fi
     if [ -n "$stale_src" ]; then
         update_finish stale "$installed_version installed, $(basename "$stale_src") is newer"
@@ -120,7 +120,7 @@ if [ -n "${PULL:-}" ]; then
     stale_src=$(find_stale_src)
 fi
 
-run make -C "$WT_DIR" install || update_fail "make -C wt install failed"
+run make -C "$WT_DIR" install || update_fail "make install failed"
 
 if dry_run_stop; then
     update_finish dry-run "would rebuild $installed_version from $WT_DIR"

@@ -4,7 +4,7 @@
 # Asserts that .gitea/workflows/pre-pr.yml is the only workflow, runs on the macos-tart label with
 # a 30-minute timeout, triggers on pull_request (opened, synchronize, reopened), push to main and
 # workflow_dispatch and never on pull_request_target, uses no external action, runs
-# `bin/pre-pr </dev/null`, checks that gofmt resolves, guards the Go version against wt/go.mod, mentions the job token only
+# `scripts/pre-pr </dev/null`, checks that gofmt resolves, guards the Go version against go.mod, mentions the job token only
 # as an env entry, and that .github/workflows holds no workflow any more.
 #
 # Usage:
@@ -38,7 +38,7 @@ has() { grep -Eq -- "$1" "$wf"; }
 lacks() { ! grep -Eq -- "$1" "$wf"; }
 
 # Every file this test reads must exist.
-for f in .gitea/workflows/pre-pr.yml wt/go.mod bin/pre-pr; do
+for f in .gitea/workflows/pre-pr.yml go.mod scripts/pre-pr; do
     check "reads $f: exists" test -f "$root/$f"
 done
 if [ ! -f "$wf" ]; then
@@ -74,14 +74,14 @@ check "no set -x (would echo the token header)" lacks 'set -[a-z]*x'
 
 last=$(grep -Ev '^[[:space:]]*$' "$wf" | tail -1)
 case "$last" in
-    *"bin/pre-pr </dev/null") ok "last non-blank line runs bin/pre-pr </dev/null" ;;
-    *) bad "last non-blank line runs bin/pre-pr </dev/null (found: $last)" ;;
+    *"scripts/pre-pr </dev/null") ok "last non-blank line runs scripts/pre-pr </dev/null" ;;
+    *) bad "last non-blank line runs scripts/pre-pr </dev/null (found: $last)" ;;
 esac
-unset_re='run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL bin/pre-pr </dev/null$'
+unset_re='run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL scripts/pre-pr </dev/null$'
 if printf '%s\n' "$last" | grep -Eq -- "$unset_re"; then ok "last line unsets the runner token variables (env -u)"; else bad "last line unsets the runner token variables (env -u)"; fi
 
 check "Tool versions step checks that gofmt resolves" has '^[[:space:]]+command -v gofmt[[:space:]]*$'
-check "Go version guard reads wt/go.mod (CRLF-tolerant)" has "tr -d '[\\]r' < wt/go.mod"
+check "Go version guard reads go.mod (CRLF-tolerant)" has "tr -d '[\\]r' < go.mod"
 check "Go version guard compares go env GOVERSION" has 'go env GOVERSION'
 check "go guard compares have with want" has 'if \[ "\$have" != "\$want" \]; then'
 check "go guard exits 1" has '^[[:space:]]+exit 1$'

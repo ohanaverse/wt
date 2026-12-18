@@ -1,6 +1,6 @@
 name: pre-pr
 
-# The merge gate: `bin/pre-pr`, in a fresh macOS VM clone per job. No external action runs here
+# The merge gate: `scripts/pre-pr`, in a fresh macOS VM clone per job. No external action runs here
 # (the VM has no node and an action would download third-party code), and the PR-target trigger
 # variant is deliberately absent so a PR never runs with the base repository's token privileges.
 on:
@@ -40,15 +40,15 @@ jobs:
           shellcheck --version
           shfmt --version
           command -v gofmt
-      - name: Go toolchain matches wt/go.mod
+      - name: Go toolchain matches go.mod
         run: |
-          want="go$(tr -d '\r' < wt/go.mod | awk '$1=="go"{print $2}')"
+          want="go$(tr -d '\r' < go.mod | awk '$1=="go"{print $2}')"
           have=$(go env GOVERSION)
           if [ "$have" != "$want" ]; then
-            echo "go toolchain is $have, wt/go.mod wants $want" >&2
+            echo "go toolchain is $have, go.mod wants $want" >&2
             exit 1
           fi
-          echo "go toolchain $have matches wt/go.mod"
+          echo "go toolchain $have matches go.mod"
       - name: pre-pr
         # The runner may export its tokens into every step; the code under test must not see them.
-        run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL bin/pre-pr </dev/null
+        run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL scripts/pre-pr </dev/null

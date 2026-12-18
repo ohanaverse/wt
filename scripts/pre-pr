@@ -7,11 +7,11 @@
 # before pushing a PR. It checks
 # what `make test-all` checks (root lint, llmbench, modeltiers, wt build/vet/tests
 # and the GOMAXPROCS=1 pass), then `wt`'s own `make check` (format and shell
-# lint), then bin/check-config-dirs-untouched.
+# lint), then scripts/check-config-dirs-untouched.
 #
 # By default the work is laid out for wall time (4m42s instead of 15m39s, measured
 # 2026-11-24): the Python half (lint, llmbench, modeltiers) and the Go half (build, vet,
-# then the tests through bin/go-test-sharded, which splits the slow packages
+# then the tests through scripts/go-test-sharded, which splits the slow packages
 # into shards and runs the multi-P and one-P passes together) run at the same
 # time. `--serial` runs plain `make test-all` instead, one stage after another
 # and unsharded: use it to compare, or when a sharded failure needs ruling out.
@@ -131,9 +131,9 @@ fast_gate() {
     # launches cannot leave a half running with its scratch HOME deleted.
     py_pid="" go_pid=""
     trap 'kill_tree "$py_pid"; kill_tree "$go_pid"; exit 130' INT TERM
-    async "$logs/python.log" bash -c 'make lint && make test-install-skills && make test-install-client && make test-install-sh && make test-gitea-workflow && make test-go-sharded && make test-python'
+    async "$logs/python.log" bash -c 'make lint && make test-install-skills && make test-install-client && make test-install-sh && make test-gitea-workflow && make test-go-sharded'
     py_pid=$async_pid
-    async "$logs/go.log" bash -c 'make test-wt-static && bin/go-test-sharded'
+    async "$logs/go.log" bash -c 'go build ./... && go vet ./... && scripts/go-test-sharded'
     go_pid=$async_pid
     wait "$py_pid" || py_rc=$?
     wait "$go_pid" || go_rc=$?
@@ -158,6 +158,6 @@ if [ "$serial" = 1 ]; then
 else
     fast_gate
 fi
-step "wt make check (format and shell lint)" make -C wt check
-step "tests left the real config directories alone" bin/check-config-dirs-untouched
+step "wt make check (format and shell lint)" make check
+step "tests left the real config directories alone" scripts/check-config-dirs-untouched
 echo "pre-pr: all green"

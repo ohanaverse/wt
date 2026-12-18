@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-test-gitea-workflow — mutation cases for bin/test-gitea-workflow.
+# test-test-gitea-workflow — mutation cases for scripts/test-gitea-workflow.
 #
 # Copies the files the structural test reads into a scratch tree, applies one mutation per case
 # and expects the test to exit non-zero AND to print the FAIL line of the check the mutation
@@ -11,7 +11,7 @@
 #   test-test-gitea-workflow   # exit 0 all cases behave, 1 a case did not
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-t=$root/bin/test-gitea-workflow
+t=$root/scripts/test-gitea-workflow
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-test-gitea-workflow.XXXXXX") || exit 1
 trap 'rm -rf "$scratch"' EXIT
 failed=0
@@ -22,10 +22,10 @@ wf=""
 fresh() {
     d=$scratch/$1
     wf=$d/.gitea/workflows/pre-pr.yml
-    mkdir -p "$d/.gitea/workflows" "$d/wt" "$d/bin"
+    mkdir -p "$d/.gitea/workflows" "$d/scripts"
     cp "$root/.gitea/workflows/pre-pr.yml" "$d/.gitea/workflows/"
-    cp "$root/wt/go.mod" "$d/wt/"
-    cp "$root/bin/pre-pr" "$d/bin/"
+    cp "$root/go.mod" "$d/"
+    cp "$root/scripts/pre-pr" "$d/scripts/"
 }
 
 # ins_after PREFIX TEXT: insert TEXT (awk escapes, \n for newline) after the first line starting with PREFIX.
@@ -71,16 +71,16 @@ if "$t" --root "$d" > /dev/null 2>&1; then echo "ok:   clean copy passes"; else
 fi
 
 fresh uses; append '      - uses: actions/checkout@v4'; mut "added uses: line" "no uses: anywhere"
-fresh nopre; rep 'bin/pre-pr </dev/null' 'make </dev/null'; mut "bin/pre-pr removed" "last non-blank line runs bin/pre-pr </dev/null"
+fresh nopre; rep 'scripts/pre-pr </dev/null' 'make </dev/null'; mut "scripts/pre-pr removed" "last non-blank line runs scripts/pre-pr </dev/null"
 fresh label; rep 'runs-on: macos-tart' 'runs-on: macos-latest'; mut "wrong runs-on label" "runs-on: macos-tart"
 fresh ghwf
 mkdir -p "$d/.github/workflows"
 echo 'name: x' > "$d/.github/workflows/x.yml"
 verdict "surviving .github/workflows/x.yml" ".github/workflows still holds a workflow"
 fresh prt; ins_after '  workflow_dispatch:' '  pull_request_target:'; mut "pull_request_target added" "no pull_request_target"
-fresh devnull; rep ' </dev/null' ''; mut "</dev/null removed" "last non-blank line runs bin/pre-pr </dev/null"
+fresh devnull; rep ' </dev/null' ''; mut "</dev/null removed" "last non-blank line runs scripts/pre-pr </dev/null"
 fresh runtok; ins_after '          go version' '          echo ${{ github.token }}'; mut "token expression in run text" "no \${{ inside run: text"
-fresh nogomod; rm "$d/wt/go.mod"; verdict "wt/go.mod missing" "reads wt/go.mod: exists"
+fresh nogomod; rm "$d/go.mod"; verdict "go.mod missing" "reads go.mod: exists"
 fresh orTrue; rep '</dev/null' '</dev/null || true'; mut "|| true on the pre-pr line" "no || anywhere"
 fresh coe; ins_after '      - name: Tool versions' '        continue-on-error: true'; mut "continue-on-error" "no continue-on-error"
 fresh ifalways; ins_after '      - name: Tool versions' '        if: always()'; mut "if: always()" "no if: anywhere"
@@ -91,9 +91,9 @@ fresh runs2; ins_after '      - name: Tool versions' '        runs-on: x'; mut "
 fresh gofalse; rep 'if [ "$have" != "$want" ]; then' 'if false; then'; mut "go guard neutered" "go guard compares have with want"
 fresh goexit0; rep 'exit 1' 'exit 0'; mut "go guard exit 0" "go guard exits 1"
 fresh gocrlf
-crlf_old="tr -d '\\\\r' < wt/go.mod | " # awk -v unescapes the doubled backslash to a literal one
+crlf_old="tr -d '\\\\r' < go.mod | " # awk -v unescapes the doubled backslash to a literal one
 rep "$crlf_old" ''
-mut "go.mod CRLF tolerance dropped" "Go version guard reads wt/go.mod (CRLF-tolerant)"
+mut "go.mod CRLF tolerance dropped" "Go version guard reads go.mod (CRLF-tolerant)"
 fresh echotok; ins_after '          go version' '          echo "$JOB_TOKEN"'; mut "echo of the token in a later step" "JOB_TOKEN used only in the checkout step"
 fresh echoauth; ins_after '          git fetch' '          echo "$auth"'; mut "echo of the auth header" "no echo of the token or the auth header"
 fresh laterenv; ins_after '      - name: Tool versions' '        env:\n          LEAK: ${{ github.token }}'; mut "token in a later step's env" "github.token appears exactly once, as JOB_TOKEN in the checkout step"
@@ -102,7 +102,7 @@ fresh gitcfg; ins_after '          git init' '          git config --global http
 fresh noenvu; rep 'env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL ' ''; mut "env -u prefix dropped" "last line unsets the runner token variables (env -u)"
 fresh nogofmt; rep '          command -v gofmt' '          true'; mut "gofmt resolution check dropped" "Tool versions step checks that gofmt resolves"
 fresh lastline; append '      - name: after
-        run: true'; mut "a step after pre-pr" "last non-blank line runs bin/pre-pr </dev/null"
+        run: true'; mut "a step after pre-pr" "last non-blank line runs scripts/pre-pr </dev/null"
 fresh headref; ins_after '          REPO:' '          REF: ${{ github.head_ref }}'; mut "untrusted head_ref in env" "\${{ }} only as env values of allowed expressions"
 
 [ "$failed" = 0 ] && echo "test-test-gitea-workflow: all cases behave" || echo "test-test-gitea-workflow: FAILED"

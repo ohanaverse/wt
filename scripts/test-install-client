@@ -3,7 +3,7 @@
 # *-wt shims and the wt-repo-cleanup skill, never wt-model.
 #
 # Runs the target in a SCRATCH COPY of the tree (build-client would otherwise overwrite the real,
-# git-ignored wt/bin/wt and wt/bin/wt-session with stubs), in a scratch HOME, with a scratch PATH
+# git-ignored bin/wt and bin/wt-session with stubs), in a scratch HOME, with a scratch PATH
 # that holds only symlinks to the tools the recipes use, a stub go, a stub codesign, a stub uname
 # and fake agent commands. It never touches the real ~/.claude, ~/.agents, ~/.codex or ~/.local.
 # Cases: fresh install, codesign on Darwin only, a rerun over a read-only installed binary, AGENTS,
@@ -75,11 +75,10 @@ shims="agy-wt claude-wt codex-wt copilot-wt opencode-wt pi-wt shell-wt"
 # make_tree DIR -> the minimal copy of the repo the client install reads.
 make_tree() {
     local t=$1
-    mkdir -p "$t/wt/bin" "$t/.claude/skills/wt-repo-cleanup"
+    mkdir -p "$t/bin" "$t/.claude/skills/wt-repo-cleanup"
     cp "$root/Makefile" "$t/Makefile"
-    cp "$root/wt/Makefile" "$t/wt/Makefile"
-    cp "$root/wt/go.mod" "$t/wt/go.mod"
-    cp "$root"/wt/bin/*-wt "$t/wt/bin/"
+    cp "$root/go.mod" "$t/go.mod"
+    cp "$root"/bin/*-wt "$t/bin/"
     cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
 }
 
@@ -141,8 +140,28 @@ have=$(ls "$d/prefix" | sort | tr '\n' ' ')
 have=$(cd "$d/home" && find . -mindepth 1 -maxdepth 1 | sort | tr '\n' ' ')
 [ "$have" = "./.claude ./.codex " ] || fail "fresh: scratch home holds '$have'"
 # The build ran in the scratch tree, not in the repo root.
-[ -f "$d/tree/wt/bin/wt-session" ] || fail "fresh: build-client did not write the scratch tree's bin/wt-session"
-[ -f "$d/tree/wt/bin/wt" ] || fail "fresh: build-client did not write the scratch tree's bin/wt"
+[ -f "$d/tree/bin/wt-session" ] || fail "fresh: build-client did not write the scratch tree's bin/wt-session"
+[ -f "$d/tree/bin/wt" ] || fail "fresh: build-client did not write the scratch tree's bin/wt"
+
+# --- collision: the repo's own tooling lives in scripts/, so `make install` and `make install-client`
+# copy only binaries and shims: the destination never gains a repo script (pre-pr, go-test-sharded, ...).
+setup_case collision "claude"
+d="$scratch/collision"
+mkdir -p "$d/tree/scripts" "$d/tree/scripts/update"
+for f in pre-pr go-test-sharded check-links; do printf '#!/bin/sh\n' > "$d/tree/scripts/$f"; done
+run_install collision Linux
+[ "$(cat "$d/rc")" = 0 ] || fail "collision: install-client exited $(cat "$d/rc"): $(cat "$d/out")"
+want=$(printf '%s\n' wt wt-session $shims | sort | tr '\n' ' ')
+have=$(ls "$d/prefix" | sort | tr '\n' ' ')
+[ "$want" = "$have" ] || fail "collision: install-client prefix holds '$have', want '$want'"
+out=$(cd "$d/tree" && HOME="$d/home" PATH="$d/bin:$tools" FAKE_UNAME_S=Linux \
+    GO_LOG="$d/go.log" CODESIGN_LOG="$d/codesign.log" \
+    "$make_bin" install BINDIR="$d/full" 2>&1 < /dev/null)
+rc=$?
+[ "$rc" = 0 ] || fail "collision: make install exited $rc: $out"
+want=$(printf '%s\n' wt wt-session wt-model $shims | sort | tr '\n' ' ')
+have=$(ls "$d/full" | sort | tr '\n' ' ')
+[ "$want" = "$have" ] || fail "collision: install dir holds '$have', want '$want'"
 
 # --- darwin: codesign runs four times (two in build-client, two after the copy).
 setup_case darwin "claude"

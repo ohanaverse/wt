@@ -1,22 +1,9 @@
-.PHONY: help build build-client install install-client uninstall check lint format format-check go-format-check single-p print-single-p-pkgs test test-agents clean
+.PHONY: help build build-client install install-client install-all install-skills install-skill-claude install-skill-pi install-skill-codex uninstall uninstall-skills uninstall-skill-claude uninstall-skill-pi uninstall-skill-codex check lint lint-shell lint-skills check-links format format-check go-format-check single-p print-single-p-pkgs test test-all test-smoke test-agents test-go-sharded test-install-skills test-install-client test-install-sh test-gitea-workflow pre-pr clean
 
-help:                   # Show available targets
-	@echo "Available targets:"
-	@echo "  build     - Build bin/wt-session, bin/wt (the same binary, a copy) and bin/wt-model"
-	@echo "  install   - Copy bin/* (wt, wt-session, wt-model and the shims) to ~/.local/bin/"
-	@echo "  build-client   - Build bin/wt-session and bin/wt only (no wt-model)"
-	@echo "  install-client - Build the client, then copy wt, wt-session and the shims to BINDIR (default ~/.local/bin/); never wt-model"
-	@echo "  uninstall - Remove installed scripts from ~/.local/bin/"
-	@echo "  lint      - Run shellcheck on bin/*-wt and scripts/agents-smoke.sh"
-	@echo "  format    - Run shfmt on bin/*-wt and scripts/agents-smoke.sh, and gofmt on the Go tree"
-	@echo "  format-check - Check shfmt formatting on bin/*-wt and scripts/agents-smoke.sh"
-	@echo "  go-format-check - Check gofmt formatting of the Go tree"
-	@echo "  single-p      - One-P pass over the goroutine-sensitive packages (test-all and bin/go-test-sharded run this)"
-	@echo "  print-single-p-pkgs - Print the one-P package list (bin/go-test-sharded reads it)"
-	@echo "  check     - Run lint + format-check + go-format-check"
-	@echo "  test      - Run smoke tests"
-	@echo "  test-agents - Live agent smoke tests, gateway mode only (needs WT_MODEL_URL and WT_MODEL_TOKEN_FILE)"
-	@echo "  clean     - Remove build artifacts"
+.DEFAULT_GOAL := help
+
+help: ## List the targets (the default)
+	@awk -F':.*## ' '/^[a-zA-Z_-]+:.*## /{printf "  %-24s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 BINDIR := $(HOME)/.local/bin
 SRCDIR := bin
@@ -25,10 +12,10 @@ SRCDIR := bin
 # tolerates no .git (a tarball build): then LOCAL_AI_COMMIT, from install.sh,
 # stands in, and with neither the binary reports "unknown".
 BUILDINFO := github.com/ohanaverse/wt/internal/buildinfo
-# git is trusted only when wt/'s own repository holds it (its toplevel is wt/'s parent): a
+# git is trusted only when this repository itself holds it (its toplevel is this directory): a
 # tarball unpacked inside another repository (HOME as a dotfiles repo) must not take that
 # repository's describe, commit or root.
-GIT_ROOT := $(shell top=$$(git rev-parse --show-toplevel 2>/dev/null) && [ "$$top" = "$$(cd .. && pwd -P)" ] && printf '%s' "$$top" || true)
+GIT_ROOT := $(shell top=$$(git rev-parse --show-toplevel 2>/dev/null) && [ "$$top" = "$$(pwd -P)" ] && printf '%s' "$$top" || true)
 # Both paths abbreviate a commit to 12 characters (git describe's g<sha> and LOCAL_AI_COMMIT's prefix).
 GIT_DESCRIBE := $(if $(GIT_ROOT),$(shell git describe --tags --always --dirty --abbrev=12 2>/dev/null || true))
 GIT_COMMIT := $(if $(GIT_ROOT),$(shell git rev-parse HEAD 2>/dev/null || true))
@@ -54,7 +41,7 @@ export WT_LDFLAGS := $(call xflag,Version,BUILD_VERSION) $(call xflag,Commit,BUI
 STAMP_ROOT := $(if $(GIT_ROOT),$(shell c=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [ "$$(basename "$$c")" = .git ] && dirname "$$c" || true))
 export WT_LDFLAGS_ROOT := $(call xflag,RepoRoot,STAMP_ROOT)
 
-build:                  # Build wt-session, wt (a copy of it) and wt-model
+build: ## Build bin/wt-session, bin/wt (the same binary, a copy) and bin/wt-model
 	@echo "Building wt-session, wt and wt-model..."
 	go build -ldflags "$$WT_LDFLAGS $$WT_LDFLAGS_ROOT" -o bin/wt-session ./cmd/wt-session
 	cp bin/wt-session bin/wt
@@ -69,7 +56,7 @@ ifeq ($(shell uname -s),Darwin)
 endif
 	@echo "Built bin/wt-session, bin/wt (the same binary) and bin/wt-model"
 
-install: build          # Build then install scripts to ~/.local/bin/
+install: build ## Build, then copy bin/* (wt, wt-session, wt-model and the *-wt shims) to BINDIR (default ~/.local/bin)
 	mkdir -p "$(BINDIR)"
 	@# Remove before copying, as install-client does: `wt update` runs this from the
 	@# installed binary, and rewriting a running executable in place gets the process
@@ -93,7 +80,7 @@ ifeq ($(shell uname -s),Darwin)
 endif
 	@echo "Installed wt scripts to $(BINDIR)"
 
-build-client:           # Build wt-session and wt (a copy of it); never wt-model
+build-client: ## Build bin/wt-session and bin/wt only (no wt-model)
 	@echo "Building wt-session and wt..."
 	go build -ldflags "$$WT_LDFLAGS" -o bin/wt-session ./cmd/wt-session
 	cp bin/wt-session bin/wt
@@ -104,7 +91,12 @@ ifeq ($(shell uname -s),Darwin)
 endif
 	@echo "Built bin/wt-session and bin/wt (the same binary)"
 
-install-client: build-client # Install wt, wt-session and the *-wt shims to BINDIR (never wt-model)
+install-client: build-client ## Install wt, wt-session and the *-wt shims to PREFIX (default ~/.local/bin) plus the skill for AGENTS found on PATH; never wt-model
+	@$(MAKE) --no-print-directory install-binaries-client BINDIR="$(PREFIX)"
+	@$(MAKE) --no-print-directory install-skills AGENTS="$(AGENTS)"
+
+.PHONY: install-binaries-client
+install-binaries-client:
 	mkdir -p "$(BINDIR)"
 	@# Removing before copying is deliberate: cp over a running executable fails on
 	@# Linux (Text file busy), and a read-only installed copy also refuses an overwrite.
@@ -121,26 +113,125 @@ ifeq ($(shell uname -s),Darwin)
 endif
 	@echo "Installed the wt client to $(BINDIR)"
 
-uninstall:              # Remove installed scripts from ~/.local/bin/
+uninstall: ## Remove the installed wt, wt-session, wt-model and *-wt shims from BINDIR
 	rm -f $(BINDIR)/*-wt $(BINDIR)/wt-session $(BINDIR)/wt $(BINDIR)/wt-model
 	@echo "Uninstalled wt scripts from $(BINDIR)"
 
-lint:                   # Run shellcheck
+# wt-repo-cleanup is the one skill meant to run in any repo, so it is installed globally for
+# each agent host. The other wt-* skills are repo-local. Each install replaces the old
+# repo-cleanup copy (from the retired standalone repo) and any earlier wt-repo-cleanup.
+SKILL_SRC := .claude/skills/wt-repo-cleanup/SKILL.md
+
+# PREFIX is where `install-client` puts the binaries; AGENTS the skill hosts. Both are read from
+# the command line only: a PREFIX or AGENTS exported in the environment (common names) must not
+# redirect the install or change which agents `make install-all` writes skills for.
+ifneq ($(origin PREFIX),command line)
+PREFIX := $(HOME)/.local/bin
+endif
+ifneq ($(origin AGENTS),command line)
+AGENTS := claude pi codex
+endif
+
+install-skill-claude: ## Install wt-repo-cleanup for Claude Code (~/.claude/skills)
+	@rm -rf $(HOME)/.claude/skills/repo-cleanup $(HOME)/.claude/skills/wt-repo-cleanup
+	@mkdir -p $(HOME)/.claude/skills/wt-repo-cleanup
+	@cp $(SKILL_SRC) $(HOME)/.claude/skills/wt-repo-cleanup/SKILL.md
+	@echo "installed wt-repo-cleanup -> $(HOME)/.claude/skills/wt-repo-cleanup"
+
+install-skill-pi: ## Install wt-repo-cleanup for Pi (~/.agents/skills)
+	@rm -rf $(HOME)/.agents/skills/repo-cleanup $(HOME)/.agents/skills/wt-repo-cleanup
+	@mkdir -p $(HOME)/.agents/skills/wt-repo-cleanup
+	@cp $(SKILL_SRC) $(HOME)/.agents/skills/wt-repo-cleanup/SKILL.md
+	@echo "installed wt-repo-cleanup -> $(HOME)/.agents/skills/wt-repo-cleanup"
+
+install-skill-codex: ## Install wt-repo-cleanup for Codex (~/.codex/skills)
+	@rm -rf $(HOME)/.codex/skills/repo-cleanup $(HOME)/.codex/skills/wt-repo-cleanup
+	@mkdir -p $(HOME)/.codex/skills/wt-repo-cleanup
+	@cp $(SKILL_SRC) $(HOME)/.codex/skills/wt-repo-cleanup/SKILL.md
+	@echo "installed wt-repo-cleanup -> $(HOME)/.codex/skills/wt-repo-cleanup"
+
+install-skills: ## Install wt-repo-cleanup for each of AGENTS (default claude, pi and codex) found on PATH
+	@installed=""; skipped=""; \
+	for a in $(AGENTS); do \
+		if command -v $$a > /dev/null 2>&1; then \
+			$(MAKE) --no-print-directory install-skill-$$a || exit 1; \
+			installed="$$installed $$a"; \
+		else \
+			echo "skipped $$a: not on PATH"; skipped="$$skipped $$a"; \
+		fi; \
+	done; \
+	echo "skills: installed:$${installed:- none}; skipped:$${skipped:- none}"
+
+# One command for the whole machine: the binaries, then the skill for each agent whose command is
+# on PATH (the test wt itself uses to launch an agent). An absent agent is skipped, not an error.
+install-all: install ## Install everything: make install, then the wt-repo-cleanup skill for each of claude, pi, codex on PATH
+	@$(MAKE) --no-print-directory install-skills
+	@echo "next: this installs no model server. On a machine that serves models, run 'wt-model setup' (Setup tab: choose local, then a); a session machine uses 'wt config' (Mode tab)."
+
+uninstall-skill-claude: ## Remove wt-repo-cleanup from Claude Code
+	@rm -rf $(HOME)/.claude/skills/wt-repo-cleanup
+
+uninstall-skill-pi: ## Remove wt-repo-cleanup from Pi
+	@rm -rf $(HOME)/.agents/skills/wt-repo-cleanup
+
+uninstall-skill-codex: ## Remove wt-repo-cleanup from Codex
+	@rm -rf $(HOME)/.codex/skills/wt-repo-cleanup
+
+# Removal ignores PATH: an agent uninstalled since the install still has its copy to clean up.
+uninstall-skills: uninstall-skill-claude uninstall-skill-pi uninstall-skill-codex ## Remove wt-repo-cleanup from claude, pi and codex, whether or not they are on PATH
+	@echo "removed wt-repo-cleanup from claude, pi and codex"
+
+SHELL_SCRIPTS := \
+	scripts/lib/update-common.sh \
+	scripts/check-config-dirs-untouched \
+	scripts/pre-pr \
+	scripts/test-install-skills \
+	scripts/test-install-client \
+	scripts/test-install-sh \
+	scripts/test-gitea-workflow \
+	scripts/test-test-gitea-workflow \
+	scripts/update/wt \
+	scripts/agents-smoke.sh \
+	install.sh \
+	$(wildcard $(SRCDIR)/*-wt)
+
+lint: lint-shell lint-skills check-links ## Run lint-shell, lint-skills and check-links
+
+# bash -n over every shell script, shellcheck (error severity) over all of them, and the full
+# shellcheck over the *-wt shims and agents-smoke.sh.
+lint-shell: ## bash -n and shellcheck over the shell scripts
+	@for f in $(SHELL_SCRIPTS); do \
+		echo "bash -n $$f"; \
+		bash -n "$$f" || exit 1; \
+	done
 	@command -v shellcheck >/dev/null 2>&1 || { echo "shellcheck not found. Install with: brew install shellcheck"; exit 1; }
-	@echo "Running shellcheck..."
+	shellcheck --severity=error $(SHELL_SCRIPTS)
 	shellcheck $(SRCDIR)/*-wt scripts/agents-smoke.sh
 	@echo "Lint passed."
 
-format:                 # Run shfmt and gofmt (write changes)
+# Every skill is named wt-<dir>: the directory name equals the frontmatter name, which starts with wt-.
+lint-skills: ## Check every skill is named wt-<dir>
+	@n=0; for f in .claude/skills/*/SKILL.md; do \
+		dir=$$(basename "$$(dirname "$$f")"); \
+		name=$$(sed -n 's/^name: *//p' "$$f" | head -1); \
+		case "$$name" in wt-*) ;; *) echo "FAIL: $$f: name '$$name' lacks the wt- prefix"; exit 1;; esac; \
+		[ "$$name" = "$$dir" ] || { echo "FAIL: $$f: name '$$name' differs from directory '$$dir'"; exit 1; }; \
+		n=$$((n+1)); \
+	done; echo "  OK: $$n skills named wt-<dir>"
+
+check-links: ## Validate repo-relative links in tracked *.md
+	@scripts/check-links
+
+format: ## Run shfmt and gofmt (write changes)
 	@command -v shfmt >/dev/null 2>&1 || { echo "shfmt not installed, skipping format"; exit 0; }
 	shfmt -w -i 2 -ci $(SRCDIR)/*-wt scripts/agents-smoke.sh
 	gofmt -w .
 
-format-check:           # Check formatting without modifying
+format-check: ## Check shell formatting without modifying
 	@command -v shfmt >/dev/null 2>&1 || { echo "shfmt not installed, skipping format check"; exit 0; }
 	shfmt -d -i 2 -ci $(SRCDIR)/*-wt scripts/agents-smoke.sh
 
-go-format-check:        # Fail if any Go file is not gofmt-clean
+go-format-check: ## Fail if any Go file is not gofmt-clean
 	@unformatted=$$(gofmt -l .) || { echo "gofmt failed (is it installed and on PATH?)"; exit 1; }; \
 	if [ -n "$$unformatted" ]; then \
 		echo "gofmt: these files need formatting (run 'make format'):"; \
@@ -160,17 +251,17 @@ SINGLE_P_PKGS := ./cmd/wt-session ./internal/tui ./internal/removal ./internal/l
 # "(cached)"), and setup-go restores that cache across jobs and runs, so
 # without it the single-p pass replays the multi-P run from cache and
 # guards nothing.
-single-p:               # Run the goroutine-sensitive packages on one P
+single-p: ## One-P pass over the goroutine-sensitive packages (test-all and scripts/go-test-sharded run this)
 	GOMAXPROCS=1 go test -timeout 20m -p 3 -count=1 $(SINGLE_P_PKGS)
 
-print-single-p-pkgs:    # Print the one-P package list (read by bin/go-test-sharded)
+print-single-p-pkgs: ## Print the one-P package list (read by scripts/go-test-sharded)
 	@echo $(SINGLE_P_PKGS)
 
-test-agents:            # Run live agent smoke tests (gateway mode)
+test-agents: ## Live agent smoke tests, gateway mode only (needs WT_MODEL_URL and WT_MODEL_TOKEN_FILE)
 	@command -v wt >/dev/null 2>&1 || { echo "wt not on PATH; ensure ~/.local/bin is in PATH or run: make install"; exit 1; }
 	@scripts/agents-smoke.sh $(ARGS)
 
-check:                  # Run all quality checks
+check: ## Run lint + format-check + go-format-check
 	@echo "Running lint..."
 	$(MAKE) lint
 	@echo "Running format check..."
@@ -178,7 +269,39 @@ check:                  # Run all quality checks
 	@echo "Running Go format check..."
 	$(MAKE) go-format-check
 
-test:                   # Run smoke tests
+test: ## go build, go vet, go test ./... and the one-P pass
+	go build ./... && go vet ./...
+	go test -timeout 30m -count=1 ./...
+	$(MAKE) single-p
+
+test-all: lint ## Everything one stage after another: lint, the install and workflow tests, the sharded-runner tests, test
+	@$(MAKE) --no-print-directory test-install-skills
+	@$(MAKE) --no-print-directory test-install-client
+	@$(MAKE) --no-print-directory test-install-sh
+	@$(MAKE) --no-print-directory test-gitea-workflow
+	@$(MAKE) --no-print-directory test-go-sharded
+	@$(MAKE) --no-print-directory test
+
+test-go-sharded: ## Tests of scripts/go-test-sharded (a fixture Go module; needs go)
+	@scripts/test-go-test-sharded
+
+test-install-skills: ## Check install-skills installs only for agents on PATH (scratch HOME)
+	@scripts/test-install-skills
+
+test-install-client: ## Check install-client installs the client only, never wt-model (scratch tree, HOME and PATH)
+	@scripts/test-install-client
+
+test-install-sh: ## Check install.sh end to end against a fixture tarball (scratch HOME and PATH, stub go)
+	@scripts/test-install-sh
+
+test-gitea-workflow: ## Check the Gitea Actions gate workflow's structure (and the check itself, by mutation)
+	@scripts/test-gitea-workflow
+	@scripts/test-test-gitea-workflow
+
+pre-pr: ## Run before a PR: the gate, in a clean scratch HOME (ARGS=--serial for one stage after another)
+	@scripts/pre-pr $(ARGS)
+
+test-smoke: ## Smoke-test the installed launchers, wt config and wt-model (run make install first)
 	@echo "Smoke testing launcher flags..."
 	@for launcher in agy-wt claude-wt codex-wt copilot-wt opencode-wt pi-wt shell-wt; do \
 		echo "Testing $$launcher --help..."; \
@@ -202,6 +325,6 @@ test:                   # Run smoke tests
 	echo "wt-model smoke tests passed."
 	@echo "All tests complete."
 
-clean:                  # Remove build artifacts
+clean: ## Remove build artifacts
 	rm -f bin/wt-session bin/wt bin/wt-model
 	find . -type f -name "*.test" -delete 2>/dev/null || true

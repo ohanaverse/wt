@@ -1,5 +1,5 @@
 #!/bin/bash
-# update-common.sh — the shared contract behind bin/update/* and bin/update-tools.
+# update-common.sh — the shared contract behind scripts/update/*.
 #
 # Why this file exists: the per-tool scripts would otherwise each invent their
 # own banner, flag parsing, dry-run handling and exit codes, and the umbrella
