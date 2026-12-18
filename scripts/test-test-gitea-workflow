@@ -100,6 +100,7 @@ fresh laterenv; ins_after '      - name: Tool versions' '        env:\n         
 fresh jobenv; ins_after '    timeout-minutes: 30' '    env:\n      LEAK: ${{ github.token }}'; mut "token in the job env" "github.token appears exactly once, as JOB_TOKEN in the checkout step"
 fresh gitcfg; ins_after '          git init' '          git config --global http.extraHeader "$auth"'; mut "git config persists the header" "no git config (the auth header is never persisted)"
 fresh noenvu; rep 'env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL ' ''; mut "env -u prefix dropped" "last line unsets the runner token variables (env -u)"
+fresh uvback; rep '          command -v gofmt' '          uv --version'; mut "uv reappears" "no uv in the workflow"
 fresh nogofmt; rep '          command -v gofmt' '          true'; mut "gofmt resolution check dropped" "Tool versions step checks that gofmt resolves"
 fresh lastline; append '      - name: after
         run: true'; mut "a step after pre-pr" "last non-blank line runs scripts/pre-pr </dev/null"

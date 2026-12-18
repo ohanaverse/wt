@@ -80,6 +80,7 @@ esac
 unset_re='run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL scripts/pre-pr </dev/null$'
 if printf '%s\n' "$last" | grep -Eq -- "$unset_re"; then ok "last line unsets the runner token variables (env -u)"; else bad "last line unsets the runner token variables (env -u)"; fi
 
+check "no uv in the workflow (the gate is Go-only)" lacks '\buv\b'
 check "Tool versions step checks that gofmt resolves" has '^[[:space:]]+command -v gofmt[[:space:]]*$'
 check "Go version guard reads go.mod (CRLF-tolerant)" has "tr -d '[\\]r' < go.mod"
 check "Go version guard compares go env GOVERSION" has 'go env GOVERSION'
