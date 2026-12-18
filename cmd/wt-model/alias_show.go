@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modeladmin"
+	"github.com/ohanaverse/wt/internal/windows"
 	"github.com/spf13/cobra"
 )
 

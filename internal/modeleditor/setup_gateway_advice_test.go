@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 // TestGatewayRestartAdviceFollowsMode pins the Setup tab's restart advice

@@ -16,10 +16,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cloudsync"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/cloudsync"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // saveFailedHTML keeps a page ParsePricing refused, so the parser can be

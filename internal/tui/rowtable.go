@@ -7,8 +7,8 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // The worktree/branch table's columns, left to right. The four after PR# go in

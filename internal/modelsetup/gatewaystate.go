@@ -1,6 +1,6 @@
 package modelsetup
 
-import "github.com/ohanaverse/local-ai-setup/wt/internal/config"
+import "github.com/ohanaverse/wt/internal/config"
 
 // GatewayState is the wt-model home's [gateway] subscription switch as the
 // Setup tab shows it (#693). serve reads the switch once, at start, so this

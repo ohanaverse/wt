@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // The registry half of `wt-model alias list|set|rm` (#596): a registry alias

@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/litellm"
 )
 
 // asWTModel sets config.BinaryName to "wt-model" the way main() does, so a
@@ -94,7 +94,7 @@ func TestLitellmStatusMatchesTheFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/litellm-cli.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

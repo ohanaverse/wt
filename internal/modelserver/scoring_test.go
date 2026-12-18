@@ -10,9 +10,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/scores"
 )
 
 // TestScoresInfoNeverCarriesThePath pins that the scores status a session

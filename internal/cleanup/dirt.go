@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/dirtsnap"
+	"github.com/ohanaverse/wt/internal/dirtsnap"
 )
 
 // The caps on a dirt check, equal to the ones a rescue enforces on a source

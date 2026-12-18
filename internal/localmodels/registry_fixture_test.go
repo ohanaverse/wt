@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // TestRegistryFixtureLocalOverlays pins the shared contract fixture's #179
@@ -26,7 +26,7 @@ func TestRegistryFixtureLocalOverlays(t *testing.T) {
 		Providers []config.Provider `toml:"providers"`
 		Models    []config.Model    `toml:"models"`
 	}
-	if _, err := toml.DecodeFile("../../../docs/contracts/registry.sample.toml", &reg); err != nil {
+	if _, err := toml.DecodeFile("../../docs/contracts/registry.sample.toml", &reg); err != nil {
 		t.Fatal(err)
 	}
 	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

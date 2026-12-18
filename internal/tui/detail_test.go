@@ -10,9 +10,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/removal"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/removal"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // The detail screen: one phase of the list that shows a row in full and

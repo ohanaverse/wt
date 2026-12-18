@@ -11,8 +11,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // Root is a repository's root (the primary checkout) as a claim needs it.

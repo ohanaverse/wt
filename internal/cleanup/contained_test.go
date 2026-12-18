@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/dirtsnap"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/gittest"
+	"github.com/ohanaverse/wt/internal/dirtsnap"
+	"github.com/ohanaverse/wt/internal/gittest"
 )
 
 // containedLines renders line1..line10: the shared body of the squash

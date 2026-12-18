@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/servestate"
 )
 
 // fakeServer is a wt-model control API answering ping and catalog for token

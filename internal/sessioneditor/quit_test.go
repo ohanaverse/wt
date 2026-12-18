@@ -7,7 +7,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // TestQuit_CleanExits verifies that pressing 'q' with no unsaved changes

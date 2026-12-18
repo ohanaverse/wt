@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 // plBackupDir is where a rotation's backup of the LiteLLM plist goes: wt-model's

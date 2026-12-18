@@ -3,7 +3,7 @@ package localmodels
 import (
 	"net/http"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // PoolModel is one model of omlx's engine pool, named by its on-disk id (the

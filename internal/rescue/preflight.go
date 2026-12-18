@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // The limits in force: variables so a test can lower them.

@@ -6,9 +6,9 @@ import (
 
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // How a list-backed screen is fitted to the terminal is internal/tuilayout's

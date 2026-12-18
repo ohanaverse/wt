@@ -1,6 +1,6 @@
 package modelclient
 
-import "github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+import "github.com/ohanaverse/wt/internal/modelmode"
 
 // The mode rules live in internal/modelmode; these are modelclient's names
 // for them, so the session side keeps its vocabulary (and every caller's

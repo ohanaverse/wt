@@ -14,7 +14,7 @@ package agentcaps
 import (
 	"slices"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // names are the agents internal/agents registers a driver for

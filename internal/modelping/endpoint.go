@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // TokenSource says where an Endpoint's token came from. The empty value means

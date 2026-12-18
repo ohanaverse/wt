@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/exitcode"
 )
 
 const versionCommit = "aaaaaaaaaaaa1111111111111111111111111111"

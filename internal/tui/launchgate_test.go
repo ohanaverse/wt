@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/launchwarn"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/launchwarn"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // TestLaunchGateRootNoOthersWarnsAndClaims checks the root's routine case is

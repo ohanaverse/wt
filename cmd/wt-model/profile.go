@@ -20,14 +20,14 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profileadmin"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profilehome"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/agentcaps"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/profileadmin"
+	"github.com/ohanaverse/wt/internal/profilehome"
+	"github.com/ohanaverse/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/slotedit"
+	"github.com/ohanaverse/wt/internal/windows"
 	"github.com/spf13/cobra"
 )
 

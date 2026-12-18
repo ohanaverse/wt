@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelclient"
 )
 
 // stubTTYAnswer makes the launch see a terminal (stdin and /dev/tty) whose

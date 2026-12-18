@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // fakeOmlx is an omlx server as 0.7.0 answers: /v1/models lists every model of

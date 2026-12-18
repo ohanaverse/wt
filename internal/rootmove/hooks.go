@@ -1,9 +1,9 @@
 package rootmove
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/removal"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/removal"
+	"github.com/ohanaverse/wt/internal/rescue"
 )
 
 // Hooks are Execute's test seams, carried per Engine so a test can make one

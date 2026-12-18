@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // modelTable is the rendered selector: a header line (shown as the list's

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // AliasShrink is one alias whose declared window a model edit makes smaller

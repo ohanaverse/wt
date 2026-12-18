@@ -1,6 +1,6 @@
 package scores
 
-import "github.com/ohanaverse/local-ai-setup/wt/internal/identity"
+import "github.com/ohanaverse/wt/internal/identity"
 
 // Joined is what joining one registry row to the scoring file gives.
 type Joined struct {

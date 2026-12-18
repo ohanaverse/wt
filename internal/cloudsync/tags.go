@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // CatalogNameKey is the model-row key that records which page name a row was

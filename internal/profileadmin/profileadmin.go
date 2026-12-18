@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
+	"github.com/ohanaverse/wt/internal/agentcaps"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/slotedit"
 )
 
 // IDsWhere is how a host edit's refusal of an unknown slot id names where

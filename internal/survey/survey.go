@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // retentionWindow is the longest stats window (30 days). Record prunes

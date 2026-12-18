@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/agents"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // runProfileCmd runs `wt profile <args>` on a and returns its stdout and its

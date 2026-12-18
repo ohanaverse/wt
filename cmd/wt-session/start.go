@@ -5,7 +5,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/cli"
 )
 
 // startProgressInterval is how often the current stage is repeated while the

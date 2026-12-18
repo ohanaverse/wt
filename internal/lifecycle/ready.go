@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // readyState is one answer to "is the spawned server ready": Model is the

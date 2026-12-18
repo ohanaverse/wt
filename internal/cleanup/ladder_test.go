@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/dirtsnap"
+	"github.com/ohanaverse/wt/internal/dirtsnap"
 )
 
 // Prove and WeakSignals take only fully-qualified refs or full commit ids.

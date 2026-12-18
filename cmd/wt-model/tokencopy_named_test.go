@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // namedCopyTok is the value of the named token the copy-to tests send; at

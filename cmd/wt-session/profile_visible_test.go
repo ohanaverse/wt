@@ -6,9 +6,9 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // The raw values the profile texts below carry, TOML-escaped in the texts:

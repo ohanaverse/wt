@@ -3,7 +3,7 @@ package modelsetup
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // rotateNoAgentWayOut is the way out of a host with no restartable agent: the

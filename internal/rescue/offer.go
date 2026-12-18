@@ -1,6 +1,6 @@
 package rescue
 
-import "github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+import "github.com/ohanaverse/wt/internal/cleanup"
 
 // Offered says, from a listed row alone (no git), whether a rescue is worth
 // offering for it, and if not why not. It is the cheap screen the cleanup

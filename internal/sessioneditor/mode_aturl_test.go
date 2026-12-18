@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 // recNet is a modelmode.Net that records every Ping and answers none:

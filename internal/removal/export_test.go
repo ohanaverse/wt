@@ -3,7 +3,7 @@ package removal
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // ExtFixture exposes the test fixture to package removal_test, whose tests

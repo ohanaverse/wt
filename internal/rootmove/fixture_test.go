@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/gittest"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/gittest"
+	"github.com/ohanaverse/wt/internal/rescue"
 )
 
 // fixture is a real repository: a bare "origin" (a local directory, never a

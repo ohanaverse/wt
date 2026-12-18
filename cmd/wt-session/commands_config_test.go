@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessioneditor"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/sessioneditor"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // newTestApp returns an app with both config and theme loaded from a temp

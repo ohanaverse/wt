@@ -9,10 +9,10 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // rowWindow is the window a row lists: what a session gets

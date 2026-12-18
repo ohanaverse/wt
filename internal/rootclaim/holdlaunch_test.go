@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // procStart returns pid's start time in epoch seconds — what a claim records

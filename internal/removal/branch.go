@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // runRefGit runs the branch stage's update-ref calls (the delete and a

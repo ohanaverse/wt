@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // routeRows opens the config.yaml at p and returns its rows.
@@ -262,7 +262,7 @@ func TestLitellmSyncNoWarningForUnprobedProvider(t *testing.T) {
 // row only for a provider it has a default for; any other is a hand edit).
 func TestLitellmSyncWorksOnValidationOnlyError(t *testing.T) {
 	h := testHost()
-	sample, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "contracts", "registry.sample.toml"))
+	sample, err := os.ReadFile(filepath.Join("..", "..", "docs", "contracts", "registry.sample.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +367,7 @@ func TestLitellmSyncDryRunJSONMatchesContract(t *testing.T) {
 	if err := litellm.ReportSyncPlan(&out, &errOut, plan, nil, true); !errors.Is(err, litellm.ErrIDFailed) {
 		t.Fatalf("litellm.ReportSyncPlan err = %v, want litellm.ErrIDFailed", err)
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/litellm-cli.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +452,7 @@ func TestLitellmSyncJSONMatchesContract(t *testing.T) {
 	if err := litellm.Report(&out, &errOut, res, true); !errors.Is(err, litellm.ErrIDFailed) {
 		t.Fatalf("litellm.Report err = %v, want litellm.ErrIDFailed", err)
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/litellm-cli.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/gittest"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/gittest"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 func cloneRepo(t *testing.T) string {

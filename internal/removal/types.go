@@ -8,7 +8,7 @@ package removal
 import (
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // DefaultRemoveTimeout bounds one `git worktree remove` when

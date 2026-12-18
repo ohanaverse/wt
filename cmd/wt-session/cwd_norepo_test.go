@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tui"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/usage"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/tui"
+	"github.com/ohanaverse/wt/internal/usage"
 )
 
 // cwdLaunch is what one real `wt --cwd -A claude -M claude/opus` left behind:

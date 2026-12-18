@@ -33,8 +33,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // Patch is a change to one entry. A nil or empty field changes nothing.

@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/exitcode"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,11 +11,11 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/gittest"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootmove"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tui"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/gittest"
+	"github.com/ohanaverse/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/rootmove"
+	"github.com/ohanaverse/wt/internal/tui"
 )
 
 // TestHandOffResultSeparatesWhatChangedNothing pins the closure boundary the

@@ -12,12 +12,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/agents"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // writeSlotProfileList prints the slot-profile section of `wt profile list`:

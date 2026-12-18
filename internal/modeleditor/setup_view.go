@@ -5,13 +5,13 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeview"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/editorkit"
+	"github.com/ohanaverse/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelsetup"
+	"github.com/ohanaverse/wt/internal/modeview"
+	"github.com/ohanaverse/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // setupHints are the Setup tab's key hints for the phase showing,

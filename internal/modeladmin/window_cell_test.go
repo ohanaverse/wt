@@ -3,8 +3,8 @@ package modeladmin
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // TestWindowCell verifies the table cell for a window: abbreviated through

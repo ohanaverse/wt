@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profilehome"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/profilehome"
+	"github.com/ohanaverse/wt/internal/slotedit"
 )
 
 // importSlots is a valid session-side slot-profiles.toml with a comment

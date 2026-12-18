@@ -6,8 +6,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // othersFixture is the engine's refusal for a start of omlx/qwen3.8 beside

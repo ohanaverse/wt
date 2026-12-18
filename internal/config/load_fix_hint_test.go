@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // TestLoadFixHint pins the one place that chooses a repair for a config load

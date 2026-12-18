@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // stubRescan swaps the engine's rescan for the rest of the test.

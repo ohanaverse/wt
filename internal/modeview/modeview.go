@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/editorkit"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 // ModeSource says where the effective mode came from.

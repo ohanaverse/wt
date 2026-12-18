@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/removal"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/removal"
+	"github.com/ohanaverse/wt/internal/rescue"
 )
 
 // The tests here cover a root on a detached HEAD (#584): E, a branch already

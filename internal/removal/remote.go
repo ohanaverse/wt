@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // This file is the origin-branch stage: the only code in wt that writes to a

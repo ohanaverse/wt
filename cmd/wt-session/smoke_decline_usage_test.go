@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/smoke"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/smoke"
 )
 
 // TestSmokeCwdDeclineShowsNoUsage: a "no" at `wt smoke --cwd`'s launch

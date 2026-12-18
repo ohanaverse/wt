@@ -12,18 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/removal"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/removal"
 )
 
 const (
-	removeFixture            = "../../../docs/contracts/remove-result.sample.json"
-	removeDryRunFixture      = "../../../docs/contracts/remove-result.dry-run.sample.json"
-	removeErrorFixture       = "../../../docs/contracts/remove-result.error.sample.json"
-	removeDryRunErrorFixture = "../../../docs/contracts/remove-result.dry-run.error.sample.json"
-	removePartialFixture     = "../../../docs/contracts/remove-result.partial.sample.json"
-	removeRecordsFixture     = "../../../docs/contracts/remove-result.records.sample.json"
-	removeSchema             = "../../../docs/contracts/remove-result.schema.json"
+	removeFixture            = "../../docs/contracts/remove-result.sample.json"
+	removeDryRunFixture      = "../../docs/contracts/remove-result.dry-run.sample.json"
+	removeErrorFixture       = "../../docs/contracts/remove-result.error.sample.json"
+	removeDryRunErrorFixture = "../../docs/contracts/remove-result.dry-run.error.sample.json"
+	removePartialFixture     = "../../docs/contracts/remove-result.partial.sample.json"
+	removeRecordsFixture     = "../../docs/contracts/remove-result.records.sample.json"
+	removeSchema             = "../../docs/contracts/remove-result.schema.json"
 	removalPkgDir            = "../../internal/removal"
 )
 

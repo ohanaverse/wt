@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // TestAskYesNoDefaultsToNo verifies the confirm rule the replace prompt

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // TestAddAliasLaysContextWindowAfterTargets pins the schema order of a new

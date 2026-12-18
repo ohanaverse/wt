@@ -2,7 +2,7 @@ package sessioneditor
 
 import (
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // saveMsg is emitted after a config save completes.

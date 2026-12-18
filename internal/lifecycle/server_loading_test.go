@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // Tests for the mtplx that is still loading (#308): its port refuses, so the

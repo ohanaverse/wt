@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // TestTokenRotateNameReplacesTheValueAndKeepsGrants pins the whole

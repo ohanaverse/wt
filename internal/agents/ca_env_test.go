@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlstest"
+	"github.com/ohanaverse/wt/internal/tlstest"
 )
 
 // TestNodeCAEnv pins decision 14's agent leg: claude and pi (Node) over an

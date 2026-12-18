@@ -4,8 +4,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/tlsfile"
 )
 
 // realTLSPair is Env.TLSPair on the real machine: serve's own check of the

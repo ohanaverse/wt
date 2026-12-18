@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/slotedit"
 )
 
 // TestMain keeps the tests off the developer's config home: slotedit.Apply

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // PriceInForce is a model's three per-token prices, per million tokens, at

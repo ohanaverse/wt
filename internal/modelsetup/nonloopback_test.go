@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 // localWant is a local Desired with the listen address and the

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // WorktreeFact is one entry of `git worktree list --porcelain -z`.

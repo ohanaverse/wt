@@ -16,19 +16,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 const (
-	cleanupFixture = "../../../docs/contracts/cleanup-list.sample.json"
+	cleanupFixture = "../../docs/contracts/cleanup-list.sample.json"
 	// cleanupFetchFailedFixture is a run whose fetch failed: no fetched_at.
-	cleanupFetchFailedFixture = "../../../docs/contracts/cleanup-list.fetch-failed.sample.json"
+	cleanupFetchFailedFixture = "../../docs/contracts/cleanup-list.fetch-failed.sample.json"
 	// cleanupNoOriginFixture is a repository with remotes but no origin:
 	// fetch.skipped and the other remotes' results, no fetch.at.
-	cleanupNoOriginFixture = "../../../docs/contracts/cleanup-list.no-origin.sample.json"
+	cleanupNoOriginFixture = "../../docs/contracts/cleanup-list.no-origin.sample.json"
 	// cleanupDetachedRootFixture is a detached root row carrying head_held (#749).
-	cleanupDetachedRootFixture = "../../../docs/contracts/cleanup-list.detached-root.sample.json"
-	cleanupSchema              = "../../../docs/contracts/cleanup-list.schema.json"
+	cleanupDetachedRootFixture = "../../docs/contracts/cleanup-list.detached-root.sample.json"
+	cleanupSchema              = "../../docs/contracts/cleanup-list.schema.json"
 	cleanupPkgDir              = "../../internal/cleanup"
 )
 

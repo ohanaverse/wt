@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const predicatesDir = "../../../docs/contracts/"
+const predicatesDir = "../../docs/contracts/"
 
 type predicateExpectations struct {
 	InCatalog        []string `json:"in_catalog"`

@@ -17,11 +17,11 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/removal"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootmove"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/removal"
+	"github.com/ohanaverse/wt/internal/rootmove"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // cleanupFixture is a report with every kind of row the list draws, in an

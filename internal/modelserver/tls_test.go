@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlstest"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/tlsfile"
+	"github.com/ohanaverse/wt/internal/tlstest"
 )
 
 // tlsServerConfig loads a fresh tlstest pair through tlsfile, as serve does,

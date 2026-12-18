@@ -93,7 +93,7 @@ func TestRiskyRootmoveSourceBites(t *testing.T) {
 		{"remove all", `os.RemoveAll(dir)`, true},
 		{"ref write", `g.Run("update-ref", ref, c, "")`, true},
 		{"push", `g.Run("push", "origin", ":x")`, true},
-		{"cleanup import and call", "import \"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup\"\nb, _ := cleanup.ResolveBase(g)", false},
+		{"cleanup import and call", "import \"github.com/ohanaverse/wt/internal/cleanup\"\nb, _ := cleanup.ResolveBase(g)", false},
 		{"root is clean message", `msg := "the root is clean on main"`, false},
 		{"release by name", `var releaseRoot = removal.ReleaseRoot`, false},
 		{"destination switch", `stepGit(g, "switch", b)`, false},

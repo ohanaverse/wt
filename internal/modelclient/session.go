@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 // defaultInterval is the heartbeat interval: the server forgets a client

@@ -1,8 +1,8 @@
 package modelclient
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // HiddenURL stands in for a url holding an '@' wherever one would be shown.

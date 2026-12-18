@@ -2,8 +2,8 @@ package tui
 
 import (
 	"github.com/charmbracelet/bubbles/list"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/agents"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // installed is a test seam wrapping agents.Installed. Production code uses

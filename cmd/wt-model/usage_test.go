@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/spend"
 )
 
 // usageRegistry is the registry the usage tests join against (illustrative,
@@ -246,7 +246,7 @@ func TestUsageUnavailableStillPrintsChainsAndExits1(t *testing.T) {
 	if exitcode.Of(err) != 1 || !exitcode.IsQuiet(err) || errOut != "" {
 		t.Errorf("--json: err = %v (code %d, quiet %v), stderr %q, want a quiet exit 1", err, exitcode.Of(err), exitcode.IsQuiet(err), errOut)
 	}
-	if want := mustRead(t, "../../../docs/contracts/usage-report.unavailable.sample.json"); out != want {
+	if want := mustRead(t, "../../docs/contracts/usage-report.unavailable.sample.json"); out != want {
 		t.Errorf("--json document differs from usage-report.unavailable.sample.json:\n%s", out)
 	}
 }

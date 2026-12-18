@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // ErrRegistryInvalid is returned by UpdateRegistry when a row the write

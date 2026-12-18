@@ -6,8 +6,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profilehome"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/profilehome"
 )
 
 // profiles serves GET /control/v1/profiles: the two profile files as written.

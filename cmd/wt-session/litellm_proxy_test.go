@@ -14,7 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // execLitellm runs `wt litellm <args>`, discarding both streams, and
@@ -356,7 +356,7 @@ func TestLitellmStateCommandsFailOnAnUnreadableProxyConfig(t *testing.T) {
 // a default for, any other is a hand edit of registry.toml).
 func validationOnlyHome(t *testing.T) {
 	t.Helper()
-	sample, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "contracts", "registry.sample.toml"))
+	sample, err := os.ReadFile(filepath.Join("..", "..", "docs", "contracts", "registry.sample.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestLitellmStatusHasNoEnabledKey(t *testing.T) {
 	if want := map[string]any{"url": "http://localhost:4000", "api_key_set": true}; !reflect.DeepEqual(got, want) {
 		t.Errorf("status --json = %v, want %v", got, want)
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/litellm-cli.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

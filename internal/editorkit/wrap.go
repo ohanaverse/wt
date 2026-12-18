@@ -3,7 +3,7 @@ package editorkit
 import (
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // Flow and WrapText are tuilayout's: the launcher's wrapping (it wraps a

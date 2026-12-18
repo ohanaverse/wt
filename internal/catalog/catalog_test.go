@@ -6,7 +6,7 @@ package catalog
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // TestRowActionRules verifies what selecting a row does per row kind: cloud

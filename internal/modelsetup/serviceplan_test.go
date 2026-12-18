@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/servestate"
 )
 
 // baseServiceState is the healthy base every restart test starts from: a

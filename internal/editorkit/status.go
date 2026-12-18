@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // LabelW is the width of a status line's label column ("problems"

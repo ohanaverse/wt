@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // TestScoreCell pins the tier cell: the scorer's own Display, verbatim, only

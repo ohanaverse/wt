@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // fixture is shaped like a real hand-annotated slot-profiles.toml: a file

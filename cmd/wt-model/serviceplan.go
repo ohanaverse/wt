@@ -10,10 +10,10 @@ import (
 	"os"
 
 	"github.com/charmbracelet/x/term"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelsetup"
+	"github.com/ohanaverse/wt/internal/servestate"
 	"github.com/spf13/cobra"
 )
 

@@ -3,7 +3,7 @@ package cloudsync
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // TestEntriesReadsSource verifies Entries carries a row's source key and

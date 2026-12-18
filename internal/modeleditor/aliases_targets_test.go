@@ -9,10 +9,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modeladmin"
+	"github.com/ohanaverse/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // reviewNow is the review machine's clock; openrouter/big was priced five

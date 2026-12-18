@@ -1,7 +1,7 @@
 # Shipped identity catalog: which registry model rows are the same model.
 # Entries are added with evidence; wt-model never edits this file. Seeded
 # 2026-11-29 from modeltiers' resolutions and the reviewed draft
-# docs/superpowers/plans/2026-11-29-identity-seed-draft.toml.
+# internal/identity/testdata/identity-seed-draft.toml.
 # Mirrored byte for byte in docs/contracts/identity-catalog.toml (a test
 # pins them equal): change both together.
 # Bump `version` on every change to this file; scoring files carry it.

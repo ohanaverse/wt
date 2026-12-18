@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // Probe takes the inventory of the local providers a sync decides from:

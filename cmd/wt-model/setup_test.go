@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeleditor"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modeleditor"
+	"github.com/ohanaverse/wt/internal/modelsetup"
 )
 
 // TestWtModelSetupOpensTheSetupTab verifies `wt-model setup`, on a terminal,

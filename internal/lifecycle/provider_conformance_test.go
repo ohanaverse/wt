@@ -3,7 +3,7 @@ package lifecycle
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // TestBackendsMatchProviderTable keeps the lifecycle engine and internal/provider's

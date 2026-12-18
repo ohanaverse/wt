@@ -6,7 +6,7 @@ package buildinfo
 
 // Stamped at build time (wt/Makefile LDFLAGS), e.g.
 //
-//	-X github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo.Version=v1-3-gabc1234
+//	-X github.com/ohanaverse/wt/internal/buildinfo.Version=v1-3-gabc1234
 var (
 	// Version is `git describe --tags --always --dirty --abbrev=12`, or the
 	// first 12 characters of the commit an installer passed for a tarball

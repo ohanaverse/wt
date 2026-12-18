@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // host is the host's config as wt-model's admin commands read it

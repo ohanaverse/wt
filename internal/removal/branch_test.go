@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // refTip is ref's commit as for-each-ref lists it under that exact spelling,

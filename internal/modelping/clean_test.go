@@ -5,7 +5,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // TestCleanDropsControlsAndBidi pins the decode boundary's one rule: text a

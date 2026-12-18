@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/agents"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // forceTTY makes the popup path's terminal probe say yes for one test.

@@ -11,13 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelserver"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modelserver"
+	"github.com/ohanaverse/wt/internal/servestate"
 	"github.com/spf13/cobra"
 )
 

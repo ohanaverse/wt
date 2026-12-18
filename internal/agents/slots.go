@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // SlotPassthroughRefuser is an optional capability of a slot-capable

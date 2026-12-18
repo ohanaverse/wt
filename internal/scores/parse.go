@@ -11,7 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/identity"
 )
 
 // The one-line reasons a file gives no scores at all. PR2 prints them

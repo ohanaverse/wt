@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // TestTabBarBracketsTheCurrentTab verifies the tab bar draws the names it is

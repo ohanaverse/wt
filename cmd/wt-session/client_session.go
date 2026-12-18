@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/modelclient"
 )
 
 // openClientSession registers a client session for ids with the model server

@@ -3,7 +3,7 @@ package agents
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // NativeModel is the model of a native launch: wt-session started an agent

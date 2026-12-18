@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/launchwarn"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/launchwarn"
+	"github.com/ohanaverse/wt/internal/rootclaim"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // errCancelled is a "no" at the one launch question: nothing launched. Like

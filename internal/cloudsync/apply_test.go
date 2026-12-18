@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 var applyNow = time.Date(2026, 10, 7, 14, 30, 5, 987, time.FixedZone("PDT", -7*3600))

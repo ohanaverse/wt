@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // sha40 is a well-formed full commit id for documents built by hand.

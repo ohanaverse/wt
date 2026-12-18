@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
-const modelListServerFixture = "../../../docs/contracts/model-list.server.sample.json"
+const modelListServerFixture = "../../docs/contracts/model-list.server.sample.json"
 
 func floatp(f float64) *float64 { return &f }
 

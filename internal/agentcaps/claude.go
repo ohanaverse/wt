@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // ClaudeAgent is claude's agent name, the one agent with slot support.

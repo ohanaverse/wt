@@ -17,7 +17,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // The stages of a release that can fail after a write (ReleaseFailed.Stage).

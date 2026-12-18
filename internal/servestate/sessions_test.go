@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlstest"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/tlstest"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // fakeServer is a wt-model control API answering ping and catalog for

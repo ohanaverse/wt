@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // Pruning a rescue record (`wt remove --record`, #543) deletes the one ref

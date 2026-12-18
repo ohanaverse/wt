@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // These tests pin the family table's observable behavior so it can move into

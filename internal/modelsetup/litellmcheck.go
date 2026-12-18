@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // CheckLiteLLM probes the LiteLLM proxy named by pair and the files that start

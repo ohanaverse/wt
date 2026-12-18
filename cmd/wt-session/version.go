@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/versioncheck"
+	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/versioncheck"
 	"github.com/spf13/cobra"
 )
 

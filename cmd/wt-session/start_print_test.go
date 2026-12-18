@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // failingStartServer returns the hooks for the app it builds, and points the

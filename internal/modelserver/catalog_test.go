@@ -12,14 +12,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scorestest"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionreg"
+	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/scorestest"
+	"github.com/ohanaverse/wt/internal/sessionreg"
 )
 
 var testNow = time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC)
@@ -225,7 +225,7 @@ func TestCatalogPriceAndProtocols(t *testing.T) {
 // docs/contracts/model-api.sample.json as raw rows.
 func fixtureRows(t *testing.T) []map[string]json.RawMessage {
 	t.Helper()
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func fixtureRows(t *testing.T) []map[string]json.RawMessage {
 // fixtureScores reads the catalog's scores object of the contract fixture.
 func fixtureScores(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,7 @@ func TestFixtureRowsAgreeWithServerRules(t *testing.T) {
 	req := httptest.NewRequest("GET", "/control/v1/ping", nil)
 	req.Header.Set("Authorization", "Bearer t")
 	srv.Handler().ServeHTTP(rec, req)
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

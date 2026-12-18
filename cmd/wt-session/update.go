@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/selfupdate"
+	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/selfupdate"
 	"github.com/spf13/cobra"
 )
 

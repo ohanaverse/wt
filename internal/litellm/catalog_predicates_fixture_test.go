@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // TestCloudModelsMatchesSharedFixture pins sync's desired cloud set to the
@@ -15,7 +15,7 @@ import (
 // native model, a cloud provider with no LiteLLM mapping, a dangling
 // provider_id and a local model are not.
 func TestCloudModelsMatchesSharedFixture(t *testing.T) {
-	const dir = "../../../docs/contracts/"
+	const dir = "../../docs/contracts/"
 	var reg struct {
 		Providers []config.Provider `toml:"providers"`
 		Models    []config.Model    `toml:"models"`

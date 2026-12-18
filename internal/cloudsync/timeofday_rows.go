@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // OpenRouterLabel is the label of the time_prices rows the openrouter flow owns:

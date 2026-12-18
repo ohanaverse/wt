@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 // nodeCAVar is the variable Node (claude, pi) reads extra trusted roots from;

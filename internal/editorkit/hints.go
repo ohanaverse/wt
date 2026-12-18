@@ -3,7 +3,7 @@ package editorkit
 import (
 	"unicode/utf8"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // FitHints is the fullest of hints that fits width; the last one, cut, when

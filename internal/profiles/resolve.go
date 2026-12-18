@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // ResolvedProfile is the merged result of every profile matching one

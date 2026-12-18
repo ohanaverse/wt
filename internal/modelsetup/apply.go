@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 const (

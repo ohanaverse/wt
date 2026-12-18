@@ -11,7 +11,7 @@ import (
 
 // seedDraftPath is the dated draft the shipped catalog was seeded from,
 // relative to this package's directory.
-const seedDraftPath = "../../../docs/superpowers/plans/2026-11-29-identity-seed-draft.toml"
+const seedDraftPath = "testdata/identity-seed-draft.toml"
 
 // hypotheticalPrefix marks a draft row that was not registered when the
 // draft was written; the catalog still lists the row, under its plain name.

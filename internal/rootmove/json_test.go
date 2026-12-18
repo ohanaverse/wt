@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/rescue"
 )
 
 // TestEncodeResultKeepsUnknownCountsOut encodes a refusal that carries no plan

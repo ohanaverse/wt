@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // readySpec is a command-json process spec shaped like rec's: readiness is

@@ -24,7 +24,7 @@ SRCDIR := bin
 # Build identity stamped into every binary (internal/buildinfo). Every git call
 # tolerates no .git (a tarball build): then LOCAL_AI_COMMIT, from install.sh,
 # stands in, and with neither the binary reports "unknown".
-BUILDINFO := github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo
+BUILDINFO := github.com/ohanaverse/wt/internal/buildinfo
 # git is trusted only when wt/'s own repository holds it (its toplevel is wt/'s parent): a
 # tarball unpacked inside another repository (HOME as a dotfiles repo) must not take that
 # repository's describe, commit or root.

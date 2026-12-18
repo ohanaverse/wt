@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootmove"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/rootmove"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // restoreRootApp is a test app with the classification clock an hour ahead

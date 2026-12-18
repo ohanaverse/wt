@@ -7,8 +7,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/servestate"
 )
 
 // hostSessionReader is what `wt-model stop`'s stopSessions runs: the live

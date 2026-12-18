@@ -13,7 +13,7 @@ import (
 // to it (redirect_to set, the effective targets) and one over a target stating
 // no window, so it reads the 262144 default, not routed and unused, and one
 // with its own window override (context_source set).
-const aliasListFixture = "../../../docs/contracts/alias-list.sample.json"
+const aliasListFixture = "../../docs/contracts/alias-list.sample.json"
 
 // TestAliasListJSONMatchesFixture pins `wt-model alias list --json` to its
 // fixture byte for byte: the same registry, database rows and client

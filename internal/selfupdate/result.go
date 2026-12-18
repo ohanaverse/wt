@@ -3,8 +3,8 @@ package selfupdate
 import (
 	"errors"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/exitcode"
 )
 
 // Result turns RunCheckout's answer into the command's error: nil for code

@@ -1,0 +1,354 @@
+# Draft identity assignments for the stage-1 seed catalog.
+#
+# Produced 2026-11-29 during the design of the scoring file and identity catalog
+# (docs/superpowers/specs/2026-11-29-scoring-file-and-identity-catalog-design.md)
+# by reading the live tiers.toml, the registry listing and the models.dev snapshot.
+# It is INPUT to the seed task, not the catalog: family and name are proposals
+# (confidence says how sure), `old_canonical` is the models.dev key modeltiers uses
+# today, and `rows` are the provider rows as they stood on 2026-11-29. The seed task
+# re-reads the live files, reconciles them against this draft, and adds evidence.
+# Dated record: do not edit after the seed is generated.
+
+[[draft]]
+old_canonical = "reflection/beam-1.0-501b-a23b"
+identity_family = "beam-1.0"
+identity_name = "beam-1.0-501b-a23b"
+rows = ["ollama/beam:cloud", "openrouter/reflection/beam-1.0-501b-a23b"]
+confidence = "likely"
+note = "models.dev family is `beam` (+ `beam-free`), no generation. ollama tag has no version; resolved by host row. nano-gpt uses a short id reflection/beam-1.0."
+
+[[draft]]
+old_canonical = "anthropic/claude-fable-5-1"
+identity_family = "claude-5.1"
+identity_name = "claude-fable-5.1"
+rows = ["openrouter/anthropic/claude-fable-5.1"]
+confidence = "guess"
+note = "Name is certain (models.dev claude-fable-5-1, dot spelling per OpenRouter). Family depends on the point-release rule (alternatives: claude-fable, claude-5). models.dev family: claude-fable."
+
+[[draft]]
+old_canonical = "anthropic/claude-fable-5-2"
+identity_family = "claude-5.2"
+identity_name = "claude-fable-5.2"
+rows = ["claude-subscription/claude-fable-5-2"]
+confidence = "guess"
+note = "Same as fable 5.1. Subscription row spells it with hyphens; OpenRouter has no fable-5.2 row. models.dev also lists a `Claude Fable Latest (5.2)` alias row under this key."
+
+[[draft]]
+old_canonical = "anthropic/claude-haiku-5-5"
+identity_family = "claude-5.5"
+identity_name = "claude-haiku-5.5"
+rows = ["claude-subscription/claude-haiku-5-5", "openrouter/anthropic/claude-haiku-5.5"]
+confidence = "likely"
+note = "Name certain. Family claude-5.5 groups opus/sonnet/haiku 5.5 (same X.Y), a guess because Claude has no public architecture. Scored at arena_agent effort `high`, the only Claude not at `max`."
+
+[[draft]]
+old_canonical = "anthropic/claude-opus-5-5"
+identity_family = "claude-5.5"
+identity_name = "claude-opus-5.5"
+rows = ["claude-subscription/claude-opus-5-5", "openrouter/anthropic/claude-opus-5.5"]
+confidence = "likely"
+note = "Hyphen vs dot spelling drift between subscription and OpenRouter rows; both score identically; subscription context_basis largest_row vs host on OpenRouter. models.dev also has claude-opus-5 (no .5)."
+
+[[draft]]
+old_canonical = "anthropic/claude-sonnet-5-5"
+identity_family = "claude-5.5"
+identity_name = "claude-sonnet-5.5"
+rows = ["claude-subscription/claude-sonnet-5-5", "openrouter/anthropic/claude-sonnet-5.5"]
+confidence = "likely"
+note = "As claude-opus-5.5. models.dev also has claude-sonnet-5."
+
+[[draft]]
+old_canonical = "deepseek/deepseek-v4-flash-0731"
+identity_family = "deepseek-v4"
+identity_name = "deepseek-v4-flash-0731"
+rows = ["openrouter/deepseek/deepseek-v4-flash-0731"]
+confidence = "likely"
+note = "Date is part of the name (models.dev has -0423 and an undated deepseek-v4-flash as separate keys). Family deepseek-v4 per X.Y rule; models.dev family `deepseek-flash` merges it with v4.1-flash."
+
+[[draft]]
+old_canonical = "deepseek/deepseek-v4-pro-0813"
+identity_family = "deepseek-v4"
+identity_name = "deepseek-v4-pro-0813"
+rows = ["ollama/deepseek-v4-pro:cloud", "openrouter/deepseek/deepseek-v4-pro-0813"]
+confidence = "likely"
+note = "Ollama :cloud tag is floating; mapped by digest and remote_model evidence dated 2026-10-12 (alias). Registry family is `deepseek-v4`. models.dev has deepseek-v4-pro, -0423 and -0813 as three keys."
+
+[[draft]]
+old_canonical = "deepseek/deepseek-v4.1-flash"
+identity_family = "deepseek-v4.1"
+identity_name = "deepseek-v4.1-flash"
+rows = ["ollama/deepseek-v4.1-flash:cloud"]
+confidence = "likely"
+note = "Resolved by host row. models.dev also has the dated deepseek-v4.1-flash-1017 and a family `deepseek-flash` shared with v4-flash-0731. Registry family `deepseek-v4.1-flash`."
+
+[[draft]]
+old_canonical = "google/gemma-4-31b-it"
+identity_family = "gemma-4"
+identity_name = "gemma-4-31b-it"
+rows = ["ollama/gemma4:cloud", "openrouter/google/gemma-4-31b-it"]
+confidence = "likely"
+note = "Ollama tag `gemma4:cloud` carries no size; 31b is by alias (manifest identical to :31b-cloud, 2026-10-12). `-it` kept in the name because models.dev has other -it and base variants. Registry family `gemma4`. Context 262144 on both, ollama as largest_row."
+
+[[draft]]
+old_canonical = "meta/muse-glimmer-30b"
+identity_family = "muse-glimmer"
+identity_name = "muse-glimmer-30b"
+rows = ["ollama/muse-glimmer:30b-mlx"]
+confidence = "guess"
+note = "Name certain (30b in the key and the tag). Family guess: the Muse line (spark, glimmer, wonder, ember, image) has no shared generation token. Local row, normalized resolution; build precision of the -mlx tag unknown."
+
+[[draft]]
+old_canonical = "meta/muse-spark-open"
+identity_family = "muse-spark"
+identity_name = "muse-spark-open"
+rows = ["ollama/muse-spark-open:cloud"]
+confidence = "guess"
+note = "models.dev also has closed muse-spark-1.1, -1.2, -1.3; whether `open` is the same lineage is not shown by the data."
+
+[[draft]]
+old_canonical = "minimax/MiniMax-M2.7"
+identity_family = "minimax-m2.7"
+identity_name = "minimax-m2.7"
+rows = ["openrouter/minimax/minimax-m2.7"]
+confidence = "certain"
+note = "Lower-case the mixed-case canonical. models.dev also has minimax-m2.7-highspeed (a speed tier key). scored unrated no_votes."
+
+[[draft]]
+old_canonical = "minimax/MiniMax-M3"
+identity_family = "minimax-m3"
+identity_name = "minimax-m3"
+rows = ["ollama/minimax-m3:cloud", "openrouter/minimax/minimax-m3"]
+confidence = "certain"
+note = "Registry id for the openrouter row is `openrouter/minimax--minimax-m3:free` though model_name has no :free. Ollama context 512000 vs 1048576."
+
+[[draft]]
+old_canonical = "minimax/MiniMax-M3.1-Flash"
+identity_family = "minimax-m3.1"
+identity_name = "minimax-m3.1-flash"
+rows = ["ollama/minimax-m3.1-flash:cloud", "openrouter/minimax/minimax-m3.1-flash"]
+confidence = "likely"
+note = "models.dev also has minimax-m3.1-flash-preview as a separate key (a preview is a distinct released model). models.dev family minimax-m-flash."
+
+[[draft]]
+old_canonical = "mistral/mistral-large-4"
+identity_family = "mistral-large-4"
+identity_name = "mistral-large-4"
+rows = ["ollama/mistral-large-4:cloud"]
+confidence = "likely"
+note = "models.dev maps `mistral-large-latest` here today (a floating alias). The aliases.toml entry for mistral-large-3:675b-cloud (mistral-large-2512) matches no live registry row."
+
+[[draft]]
+old_canonical = "moonshotai/kimi-k2.6"
+identity_family = "kimi-k2.6"
+identity_name = "kimi-k2.6"
+rows = ["ollama/kimi-k2.6:cloud"]
+confidence = "likely"
+note = "models.dev family `kimi` spans k2.6 and k3."
+
+[[draft]]
+old_canonical = "moonshotai/kimi-k2.7-code"
+identity_family = "kimi-k2.7"
+identity_name = "kimi-k2.7-code"
+rows = ["ollama/kimi-k2.7-code:cloud", "openrouter/moonshotai/kimi-k2.7-code"]
+confidence = "guess"
+note = "No plain kimi-k2.7 key in models.dev; `code` is a name part not an attribute. models.dev family `kimi-code`. Family has one member."
+
+[[draft]]
+old_canonical = "moonshotai/kimi-k3"
+identity_family = "kimi-k3"
+identity_name = "kimi-k3"
+rows = ["ollama/kimi-k3:cloud", "openrouter/moonshotai/kimi-k3"]
+confidence = "likely"
+note = "Several `Fast` serving-tier rows (kimi-k3-fast) sit under this canonical in models.dev; treated as the same model."
+
+[[draft]]
+old_canonical = "moonshotai/kimi-k3.1-pro"
+identity_family = "kimi-k3.1"
+identity_name = "kimi-k3.1-pro"
+rows = ["ollama/kimi-k3.1-pro:cloud"]
+confidence = "likely"
+note = "Only registry row scored `deep`. Highspeed variants exist under the same canonical."
+
+[[draft]]
+old_canonical = "nvidia/nemotron-3-super-120b-a12b"
+identity_family = "nemotron-3"
+identity_name = "nemotron-3-super-120b-a12b"
+rows = ["ollama/nemotron-3-super:cloud"]
+confidence = "likely"
+note = "Ollama tag has no size; resolved by host row. Distinct from nemotron-3.5-super-vl-120b-a12b in models.dev (a different release)."
+
+[[draft]]
+old_canonical = "nvidia/nemotron-3-ultra-550b-a55b"
+identity_family = "nemotron-3"
+identity_name = "nemotron-3-ultra-550b-a55b"
+rows = ["ollama/nemotron-3-ultra:cloud"]
+confidence = "likely"
+note = "aliases.toml has an Epoch source alias `Nemotron 3 Ultra` for this key (stays with the scorer)."
+
+[[draft]]
+old_canonical = "openai/gpt-oss-120b"
+identity_family = "gpt-oss"
+identity_name = "gpt-oss-120b"
+rows = ["ollama/gpt-oss:120b-cloud"]
+confidence = "certain"
+note = "Separate released model from -20b; unrated below_floor."
+
+[[draft]]
+old_canonical = "openai/gpt-oss-20b"
+identity_family = "gpt-oss"
+identity_name = "gpt-oss-20b"
+rows = ["ollama/gpt-oss:20b", "ollama/gpt-oss:20b-cloud"]
+confidence = "certain"
+note = "Local (inherited) and cloud (measured) rows share the same release; identical score. gpt-oss-safeguard-20b/120b are separate models."
+
+[[draft]]
+old_canonical = "recursive/flint"
+identity_family = "flint"
+identity_name = "flint"
+rows = ["ollama/flint:40b", "rec/flint", "openrouter/recursive/flint-v1.0:free"]
+confidence = "likely"
+note = "ollama and rec rows are evidenced (library page, local build). The openrouter :free row has no models.dev canonical and may be a different revision than the paid flint-v1.0 (release 2026-11-16, open_weights False). Only the first two rows are in tiers.toml today."
+
+[[draft]]
+old_canonical = "tencent/hy4"
+identity_family = "hy4"
+identity_name = "hy4"
+rows = ["ollama/hy4:cloud"]
+confidence = "likely"
+note = "models.dev also has hy4-preview and hy4-flash as separate keys; models.dev family `hy`."
+
+[[draft]]
+old_canonical = "thinkingmachines/inkling-2-small"
+identity_family = "inkling-2"
+identity_name = "inkling-2-small"
+rows = ["ollama/inkling-2-small:cloud"]
+confidence = "likely"
+note = "models.dev family `inkling-small`; same family as inkling-2-mini by the generation rule."
+
+[[draft]]
+old_canonical = "xiaomi/mimo-v2.6-flash"
+identity_family = "mimo-v2.6"
+identity_name = "mimo-v2.6-flash"
+rows = ["ollama/mimo-v2.6-flash:cloud", "openrouter/xiaomi/mimo-v2.6-flash"]
+confidence = "likely"
+note = "models.dev also has mimo-v2.6-flash-mopd (a distinct key). models.dev family `mimo-flash`."
+
+[[draft]]
+old_canonical = "xiaomi/mimo-v2.6-pro"
+identity_family = "mimo-v2.6"
+identity_name = "mimo-v2.6-pro"
+rows = ["ollama/mimo-v2.6-pro:cloud", "openrouter/xiaomi/mimo-v2.6-pro"]
+confidence = "likely"
+note = "models.dev also has mimo-v2.6-pro-ultraspeed. models.dev family `mimo-pro`."
+
+[[draft]]
+old_canonical = "zhipuai/glm-5.2"
+identity_family = "glm-5.2"
+identity_name = "glm-5.2"
+rows = ["ollama/glm-5.2:cloud", "openrouter/z-ai/glm-5.2"]
+confidence = "likely"
+note = "Vendor slug z-ai vs zhipuai. Ollama context 976000 vs 1048576 (host difference). Family depends on the point-release rule (alternative glm-5)."
+
+[[draft]]
+old_canonical = "zhipuai/glm-5.3"
+identity_family = "glm-5.3"
+identity_name = "glm-5.3"
+rows = ["ollama/glm-5.3:cloud", "openrouter/z-ai/glm-5.3"]
+confidence = "likely"
+note = "The models.dev canonical holds abliterated fine-tunes (oathbreaker, uncensuredai, refuseless, abliteratedllm) and `-fast` / `-highspeed` serving tiers; release_date conflict 2026-08-14 vs 2026-11-09."
+
+[[draft]]
+old_canonical = "zhipuai/glm-5.3-flash"
+identity_family = "glm-5.3"
+identity_name = "glm-5.3-flash"
+rows = ["ollama/glm-5.3-flash:cloud", "openrouter/z-ai/glm-5.3-flash"]
+confidence = "likely"
+note = "glm-5.3-flashx rows (zhipuai, zai, vercel, zenmux) are mapped under this canonical though a separate glm-5.3-flashx-legal key exists; unverified whether FlashX is the same weights. Family glm-5.3 by X.Y rule (models.dev: glm-flash)."
+
+[[draft]]
+old_canonical = "alibaba/qwen3.5-397b-a17b"
+identity_family = "qwen3.5"
+identity_name = "qwen3.5-397b-a17b"
+rows = ["openrouter/qwen/qwen3.5-397b-a17b"]
+confidence = "certain"
+note = "Vendor slug qwen vs alibaba. models.dev has qwen3.5 sizes 0.8b to 397b-a17b as separate keys."
+
+[[draft]]
+old_canonical = "alibaba/qwen3.6-27b"
+identity_family = "qwen3.6"
+identity_name = "qwen3.6-27b"
+rows = ["mtplx/Youssofal/Qwen3.6-27B-MTPLX-Optimized-Quality", "ollama/qwen3.6:27b-mlx", "omlx/Qwen3.6-27B-4bit", "omlx/Qwen3.6-27B-8bit"]
+confidence = "certain"
+note = "Four local builds at 8-bit+MTP, ollama mlx (unknown precision), 4-bit and 8-bit; score inherited from cloud rows (no openrouter qwen3.6-27b row in the registry). Needs a build discriminator on provider rows. Registry family `qwen3.6-27b`."
+
+[[draft]]
+old_canonical = "alibaba/qwen3.6-35b-a3b"
+identity_family = "qwen3.6"
+identity_name = "qwen3.6-35b-a3b"
+rows = ["mtplx/Youssofal/Qwen3.6-35B-A3B-MTPLX-Optimized-Balance", "ollama/qwen3.6:35b-mlx", "omlx/Qwen3.6-35B-A3B-6bit", "openrouter/qwen/qwen3.6-35b-a3b"]
+confidence = "certain"
+note = "Ollama :35b-mlx shares a digest with :35b-a3b-nvfp4 (nvfp4); mtplx Balance has a 6-bit trunk; omlx 6-bit; openrouter row is the measured one. Registry family `qwen3.6-35b`."
+
+[[draft]]
+old_canonical = "alibaba/qwen3.8-27b"
+identity_family = "qwen3.8"
+identity_name = "qwen3.8-27b"
+rows = ["mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality", "mtplx/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed", "ollama/qwen3.8:27b-mlx", "omlx/Qwen3.8-27B-8bit", "omlx/mlx-community/Qwen3.8-27B-4bit", "openrouter/qwen/qwen3.8-27b"]
+confidence = "certain"
+note = "Six rows, widest precision spread: mtplx Speed (unquantized trunk) vs Quality (8-bit affine, MTP sidecar) vs omlx 4-bit. Same tier and score for all. Needs a build discriminator; identity exclusion of quantization holds."
+
+[[draft]]
+old_canonical = "alibaba/qwen3.8-flash"
+identity_family = "qwen3.8"
+identity_name = "qwen3.8-flash"
+rows = ["openrouter/qwen/qwen3.8-flash"]
+confidence = "likely"
+note = "open_weights False and a different release date (2026-08-26) from flash-next (2026-08-27); not shown to be the same weights. Family qwen3.8 per X.Y rule but could be its own family. Scored standard S."
+
+[[draft]]
+old_canonical = "(none: models.dev has alibaba/qwen3.8-flash-next; no registry row exists)"
+identity_family = "qwen3.8-flash-next"
+identity_name = "qwen3.8-flash-next"
+rows = ["(hypothetical) sushi/beamster/Qwen3.8-Flash-Next-Sushi-STQ-2.75bpw"]
+confidence = "likely"
+note = "Name certain from models.dev (9 rows, open weights, ctx 262144 on most hosts). The Sushi pack is a 2.75 bits-per-weight build, the extreme case of 'quantization is not identity'. Family per the user's example."
+
+[[draft]]
+old_canonical = "(none: nex-agi/nex-n2.5-pro has no models.dev canonical)"
+identity_family = "nex-n2.5"
+identity_name = "nex-n2.5-pro"
+rows = ["openrouter/nex-agi/nex-n2.5-pro:free"]
+confidence = "likely"
+note = "Unmapped in tiers.toml (not_applicable, an [[ignore]] in aliases.toml). Name is certain from the model_name minus :free; models.dev family `nex-n-pro` conflates versions 2 and 2.5, so family comes from the registry (nex-n2.5). No score exists."
+
+[[draft]]
+old_canonical = "(not in tiers.toml; no models.dev record)"
+identity_family = "clef"
+identity_name = "clef"
+rows = ["ollama/clef:cloud"]
+confidence = "guess"
+note = "Zero models.dev hits by id, name or canonical; the registry catalog_name is `clef`. Nothing else is known."
+
+[[draft]]
+old_canonical = "(not in tiers.toml; no models.dev record)"
+identity_family = "nemotron-3.5"
+identity_name = "nemotron-3.5-bolt"
+rows = ["ollama/nemotron-3.5-bolt:latest"]
+confidence = "guess"
+note = "Local row; not in models.dev (it has nemotron-3.5-lightning, -super-vl-120b-a12b, -content-safety). `:latest` is a floating tag."
+
+[[draft]]
+old_canonical = "(not in tiers.toml; models.dev thinkingmachines/inkling-2-mini)"
+identity_family = "inkling-2"
+identity_name = "inkling-2-mini"
+rows = ["ollama/inkling-2-mini:26b-a5b-nvfp4"]
+confidence = "likely"
+note = "Local nvfp4 build of a 26B-A5B model; models.dev has the key (release 2026-11-20) but the 26b-a5b size is not confirmed by the data. Added to the registry after the last tiers run."
+
+[[draft]]
+old_canonical = "(none: agent-native pseudo rows)"
+identity_family = ""
+identity_name = ""
+rows = ["agy/native", "claude/native", "claude/opusplan", "copilot/native"]
+confidence = "certain"
+note = "Not models. `native` rows are dropped by modeltiers today; claude/opusplan is a mode combining two models. Need a rule: no canonical family or name."

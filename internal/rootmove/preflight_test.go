@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // localOnly is a repository with no remote at all, on branch, holding one

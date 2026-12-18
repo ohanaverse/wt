@@ -1,7 +1,7 @@
 package agents
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 func init() { register("copilot", func() Driver { return copilotDriver{} }) }

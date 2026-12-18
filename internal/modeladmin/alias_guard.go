@@ -3,7 +3,7 @@ package modeladmin
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // ShrinkGuard is the shrink check run again inside the registry write

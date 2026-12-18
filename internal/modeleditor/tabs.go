@@ -5,16 +5,16 @@ import (
 	"errors"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/editorkit"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelsetup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profileadmin"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profilehome"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/editorkit"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modeladmin"
+	"github.com/ohanaverse/wt/internal/modelsetup"
+	"github.com/ohanaverse/wt/internal/profileadmin"
+	"github.com/ohanaverse/wt/internal/profilehome"
+	"github.com/ohanaverse/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/slotedit"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // Tab is one of the screen's tabs.

@@ -21,8 +21,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // Location says whether a model is hosted locally or in the cloud.

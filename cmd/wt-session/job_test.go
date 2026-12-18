@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
-const jobFixture = "../../../docs/contracts/job.sample.json"
+const jobFixture = "../../docs/contracts/job.sample.json"
 
 // jobRig is a fake model server holding fixed jobs, an app pointed at it, and
 // polling that does not wait.

@@ -3,9 +3,9 @@ package tui
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agents"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/agents"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // Blocked-profile gaps of the picker (#412 A4): the blocked text of rows

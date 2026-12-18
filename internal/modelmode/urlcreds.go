@@ -3,7 +3,7 @@ package modelmode
 import (
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // The url words an observation or a plan may hold: no parsing, no partial

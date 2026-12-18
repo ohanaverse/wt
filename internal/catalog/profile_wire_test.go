@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // wireSlotRows are the catalog rows the wire rules are tested against: two

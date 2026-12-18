@@ -5,8 +5,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // TestDiscoveredModelIDMatchesContractFixture pins wt's id for an on-disk
@@ -15,7 +15,7 @@ import (
 // writes and wt's usage and survey history key on it, and an omlx-6bit
 // artifact is "omlx/…" (the family), never "omlx-6bit/…".
 func TestDiscoveredModelIDMatchesContractFixture(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/discovered-ids.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/discovered-ids.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

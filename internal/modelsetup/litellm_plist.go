@@ -12,7 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/litellm"
 )
 
 // GenerateKey returns "sk-" plus 64 hex characters from 32 bytes drawn only

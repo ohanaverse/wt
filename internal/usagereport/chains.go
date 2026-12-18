@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/spend"
 )
 
 // aliasBlocks is one block per registry alias, the slot aliases first in

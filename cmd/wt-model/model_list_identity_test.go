@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // identityShippedForList is a one-identity catalog: the omlx 6-bit row of

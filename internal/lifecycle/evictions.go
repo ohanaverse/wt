@@ -4,9 +4,9 @@ import (
 	"context"
 	"sort"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // poolAdmissionMarginPct is the share of omlx's ceiling wt keeps free when it

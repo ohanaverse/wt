@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // rotateOldToken is a rotate fixture's pre-run token: a sentinel no output of

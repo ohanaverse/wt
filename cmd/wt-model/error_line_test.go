@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/exitcode"
 )
 
 // TestOneErrorLineThroughTheWtModelTree pins the error shape of the moved

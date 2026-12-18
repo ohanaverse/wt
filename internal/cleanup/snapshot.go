@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/forge"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/forge"
+	"github.com/ohanaverse/wt/internal/rootclaim"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // RecordFetch runs one explicit fetch at root and records the outcome the way

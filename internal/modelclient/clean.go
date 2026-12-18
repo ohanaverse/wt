@@ -1,8 +1,8 @@
 package modelclient
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 // clean is this package's name for modelping.Clean: the server is a remote

@@ -22,7 +22,7 @@ type omlxDirsCase struct {
 // a regression here means wt lists a model omlx does not serve (or hides one
 // it does), and the picker offers a start that fails.
 func TestScanOmlxModelsMatchesSharedFixture(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/omlx-model-dirs.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/omlx-model-dirs.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

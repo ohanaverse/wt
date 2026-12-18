@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // TestResolveBaseUsesOriginHEAD checks that origin/HEAD, not the local main,

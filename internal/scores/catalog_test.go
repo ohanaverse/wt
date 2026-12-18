@@ -3,7 +3,7 @@ package scores
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/identity"
 )
 
 const testCatalogText = `schema = 1

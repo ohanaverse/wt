@@ -3,7 +3,7 @@ package agents
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // TestCopilotSeeder asserts copilotDriver returns the Copilot instruction

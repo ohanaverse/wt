@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/lifecycle"
 )
 
 // TestMain closes the process servers' pidfiles and the process seams

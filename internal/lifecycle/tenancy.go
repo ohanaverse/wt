@@ -1,8 +1,8 @@
 package lifecycle
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // Tenancy is how a provider's server holds models, which decides what a start

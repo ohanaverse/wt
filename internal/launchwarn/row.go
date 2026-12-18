@@ -3,7 +3,7 @@ package launchwarn
 import (
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // FromRow maps a unified-list row (cleanup.Row) to the Target of a launch

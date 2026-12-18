@@ -6,8 +6,8 @@ import (
 	"net"
 	"syscall"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
+	"github.com/ohanaverse/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/tlsfile"
 )
 
 // Endpoint is where a host command reaches the server r describes, carrying

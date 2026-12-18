@@ -1,9 +1,9 @@
 package agents
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/agentcaps"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 func init() { register("codex", func() Driver { return codexDriver{} }) }

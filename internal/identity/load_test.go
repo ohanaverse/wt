@@ -278,7 +278,7 @@ func TestEmbeddedCatalogParsesWithoutProblems(t *testing.T) {
 // TestContractMirrorEqualsTheEmbeddedData pins docs/contracts' copy to the
 // embedded file, so readers of the contract see what the binary ships.
 func TestContractMirrorEqualsTheEmbeddedData(t *testing.T) {
-	mirror, err := os.ReadFile("../../../docs/contracts/identity-catalog.toml")
+	mirror, err := os.ReadFile("../../docs/contracts/identity-catalog.toml")
 	if err != nil {
 		t.Fatal(err)
 	}

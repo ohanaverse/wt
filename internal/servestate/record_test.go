@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 // newStore returns a store whose record lives in a not-yet-made "home"

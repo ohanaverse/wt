@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 var testClient = &http.Client{Timeout: 2 * time.Second}

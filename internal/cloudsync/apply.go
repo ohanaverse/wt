@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // Stamp formats a pricing_updated_at value in the format wt stamps: UTC, to

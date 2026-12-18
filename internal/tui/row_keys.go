@@ -5,10 +5,10 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootmove"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/themes"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/rootmove"
+	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // hintSep joins the hints of a footer line.

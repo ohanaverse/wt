@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scratchdir"
+	"github.com/ohanaverse/wt/internal/scratchdir"
 )
 
 // Containment answers one question: is this change-set already in base's

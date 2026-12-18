@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // rawHazards runs SubscriptionHazards over config.yaml exactly as body (no
@@ -206,7 +206,7 @@ func TestSubscriptionHazardLinesAreOneLine(t *testing.T) {
 // checks: no duplicate key, no include, no secret manager, no forwarding.
 // A false positive here would keep every owner's subscription unrouted.
 func TestWtsOwnConfigHasNoSubscriptionHazard(t *testing.T) {
-	sample, err := filepath.Abs(filepath.Join("..", "..", "..", "docs", "contracts", "registry.sample.toml"))
+	sample, err := filepath.Abs(filepath.Join("..", "..", "docs", "contracts", "registry.sample.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

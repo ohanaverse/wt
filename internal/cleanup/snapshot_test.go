@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // snapshotDir returns every file under dir with its bytes and mode, so a

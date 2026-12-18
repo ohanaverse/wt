@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // priceStaleAfter is how old the newest OpenRouter price may be before the

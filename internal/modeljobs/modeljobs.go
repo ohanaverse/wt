@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // maxFinished is how many finished jobs the manager keeps for Get.

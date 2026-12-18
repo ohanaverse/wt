@@ -4,8 +4,8 @@ import (
 	"errors"
 	"sort"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // HoldLaunch claims the worktree dir sits in for this process and returns the

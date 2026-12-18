@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootmove"
+	"github.com/ohanaverse/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/rootmove"
 )
 
-const restoreRootSchema = "../../../docs/contracts/restore-root-result.schema.json"
+const restoreRootSchema = "../../docs/contracts/restore-root-result.schema.json"
 
 // restoreRootFixtures are the samples by name, with what each must say: the
 // outcome ("" for the error sample), whether it is a dry run, and whether it
@@ -22,19 +22,19 @@ var restoreRootFixtures = map[string]struct {
 	path, outcome string
 	dryRun, held  bool
 }{
-	"moved sample":   {"../../../docs/contracts/restore-root-result.sample.json", "moved", false, false},
-	"dry-run sample": {"../../../docs/contracts/restore-root-result.dry-run.sample.json", "would_move", true, false},
-	"refused sample": {"../../../docs/contracts/restore-root-result.refused.sample.json", "refused", false, false},
-	"failed sample":  {"../../../docs/contracts/restore-root-result.failed.sample.json", "failed", false, false},
-	"error sample":   {"../../../docs/contracts/restore-root-result.error.sample.json", "", false, false},
-	"held sample":    {"../../../docs/contracts/restore-root-result.held.sample.json", "moved", false, true},
+	"moved sample":   {"../../docs/contracts/restore-root-result.sample.json", "moved", false, false},
+	"dry-run sample": {"../../docs/contracts/restore-root-result.dry-run.sample.json", "would_move", true, false},
+	"refused sample": {"../../docs/contracts/restore-root-result.refused.sample.json", "refused", false, false},
+	"failed sample":  {"../../docs/contracts/restore-root-result.failed.sample.json", "failed", false, false},
+	"error sample":   {"../../docs/contracts/restore-root-result.error.sample.json", "", false, false},
+	"held sample":    {"../../docs/contracts/restore-root-result.held.sample.json", "moved", false, true},
 	// A detached root: a branch holds it (the new worktree stays detached),
 	// the same clean (no worktree: moved with created false), and
 	// --branch NAME creating the branch; plus a --branch refusal.
-	"detached sample":       {"../../../docs/contracts/restore-root-result.detached.sample.json", "moved", false, false},
-	"detached clean sample": {"../../../docs/contracts/restore-root-result.detached-clean.sample.json", "moved", false, false},
-	"branch sample":         {"../../../docs/contracts/restore-root-result.branch.sample.json", "moved", false, false},
-	"branch refusal sample": {"../../../docs/contracts/restore-root-result.branch-exists.sample.json", "refused", false, false},
+	"detached sample":       {"../../docs/contracts/restore-root-result.detached.sample.json", "moved", false, false},
+	"detached clean sample": {"../../docs/contracts/restore-root-result.detached-clean.sample.json", "moved", false, false},
+	"branch sample":         {"../../docs/contracts/restore-root-result.branch.sample.json", "moved", false, false},
+	"branch refusal sample": {"../../docs/contracts/restore-root-result.branch-exists.sample.json", "refused", false, false},
 }
 
 // TestRestoreRootFixturesMatchEnvelopeShape pins the samples

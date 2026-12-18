@@ -3,7 +3,7 @@ package removal
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // Headline is the first line of an outcome's text: what became of the item's

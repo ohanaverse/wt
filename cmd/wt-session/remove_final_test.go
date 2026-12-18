@@ -6,8 +6,8 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/removal"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/removal"
 )
 
 // closedPipe is a stdout whose reader went away (`wt remove ... | true`):

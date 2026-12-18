@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/buildinfo"
 )
 
 // Where the installer and a ref's head live; LOCAL_AI_INSTALL_URL and

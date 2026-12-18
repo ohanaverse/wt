@@ -11,8 +11,8 @@ package rootmove
 import (
 	"slices"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/rescue"
 )
 
 // Refusal and failure codes: stable strings, part of the JSON contract

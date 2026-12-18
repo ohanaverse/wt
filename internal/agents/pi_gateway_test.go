@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 func readPiFile(t *testing.T, path string) piModelsFile {

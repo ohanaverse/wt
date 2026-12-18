@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/gittest"
+	"github.com/ohanaverse/wt/internal/gittest"
 )
 
 // fixture is a real repository: a bare "origin", a clone with main pushed and

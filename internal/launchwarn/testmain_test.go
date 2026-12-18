@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/gitenv"
+	"github.com/ohanaverse/wt/internal/gitenv"
 )
 
 // TestMain keeps git, in this package's tests, to the repositories they make

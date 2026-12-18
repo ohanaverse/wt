@@ -3,8 +3,8 @@ package tui
 import (
 	"os"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/survey"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/survey"
 )
 
 // newSurveyStore is a seam for tests: production uses realNewSurveyStore

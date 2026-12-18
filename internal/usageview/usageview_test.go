@@ -8,7 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // fixtureReport is the usage member of docs/contracts/model-api.sample.json
@@ -18,7 +18,7 @@ import (
 // alias with traffic, and a model table with a (no model group) row.
 func fixtureReport(t *testing.T) modelapi.UsageReport {
 	t.Helper()
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

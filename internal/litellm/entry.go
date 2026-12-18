@@ -5,8 +5,8 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/provider"
 	"gopkg.in/yaml.v3"
 )
 

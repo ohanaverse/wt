@@ -10,8 +10,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // afterCarry is a test seam, called once the copy is done and before the

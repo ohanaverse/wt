@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/litellm"
 )
 
 // watchHarness runs watchSubscription with a scripted check and records what

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlstest"
+	"github.com/ohanaverse/wt/internal/tlsfile"
+	"github.com/ohanaverse/wt/internal/tlstest"
 )
 
 // TestRecordEndpointPlain checks that a record without tls_cert gives the

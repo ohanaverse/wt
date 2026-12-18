@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // fakeModelAPI is a LiteLLM model API in memory: /model/info lists the rows
@@ -267,7 +267,7 @@ func TestListJSONCarriesStore(t *testing.T) {
 	if err := runLitellmList(t.Context(), &out, &errOut, true, adminFromPair(srv.URL, "sk-test"), nil); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/litellm-cli.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

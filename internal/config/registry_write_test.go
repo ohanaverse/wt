@@ -86,7 +86,7 @@ func TestUpdateRegistryWritesAPatch(t *testing.T) {
 // init` look like a change to whatever watches it: an open editor would
 // report the file changed on disk, and a dotfiles repository a new diff.
 func TestUpdateRegistryNoOpLeavesTheFileByteIdentical(t *testing.T) {
-	fixture := readFile(t, "../../../docs/contracts/registry.written.sample.toml")
+	fixture := readFile(t, "../../docs/contracts/registry.written.sample.toml")
 	path := scratchRegistry(t, fixture)
 	before, err := os.Stat(path)
 	if err != nil {
@@ -628,7 +628,7 @@ func TestContextWindowAboveInt32Refused(t *testing.T) {
 // key before targets (as the hand-written sample does) or reflowed the targets
 // would rewrite every alias the next time wt wrote the registry.
 func TestAliasContextWindowIsWrittenInTheFixtureLayout(t *testing.T) {
-	fixture := readFile(t, "../../../docs/contracts/registry.written.sample.toml")
+	fixture := readFile(t, "../../docs/contracts/registry.written.sample.toml")
 	if strings.Count(fixture, "context_window = 65536\n") != 1 {
 		t.Fatal("the written fixture must hold one alias context_window = 65536")
 	}

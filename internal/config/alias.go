@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // An alias is a registry `[[aliases]]` table (#596): a gateway id that names

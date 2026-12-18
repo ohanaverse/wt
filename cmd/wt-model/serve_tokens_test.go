@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 const peerToken = "peer-token-0123456789abcdef-0123456789" // at least tokenfile.MinLength

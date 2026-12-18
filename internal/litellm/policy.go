@@ -3,7 +3,7 @@
 // restarting the proxy after a change.
 package litellm
 
-import "github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+import "github.com/ohanaverse/wt/internal/provider"
 
 // Policy describes how one registry provider maps onto a LiteLLM row (see
 // provider.Policy for the fields). The mappings are internal/provider's table,

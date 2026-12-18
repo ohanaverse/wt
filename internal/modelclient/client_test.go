@@ -21,8 +21,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 const tok = "test-token"
@@ -442,7 +442,7 @@ func TestUnknownResponseFieldsAreIgnored(t *testing.T) {
 // TestCatalogDecodesTheFixture pins that the contract fixture, which is what
 // the server side is tested against, decodes through every client method.
 func TestCatalogDecodesTheFixture(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

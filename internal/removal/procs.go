@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // lsofTimeout bounds one whole LsofFinder lookup. The engine sets no timeout

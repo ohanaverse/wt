@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 // realPackBytes is the summed *.safetensors size of the real Sushi pack, the
@@ -409,7 +409,7 @@ func TestMemoryRefusalMarkersArePinned(t *testing.T) {
 // `wired_limit` key of docs/contracts/process-providers.toml, which llmbench
 // reads, so the two sides check the same families.
 func TestWiredLimitFamiliesMatchTheContractFile(t *testing.T) {
-	data, err := os.ReadFile("../../../docs/contracts/process-providers.toml")
+	data, err := os.ReadFile("../../docs/contracts/process-providers.toml")
 	if err != nil {
 		t.Fatal(err)
 	}

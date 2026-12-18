@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // TestStartErrorMessageMapsEngineFailures verifies each engine failure

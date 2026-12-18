@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // Errors the registry operations return, each wrapped with the id or keys it

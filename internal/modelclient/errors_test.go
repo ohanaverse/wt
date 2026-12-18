@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 // TestClientErrorsAreModelpingErrors pins that modelclient's ping error names

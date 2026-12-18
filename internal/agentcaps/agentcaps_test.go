@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
-const modulePath = "github.com/ohanaverse/local-ai-setup/wt/"
+const modulePath = "github.com/ohanaverse/wt/"
 
 // internalDeps lists the module packages pkg links (non-test), by `go list
 // -deps`. It skips when go is not on PATH.

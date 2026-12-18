@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeladmin"
+	"github.com/ohanaverse/wt/internal/modeladmin"
 )
 
 // syncTabRegistry is aliasTabRegistry plus the shape of modeladmin's sync

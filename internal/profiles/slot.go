@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // SlotIDPrefix prefixes a slot profile's row id: "profile/<name>".

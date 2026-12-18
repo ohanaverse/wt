@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/dirtsnap"
+	"github.com/ohanaverse/wt/internal/dirtsnap"
 )
 
 // dirtFixture is a linked worktree with a staged-then-edited file, an edited

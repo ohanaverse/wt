@@ -11,8 +11,8 @@ import (
 	"path"
 	"syscall"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // NoRoomError means omlx refused to load a model for want of memory: the model

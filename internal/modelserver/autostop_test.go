@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeljobs"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionreg"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modeljobs"
+	"github.com/ohanaverse/wt/internal/sessionreg"
 )
 
 // fakeClock is a settable clock shared by the session registry and Deps.Now.

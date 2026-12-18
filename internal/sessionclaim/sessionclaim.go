@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // Claim is one session's hold on a checkout. Started is the process start time

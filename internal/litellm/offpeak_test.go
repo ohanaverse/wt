@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // weekdays is the registry's day names Monday first, so a day's index plus 1

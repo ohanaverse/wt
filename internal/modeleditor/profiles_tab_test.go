@@ -9,8 +9,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profileadmin"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/slotedit"
+	"github.com/ohanaverse/wt/internal/profileadmin"
+	"github.com/ohanaverse/wt/internal/slotedit"
 )
 
 // autoFixture is a profiles.toml with automatic profiles on, two valid

@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modelmode"
 )
 
 // var _ pins at compile time that modelclient's ResolveMode still returns a

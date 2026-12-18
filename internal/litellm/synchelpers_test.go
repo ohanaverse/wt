@@ -1,6 +1,6 @@
 package litellm
 
-import "github.com/ohanaverse/local-ai-setup/wt/internal/config"
+import "github.com/ohanaverse/wt/internal/config"
 
 // Test helpers copied from cmd/wt-session's litellm_test.go for the sync
 // input tests that moved here with the helpers they test.

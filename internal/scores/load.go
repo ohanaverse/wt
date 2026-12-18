@@ -6,7 +6,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/identity"
 )
 
 // The one-line reasons the file itself gives no scores. PR2 prints them

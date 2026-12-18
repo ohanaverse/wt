@@ -14,7 +14,7 @@ import (
 // llmbench/tests/test_registry.py — a schema change that one reader misses
 // fails here instead of wt silently dropping a provider or a price.
 func TestLoadRegistryMatchesSharedFixture(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
 	providers, models, err := loadRegistry()
 	if err != nil {
@@ -148,7 +148,7 @@ func TestLoadRegistryMatchesSharedFixture(t *testing.T) {
 // model decodes with the flat per-token + subscription fields. This test
 // uses a local decode struct of its own.
 func TestRegistryFixtureCost(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
 	path := RegistryPath()
 	data, err := os.ReadFile(path)
@@ -208,7 +208,7 @@ func TestRegistryFixtureCost(t *testing.T) {
 // fail on model resolution. The fixture (docs/contracts/registry.sample.toml)
 // is read by this test and by llmbench/tests/test_registry.py.
 func TestRegistryFixtureNativeExposure(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
 	providers, models, err := loadRegistry()
 	if err != nil {
@@ -235,7 +235,7 @@ func TestRegistryFixtureNativeExposure(t *testing.T) {
 // EffectiveProtocols reads it, so a protocol lost in decoding would change
 // what the registry says a provider serves.
 func TestRegistryFixtureProviderProtocols(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
 	providers, _, err := loadRegistry()
 	if err != nil {
@@ -256,7 +256,7 @@ func TestRegistryFixtureProviderProtocols(t *testing.T) {
 // so a model on a location=cloud provider is in the catalog even when its
 // own row omits `location`.
 func TestRegistryFixtureProviderLocationInheritance(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
 	providers, models, err := loadRegistry()
 	if err != nil {
@@ -288,7 +288,7 @@ func TestRegistryFixtureProviderLocationInheritance(t *testing.T) {
 // holding them loads and each window and price comes back as written
 // (ModelCost.PriceAt, which applies them, is pinned in price_at_test.go).
 func TestRegistryFixtureTimePrices(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
 	_, models, err := loadRegistry()
 	if err != nil {
@@ -332,7 +332,7 @@ func TestRegistryFixtureTimePrices(t *testing.T) {
 // [[header]] windows — and a reader that choked on any of them would fail on
 // the user's real registry after the first wt write.
 func TestTypedReaderLoadsTheWrittenFixture(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.written.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.written.sample.toml")
 
 	providers, models, err := loadRegistry()
 	if err != nil {

@@ -3,7 +3,7 @@ package modelping
 import (
 	"encoding/json"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // DecodeAPIError decodes a control answer body that carries the server's own

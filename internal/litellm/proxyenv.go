@@ -8,7 +8,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // defaultProxyPlist is the LaunchAgent the fallback restart command

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/agentcaps"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // errText is an error's message, "" for nil, so two answers compare by what

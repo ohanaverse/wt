@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // PackNotListedError means the server's /v1/models does not list the model

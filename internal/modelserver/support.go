@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/candidates"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/usagereport"
+	"github.com/ohanaverse/wt/internal/candidates"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/spend"
+	"github.com/ohanaverse/wt/internal/usagereport"
 )
 
 // candidates answers GET /control/v1/candidates?open_only=BOOL&provider=a,b&

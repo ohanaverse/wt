@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scratchdir"
+	"github.com/ohanaverse/wt/internal/scratchdir"
 )
 
 // defaultTimeout bounds a git call when Git.Timeout is zero.

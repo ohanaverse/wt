@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/forge"
+	"github.com/ohanaverse/wt/internal/forge"
 )
 
 // ErrTargetGone means the rescanned target no longer exists: its worktree is

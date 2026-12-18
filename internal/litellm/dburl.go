@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 	"gopkg.in/yaml.v3"
 )
 

@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/dirtsnap"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/dirtsnap"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // diffLines renders line1..lineN with a trailing newline: the bodies the

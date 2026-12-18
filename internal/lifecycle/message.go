@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // StageLabel is the user-facing phrase for a start stage, shared by the TUI's

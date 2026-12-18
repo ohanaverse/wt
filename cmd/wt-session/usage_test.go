@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/usageview"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/usageview"
 )
 
 const (
-	usageSampleFixture      = "../../../docs/contracts/usage-report.sample.json"
-	usageUnavailableFixture = "../../../docs/contracts/usage-report.unavailable.sample.json"
+	usageSampleFixture      = "../../docs/contracts/usage-report.sample.json"
+	usageUnavailableFixture = "../../docs/contracts/usage-report.unavailable.sample.json"
 )
 
 // usageFixtureReport is the report a fixture document holds, as the wire type.

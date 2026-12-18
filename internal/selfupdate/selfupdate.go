@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cli"
+	"github.com/ohanaverse/wt/internal/cli"
 )
 
 // ErrApprovalMissing is returned (exit 3) when the update needs an answer and

@@ -17,8 +17,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/scores"
 )
 
 const (

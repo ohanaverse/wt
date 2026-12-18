@@ -5,7 +5,7 @@ import (
 	"io"
 	"os/exec"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/exitcode"
 )
 
 // agentExitStatus is the error a launch from the TUI picker returns to main

@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/spend"
 )
 
 const (
-	usageSample            = "../../../docs/contracts/usage-report.sample.json"
-	usageUnavailableSample = "../../../docs/contracts/usage-report.unavailable.sample.json"
+	usageSample            = "../../docs/contracts/usage-report.sample.json"
+	usageUnavailableSample = "../../docs/contracts/usage-report.unavailable.sample.json"
 )
 
 // checkUsageFixture compares got with the fixture at path byte for byte,
@@ -67,7 +67,7 @@ func TestUsageWireMemberIsTheCLIFixture(t *testing.T) {
 	var wire struct {
 		Usage json.RawMessage `json:"usage"`
 	}
-	if err := json.Unmarshal([]byte(mustRead(t, "../../../docs/contracts/model-api.sample.json")), &wire); err != nil {
+	if err := json.Unmarshal([]byte(mustRead(t, "../../docs/contracts/model-api.sample.json")), &wire); err != nil {
 		t.Fatal(err)
 	}
 	canon := func(name string, raw []byte) string {

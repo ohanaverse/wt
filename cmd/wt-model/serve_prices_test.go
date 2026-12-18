@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cloudsync"
+	"github.com/ohanaverse/wt/internal/cloudsync"
 )
 
 // hy3OnlyBody prices hy3, which timeOfDayRegistry holds with no cost, and

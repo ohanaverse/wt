@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
+	"github.com/ohanaverse/wt/internal/agentcaps"
 )
 
 // TestEditOptionsNamesWhereIDsCameFrom checks that a host edit's refusal of

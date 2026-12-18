@@ -14,7 +14,7 @@ package rescue
 import (
 	"slices"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // Limits on what Preflight accepts to copy: an untracked build directory

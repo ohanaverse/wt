@@ -19,7 +19,7 @@ import (
 // read this same file (modeltiers/tests/conftest.py, INVENTORY), so the tests
 // below are what stops a renamed key here from passing both suites and then
 // failing the first real `modeltiers run`.
-const modelListFixture = "../../../docs/contracts/model-list.sample.json"
+const modelListFixture = "../../docs/contracts/model-list.sample.json"
 
 // jsonFieldSpec is one struct field as encoding/json writes it.
 type jsonFieldSpec struct {

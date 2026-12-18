@@ -1,7 +1,7 @@
 package rootclaim
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // Site is where a directory sits: the worktree it is inside and which branch

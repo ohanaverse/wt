@@ -3,7 +3,7 @@ package editorkit
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // TestFitHintsPicksTheFullestThatFits verifies the hint line is the fullest

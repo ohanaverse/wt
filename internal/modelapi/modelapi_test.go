@@ -33,7 +33,7 @@ func TestOldPingStillDecodes(t *testing.T) {
 // document other-language clients and later tasks read: a renamed key, a
 // dropped omitempty or an unknown field breaks the wire contract silently.
 func TestFixtureMatchesTypes(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestFixtureMatchesTypes(t *testing.T) {
 // not learn a wire the server no longer sends (a retired key is refused by
 // TestFixtureMatchesTypes' strict decode).
 func TestFixtureIsAtTheCurrentSchema(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestEveryProblemCodeIsDocumented(t *testing.T) {
 		}
 		seen[v] = name
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestEveryProblemCodeIsDocumented(t *testing.T) {
 // TestErrorSamplesUseConstants pins that the fixture's error samples carry the
 // shared wording, the OpenAI-style types and codes from ErrorCodes.
 func TestErrorSamplesUseConstants(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestScoreFieldsOmitWhenEmptyAndScoresIsAlwaysPresent(t *testing.T) {
 // fixture's ping carries it and decodes into TokenGrants, and an old ping body
 // without it decodes with nil, which a controller reads as an older server.
 func TestPingContractFixture(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

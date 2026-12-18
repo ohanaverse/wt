@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // TestSlotsFor pins which agents have slot support. If claude loses it every
@@ -97,7 +97,7 @@ func TestSlotDriversAnswersFromTheRegisteredDrivers(t *testing.T) {
 // If the driver's slot names, mechanisms or reserved keys drift from the
 // documented format, a user who copies the sample gets blocked rows.
 func TestSlotFixtureIsValidForTheRealClaudeDriver(t *testing.T) {
-	data, err := os.ReadFile("../../../docs/contracts/slot-profiles.sample.toml")
+	data, err := os.ReadFile("../../docs/contracts/slot-profiles.sample.toml")
 	if err != nil {
 		t.Fatal(err)
 	}

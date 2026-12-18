@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/profiles"
+	"github.com/ohanaverse/wt/internal/profiles"
 )
 
 // TestModelAPIFixtureProfilesAreRealFiles checks the profiles member of
@@ -15,7 +15,7 @@ import (
 // reader of the wire contract copies: text in the other file's syntax, or in
 // none, teaches the wrong format and passes every decode-only test.
 func TestModelAPIFixtureProfilesAreRealFiles(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

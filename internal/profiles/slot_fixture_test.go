@@ -14,7 +14,7 @@ import (
 // documented format drift apart, a file written from the documentation
 // loads with a field missing or as a blocked row; this test fails first.
 func TestSlotProfilesFixtureMatchesTheParser(t *testing.T) {
-	data, err := os.ReadFile("../../../docs/contracts/slot-profiles.sample.toml")
+	data, err := os.ReadFile("../../docs/contracts/slot-profiles.sample.toml")
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/provider"
+	"github.com/ohanaverse/wt/internal/provider"
 )
 
 type processContractReady struct {
@@ -52,7 +52,7 @@ type processContractEntry struct {
 // carried into the file (or the reverse) fails here instead of llmbench
 // silently running a server differently from wt.
 func TestProcessProvidersContractMatchesTheProviderTable(t *testing.T) {
-	data, err := os.ReadFile("../../../docs/contracts/process-providers.toml")
+	data, err := os.ReadFile("../../docs/contracts/process-providers.toml")
 	if err != nil {
 		t.Fatalf("read contract file: %v", err)
 	}

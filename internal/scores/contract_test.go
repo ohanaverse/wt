@@ -14,7 +14,7 @@ import (
 // wt reads the same file here, so a renamed or retyped key in what a scorer
 // writes fails wt's tests in the change that makes it, not the first picker
 // opened after a real run.
-const scoresFixture = "../../../docs/contracts/scores.sample.toml"
+const scoresFixture = "../../docs/contracts/scores.sample.toml"
 
 func readFixture(t *testing.T) []byte {
 	t.Helper()

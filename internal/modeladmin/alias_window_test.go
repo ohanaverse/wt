@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/windows"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/windows"
 )
 
 // TestSetAliasContextWindow pins the override through `alias set`: a new alias

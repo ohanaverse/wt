@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tuilayout"
+	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
 // This file is the words of `wt worktrees`: the group order and headings, the

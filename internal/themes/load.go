@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // themesFile is the on-disk format. One key, one value. Unknown keys are

@@ -7,15 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scorestest"
+	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/scorestest"
 )
 
 // aliasShowFixture is `wt-model alias show --json`'s contract fixture at the
 // monorepo root (style guide J3).
-const aliasShowFixture = "../../../docs/contracts/alias-show.sample.json"
+const aliasShowFixture = "../../docs/contracts/alias-show.sample.json"
 
 // aliasShowRegistry is aliasRegistry plus a priced, stamped model and alias
 // alias/main over three targets: the priced model (scored), openrouter/small

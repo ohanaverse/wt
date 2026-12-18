@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // subRows is one subscription row, one ollama row, an alias whose order-1

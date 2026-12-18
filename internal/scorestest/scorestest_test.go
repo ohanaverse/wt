@@ -3,8 +3,8 @@ package scorestest
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/scores"
+	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/scores"
 )
 
 func withName(e scores.Entry, name string) scores.Entry {

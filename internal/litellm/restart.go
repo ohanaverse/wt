@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // proxyLabel is the proxy LaunchAgent's Label. The agent the fallback restart

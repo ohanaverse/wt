@@ -12,7 +12,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/modelclient"
 )
 
 // sessionHostileAtURLs is internal/modelclient's hostileAtURLs (a test file

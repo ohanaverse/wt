@@ -3,7 +3,7 @@ package litellm
 import (
 	"slices"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // DesiredIDs lists the model_names config.yaml would hold once Sync(cfg,

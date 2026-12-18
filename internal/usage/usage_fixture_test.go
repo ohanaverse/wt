@@ -13,7 +13,7 @@ import (
 // test: a rename of model_id or timestamp would leave every line already on
 // disk unreadable, and wt's launch counts would come up empty.
 func TestEventFieldsMatchSharedFixture(t *testing.T) {
-	f, err := os.Open("../../../docs/contracts/usage.sample.jsonl")
+	f, err := os.Open("../../docs/contracts/usage.sample.jsonl")
 	if err != nil {
 		t.Fatalf("open fixture: %v", err)
 	}

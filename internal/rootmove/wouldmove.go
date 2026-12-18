@@ -3,7 +3,7 @@ package rootmove
 import (
 	"slices"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rescue"
+	"github.com/ohanaverse/wt/internal/rescue"
 )
 
 // WouldMove is the would_move Outcome for a plan Preflight checked: what

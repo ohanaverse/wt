@@ -71,7 +71,7 @@ func writeProxyKey(t *testing.T, home, key string, mode os.FileMode) string {
 // and hand edits read: a renamed key or a new field must break this test, not
 // a user's home.
 func TestProxyHomeFixtureMatchesTheTypes(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/wt-model-config.sample.toml")
+	raw, err := os.ReadFile("../../docs/contracts/wt-model-config.sample.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ func TestWriteProxyStatusMatchesTheFixtureMember(t *testing.T) {
 	if err := WriteProxyStatus(&out, pair, true); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../../docs/contracts/litellm-cli.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootmove"
+	"github.com/ohanaverse/wt/internal/rootmove"
 )
 
 // The detached-root tests of `wt restore-root` (#584): a root whose commit a

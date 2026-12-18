@@ -3,7 +3,7 @@ package config
 import (
 	"errors"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // The LiteLLM pair url's credential rule (#640) lives once in

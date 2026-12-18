@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // TestNewHTTPClientForTrustsTheCAFile pins decision 14's transport: a ping to

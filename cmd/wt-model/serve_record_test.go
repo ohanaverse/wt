@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/servestate"
 )
 
 // testRuntime is a serveRuntime whose record lives in a scratch directory, never

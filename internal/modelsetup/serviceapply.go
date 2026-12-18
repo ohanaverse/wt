@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/servestate"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/servestate"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // The restart's tunables are variables so a test shrinks them on the fake

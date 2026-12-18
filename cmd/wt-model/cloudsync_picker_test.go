@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cloudsync"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/cloudsync"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // pickerRegistry holds every model of the saved OpenRouter response, none of

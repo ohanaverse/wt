@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 // ErrRegistryBusy is returned by UpdateRegistry when registry.toml changed

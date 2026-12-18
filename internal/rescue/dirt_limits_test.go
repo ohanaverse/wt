@@ -3,7 +3,7 @@ package rescue
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // TestDirtLimitsMatchRescue pins that cleanup's duplicated dirt caps equal the

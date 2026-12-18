@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/litellm"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/spend"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/spend"
 )
 
 // servedFunc is the shape of Deps.Served.
@@ -229,7 +229,7 @@ func TestUsageQueryTimeoutAnswersUnavailable(t *testing.T) {
 // of docs/contracts/model-api.sample.json: neither a key the fixture misses
 // nor one it documents but the server never sends, and no key marshals null.
 func TestUsageJSONMatchesFixture(t *testing.T) {
-	raw, err := os.ReadFile("../../../docs/contracts/model-api.sample.json")
+	raw, err := os.ReadFile("../../docs/contracts/model-api.sample.json")
 	if err != nil {
 		t.Fatal(err)
 	}

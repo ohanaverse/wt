@@ -16,14 +16,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/buildinfo"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/lifecycle"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelgateway"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modeljobs"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionreg"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/lifecycle"
+	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelgateway"
+	"github.com/ohanaverse/wt/internal/modeljobs"
+	"github.com/ohanaverse/wt/internal/sessionreg"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 const (

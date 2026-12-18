@@ -6,14 +6,14 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/identity"
 )
 
 // identityListFixture is `wt-model identity list --json`'s contract fixture
 // at the monorepo root (style guide J3): one document in the shape the
 // command prints, with a shipped identity carrying a supersedes name and a
 // build, one the overlay extended (shipped+overlay), and one note.
-const identityListFixture = "../../../docs/contracts/identity-list.sample.json"
+const identityListFixture = "../../docs/contracts/identity-list.sample.json"
 
 // identityFixtureShipped and identityFixtureOverlay build the fixture's
 // catalog: qwen3.8-27b ships with one row (an 8bit build) and a superseded
@@ -119,7 +119,7 @@ func TestIdentityListJSONMatchesFixture(t *testing.T) {
 // identitySuggestFixture is `wt-model identity suggest --json`'s contract
 // fixture: a suggestion with a proposal, one without (identity_name "") and
 // one note.
-const identitySuggestFixture = "../../../docs/contracts/identity-suggest.sample.json"
+const identitySuggestFixture = "../../docs/contracts/identity-suggest.sample.json"
 
 // TestIdentitySuggestJSONMatchesFixture pins `wt-model identity suggest
 // --json` to its fixture byte for byte (schema, suggestions always an array,

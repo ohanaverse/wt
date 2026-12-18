@@ -3,7 +3,7 @@ package windows
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // TestRegistryWindowCountsWhateverTheLocation pins that the registry window

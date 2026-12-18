@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlstest"
+	"github.com/ohanaverse/wt/internal/tlstest"
 )
 
 // kindOf is the *Error's Kind, failing the test when err is not one.

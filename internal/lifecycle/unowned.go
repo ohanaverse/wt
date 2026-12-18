@@ -3,7 +3,7 @@ package lifecycle
 import (
 	"context"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // warnUnowned prints, for a family stopped by signalling its verified pid

@@ -3,8 +3,8 @@ package modelping
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // UnreachableError says nothing answered at the model server's address.

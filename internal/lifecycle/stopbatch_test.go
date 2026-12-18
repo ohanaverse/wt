@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // batchLog records, in order, every `ollama stop` an env runs and every

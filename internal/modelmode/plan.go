@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tokenfile"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/urlrule"
+	"github.com/ohanaverse/wt/internal/tokenfile"
+	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
 // RefusalError is a plan that cannot be made. Each reason says what is still

@@ -16,7 +16,7 @@ import (
 // the pairing hint names the target and the draft; decoded as empty, the hint
 // would tell the user to start a pairing with no target.
 func TestModelDecodesFetchAndDraft(t *testing.T) {
-	t.Setenv("WT_REGISTRY", "../../../docs/contracts/registry.sample.toml")
+	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 	_, models, err := loadRegistry()
 	if err != nil {
 		t.Fatal(err)

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/rootclaim"
+	"github.com/ohanaverse/wt/internal/rootclaim"
 )
 
 // Check shows a launch's warnings and says whether to go on. Every line it

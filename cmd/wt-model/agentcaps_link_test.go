@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/agentcaps"
+	"github.com/ohanaverse/wt/internal/agentcaps"
 )
 
 // TestAgentcapsLinksIntoWtModel builds wt-model's tests against

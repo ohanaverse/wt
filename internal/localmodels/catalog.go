@@ -9,8 +9,8 @@ package localmodels
 import (
 	"fmt"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/catalog"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/config"
 )
 
 // CatalogInput gathers everything CatalogRows needs. Models is the caller's

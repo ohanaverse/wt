@@ -1,4 +1,4 @@
-module github.com/ohanaverse/local-ai-setup/wt
+module github.com/ohanaverse/wt
 
 go 1.26.7
 

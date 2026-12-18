@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tomlw"
+	"github.com/ohanaverse/wt/internal/tomlw"
 )
 
 func orEntry(name string, cost *Cost) Entry {
@@ -93,7 +93,7 @@ func TestParseOpenRouterRejectsAnotherShape(t *testing.T) {
 // registry); if the two drifted, the openrouter flow would refresh one set of
 // models while the stale-price notice watched another.
 func TestOpenRouterPricedMatchesTheContract(t *testing.T) {
-	const dir = "../../../docs/contracts/"
+	const dir = "../../docs/contracts/"
 	data, err := os.ReadFile(dir + "catalog-predicates.sample.toml")
 	if err != nil {
 		t.Fatal(err)

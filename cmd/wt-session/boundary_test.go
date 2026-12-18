@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/ohanaverse/local-ai-setup/wt"
+const modulePath = "github.com/ohanaverse/wt"
 
 // boundarySessionFiles are the session files TestSessionPathsNeverTouchTheRegistryOrLifecycle
 // scans, relative to cmd/wt-session: every non-test file of cmd/wt-session (no

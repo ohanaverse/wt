@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/tlsfile"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/tlsfile"
 )
 
 // LocalTLS is what this machine's wt-model home says about serve's TLS

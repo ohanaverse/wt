@@ -1,8 +1,8 @@
 package tui
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/worktree"
+	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/worktree"
 )
 
 // selectedEntryMsg is emitted when the user picks a worktree or branch: a

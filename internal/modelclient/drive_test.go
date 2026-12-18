@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // fakeClock is the driver's injected clock and sleeper: sleeping advances it,

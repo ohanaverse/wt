@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/dirtsnap"
+	"github.com/ohanaverse/wt/internal/dirtsnap"
 )
 
 // later is a clock an hour ahead: every branch the fixture made is older than

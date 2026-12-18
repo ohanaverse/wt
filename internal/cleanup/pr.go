@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/forge"
+	"github.com/ohanaverse/wt/internal/forge"
 )
 
 // prTimeout bounds one `gh pr list` call; a timeout makes the branch UNKNOWN.

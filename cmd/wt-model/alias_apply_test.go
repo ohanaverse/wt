@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
 )
 
 // aliasApplySample is the sample file `wt-model alias apply` reads, held by
 // TestAliasApplySampleFileParses.
-const aliasApplySample = "../../../docs/contracts/alias-apply.sample.toml"
+const aliasApplySample = "../../docs/contracts/alias-apply.sample.toml"
 
 // threeAliasFile sets three aliases over aliasRegistry's models: one with
 // explicit orders, one without, one single target.

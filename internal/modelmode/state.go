@@ -1,8 +1,8 @@
 package modelmode
 
 import (
-	"github.com/ohanaverse/local-ai-setup/wt/internal/config"
-	"github.com/ohanaverse/local-ai-setup/wt/internal/modelping"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/modelping"
 )
 
 // ServerKind says how a ping failed. It is modelping.Kind; the constants are

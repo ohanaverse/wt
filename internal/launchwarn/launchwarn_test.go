@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 func fixedNow(t *testing.T) {

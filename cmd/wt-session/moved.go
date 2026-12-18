@@ -16,7 +16,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/spf13/cobra"
 )
 

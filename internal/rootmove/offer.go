@@ -3,7 +3,7 @@ package rootmove
 import (
 	"strings"
 
-	"github.com/ohanaverse/local-ai-setup/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cleanup"
 )
 
 // Offered says whether the cleanup list's R action offers `wt restore-root`

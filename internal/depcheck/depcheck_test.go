@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const modulePath = "github.com/ohanaverse/local-ai-setup/wt/"
+const modulePath = "github.com/ohanaverse/wt/"
 
 // adminBanned is the set of packages the session library packages, and
 // cmd/wt-session itself, must not link: the model administration half
@@ -88,7 +88,7 @@ func closure(t *testing.T, pkg string) map[string]bool {
 	if err != nil {
 		t.Skip("go is not on PATH; the import-graph ratchet needs `go list`")
 	}
-	out, err := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "github.com/ohanaverse/local-ai-setup/wt/"+pkg).Output()
+	out, err := exec.Command(goBin, "list", "-deps", "-f", "{{.ImportPath}}", "github.com/ohanaverse/wt/"+pkg).Output()
 	if err != nil {
 		t.Fatalf("go list -deps %s: %s", pkg, listError(err))
 	}
