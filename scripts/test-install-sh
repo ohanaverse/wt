@@ -112,12 +112,12 @@ make_tools "$tools_nosha" sha256sum shasum
 
 shims="agy-wt claude-wt codex-wt copilot-wt opencode-wt pi-wt shell-wt"
 
-# make_tarball OUT MARKER [GOVER] -> a fixture tarball with top directory local-ai-setup-HEAD, as codeload
-# makes. GOVER, when given, replaces the go line of the fixture's wt/go.mod (default: the real one).
+# make_tarball OUT MARKER [GOVER] -> a fixture tarball with top directory wt-HEAD, as codeload
+# makes. GOVER, when given, replaces the go line of the fixture's go.mod (default: the real one).
 make_tarball() {
     local out=$1 marker=$2 gover=${3:-} stage
     stage=$(mktemp -d "$scratch/stage.XXXXXX") || exit 1
-    local t="$stage/local-ai-setup-HEAD"
+    local t="$stage/wt-HEAD"
     mkdir -p "$t/bin" "$t/.claude/skills/wt-repo-cleanup"
     cp "$root/Makefile" "$t/Makefile"
     cp "$root/go.mod" "$t/go.mod"
@@ -127,7 +127,7 @@ make_tarball() {
     cp "$root"/bin/*-wt "$t/bin/"
     cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
     echo "$marker" > "$t/$marker"
-    "$real_tar" -czf "$out" -C "$stage" local-ai-setup-HEAD
+    "$real_tar" -czf "$out" -C "$stage" wt-HEAD
 }
 
 tarball_a="$scratch/a.tar.gz"
@@ -302,7 +302,7 @@ run_sh badcommit "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=
     LOCAL_AI_COMMIT='abc$(shell mkdir pwned) x'
 [ "$(rc_of badcommit)" = 0 ] || fail "badcommit: a non-hex LOCAL_AI_COMMIT failed the install: exit $(rc_of badcommit): $(out_of badcommit)"
 if grep -q "buildinfo.Commit=[^']\\|buildinfo.Version=[^']" "$scratch/badcommit/go.log"; then fail "badcommit: a non-hex LOCAL_AI_COMMIT was stamped: $(grep '^build' "$scratch/badcommit/go.log")"; fi
-[ ! -e "$scratch/badcommit/home/.local/share/local-ai-setup/wt/pwned" ] && [ ! -e "$scratch/badcommit/home/.local/share/local-ai-setup/pwned" ] || fail "badcommit: make expanded the LOCAL_AI_COMMIT payload"
+[ ! -e "$scratch/badcommit/home/.local/share/local-ai-setup/pwned" ] || fail "badcommit: make expanded the LOCAL_AI_COMMIT payload"
 
 # --- amd64: x86_64 maps to amd64.
 setup_case amd64 "claude"
@@ -704,7 +704,7 @@ setup_case gotwo "claude"
 run_sh gotwo "$root/install.sh" "$tools" "" FAKE_UNAME_S=Linux FAKE_UNAME_M=arm64 LOCAL_AI_TARBALL_URL="file://$tarball_two" \
     GO_VERSION=1.20.1 LOCAL_AI_GO_BASE="file://$scratch/gobase-two"
 [ "$(rc_of gotwo)" = 0 ] || fail "gotwo: exit $(rc_of gotwo), want 0: $(out_of gotwo)"
-[ "$(awk '/^go[ \t]/ {print $2; exit}' "$scratch/gotwo/home/.local/share/local-ai-setup/wt/go.mod")" = 1.26 ] || fail "gotwo: the fixture go.mod does not say go 1.26"
+[ "$(awk '/^go[ \t]/ {print $2; exit}' "$scratch/gotwo/home/.local/share/local-ai-setup/go.mod")" = 1.26 ] || fail "gotwo: the fixture go.mod does not say go 1.26"
 case $(out_of gotwo) in (*"Downloading Go 1.26.0 for linux/arm64"*) ;; (*) fail "gotwo: Go 1.26.0 was not what was downloaded: $(out_of gotwo)" ;; esac
 case $(out_of gotwo) in (*"go1.26.tar.gz"*|*"go1.26.linux"*) fail "gotwo: the two-part version was requested as is: $(out_of gotwo)" ;; esac
 [ "$(sed -n 2p "$scratch/gotwo/home/.local/bin/wt")" = "echo toolchain-wt" ] || fail "gotwo: the installed wt did not come from the downloaded toolchain's go"

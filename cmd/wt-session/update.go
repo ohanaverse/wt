@@ -31,7 +31,7 @@ func updateCmd(envFor func(cmd *cobra.Command, yes bool) selfupdate.Env, root fu
 			"(uv venvs) and refreshes the wt-repo-cleanup skill for each agent on PATH.\n" +
 			"It asks first (--yes answers; with no terminal and no --yes: exit 3,\n" +
 			"nothing run). A running wt-model serve keeps the old build until\n" +
-			"'wt-model restart'. --check runs the checkout's bin/update/wt --check\n" +
+			"'wt-model restart'. --check runs the checkout's scripts/update/wt --check\n" +
 			"instead and changes nothing.\n\n" +
 			"With no usable checkout (a client installed by install.sh or make\n" +
 			"install-client, or a checkout that is gone) it downloads\n" +

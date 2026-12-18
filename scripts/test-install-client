@@ -149,11 +149,16 @@ setup_case collision "claude"
 d="$scratch/collision"
 mkdir -p "$d/tree/scripts" "$d/tree/scripts/update"
 for f in pre-pr go-test-sharded check-links; do printf '#!/bin/sh\n' > "$d/tree/scripts/$f"; done
+# A stray file in bin/ is not a shim (*-wt): install-client copies only wt, wt-session and bin/*-wt.
+printf '#!/bin/sh\n' > "$d/tree/bin/zzz-stray"
 run_install collision Linux
 [ "$(cat "$d/rc")" = 0 ] || fail "collision: install-client exited $(cat "$d/rc"): $(cat "$d/out")"
 want=$(printf '%s\n' wt wt-session $shims | sort | tr '\n' ' ')
 have=$(ls "$d/prefix" | sort | tr '\n' ' ')
 [ "$want" = "$have" ] || fail "collision: install-client prefix holds '$have', want '$want'"
+[ ! -e "$d/prefix/zzz-stray" ] || fail "collision: install-client copied bin/zzz-stray into the prefix"
+# `make install` documents copying all of bin/ (the built binaries live there), so the stray goes first.
+rm -f "$d/tree/bin/zzz-stray"
 out=$(cd "$d/tree" && HOME="$d/home" PATH="$d/bin:$tools" FAKE_UNAME_S=Linux \
     GO_LOG="$d/go.log" CODESIGN_LOG="$d/codesign.log" \
     "$make_bin" install BINDIR="$d/full" 2>&1 < /dev/null)

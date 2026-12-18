@@ -61,7 +61,7 @@ func updateCmd(h *host, rec servestate.Store) *cobra.Command {
 			"llmbench and modeltiers (uv venvs) and refreshes the wt-repo-cleanup\n" +
 			"skill for each agent on PATH. It asks first (--yes\n" +
 			"answers; with no terminal and no --yes: exit 3, nothing run).\n" +
-			"--check runs the checkout's bin/update/wt --check instead and changes nothing.\n\n" +
+			"--check runs the checkout's scripts/update/wt --check instead and changes nothing.\n\n" +
 			"The running server keeps the old binary until it restarts, so after a\n" +
 			"successful update on a terminal the restart is offered (the restart's own\n" +
 			"plan and question); with no terminal, say 'wt-model restart' next.\n\n" +

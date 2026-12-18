@@ -1,8 +1,8 @@
 #!/bin/bash
 # install.sh — put the wt client (wt, wt-session, the *-wt shims and the wt-repo-cleanup skill) on
-# this machine from a ref of ohanaverse/local-ai-setup. No checkout, no prompts, macOS or Linux.
+# this machine from a ref of ohanaverse/wt. No checkout, no prompts, macOS or Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/ohanaverse/local-ai-setup/HEAD/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ohanaverse/wt/HEAD/install.sh | bash
 #   curl -fsSL .../install.sh | bash -s -- --ref <sha-or-branch> --prefix ~/bin
 #
 # It downloads the ref's tarball, extracts it into LOCAL_AI_SRC, and runs `make install-client` there.
@@ -36,7 +36,7 @@ agent found on PATH. Never wt-model, LiteLLM, llmbench or modeltiers. Never prom
 A flag overrides its variable, a variable overrides the default. Pin LOCAL_AI_REF to a commit for
 unattended use. LOCAL_AI_TARBALL_URL replaces the download URL (tests; file:// works).
 
-Go: wt/go.mod names the Go version it needs. A go on PATH that is new enough is used. Otherwise the
+Go: go.mod names the Go version it needs. A go on PATH that is new enough is used. Otherwise the
 official toolchain is downloaded (LOCAL_AI_GO_BASE, default https://dl.google.com/go), its published
 sha256 is checked, and it is kept in <src>-toolchain and used for this run only.
 EOF
@@ -91,8 +91,8 @@ check_prereqs() {
 
 # learn_commit TARBALL -> sets LOCAL_AI_COMMIT to the full sha of the fetched source, or leaves it
 # empty. It is only stamped into the build as its identity, so a failure never fails the install.
-# codeload names the tarball top directory local-ai-setup-<sha> only for a commit ref; for a tag
-# or a branch it is local-ai-setup-<tag or branch>, and then one API call asks for the sha.
+# codeload names the tarball top directory wt-<sha> only for a commit ref; for a tag
+# or a branch it is wt-<tag or branch>, and then one API call asks for the sha.
 learn_commit() {
     local top sha
     LOCAL_AI_COMMIT=${LOCAL_AI_COMMIT:-}
@@ -113,7 +113,7 @@ learn_commit() {
         # A custom LOCAL_AI_TARBALL_URL (tests, mirrors) has no GitHub ref to ask about.
         if [ -z "${LOCAL_AI_TARBALL_URL:-}" ]; then
             sha=$(curl -fsSL --max-time 10 -H 'Accept: application/vnd.github.sha' \
-                "https://api.github.com/repos/ohanaverse/local-ai-setup/commits/$LOCAL_AI_REF" < /dev/null 2> /dev/null) || sha=""
+                "https://api.github.com/repos/ohanaverse/wt/commits/$LOCAL_AI_REF" < /dev/null 2> /dev/null) || sha=""
             case "$sha" in
                 (*[!0-9a-f]*|"") sha="" ;;
             esac
@@ -129,7 +129,7 @@ learn_commit() {
 # tree is replaced only after the download and the extraction both succeeded.
 fetch_source() {
     local url parent tarball extract
-    url=${LOCAL_AI_TARBALL_URL:-https://codeload.github.com/ohanaverse/local-ai-setup/tar.gz/$LOCAL_AI_REF}
+    url=${LOCAL_AI_TARBALL_URL:-https://codeload.github.com/ohanaverse/wt/tar.gz/$LOCAL_AI_REF}
     parent=$(dirname "$LOCAL_AI_SRC")
     mkdir -p "$parent" || die "cannot create $parent"
     LOCAL_AI_TMP=$(mktemp -d "$parent/.local-ai-install.XXXXXX") || die "cannot create a temp directory in $parent"
@@ -142,13 +142,13 @@ fetch_source() {
     mkdir "$extract" || die "cannot create $extract"
     tar -xzf "$tarball" -C "$extract" --strip-components=1 < /dev/null \
         || die "the download is not a tar.gz of a source tree: $url"
-    if [ ! -f "$extract/Makefile" ] || [ ! -f "$extract/wt/go.mod" ]; then
-        die "the download is not the local-ai-setup source tree (no Makefile and wt/go.mod): $url"
+    if [ ! -f "$extract/Makefile" ] || [ ! -f "$extract/go.mod" ]; then
+        die "the download is not the wt source tree (no Makefile and go.mod): $url"
     fi
 
     # Never rm -rf something that is not a previous install of ours: an existing non-empty directory
     # needs the marker this script writes below, and a directory with a .git is never replaced (a
-    # developer's checkout has wt/go.mod too).
+    # developer's checkout has go.mod too).
     if [ -e "$LOCAL_AI_SRC" ] || [ -L "$LOCAL_AI_SRC" ]; then
         if [ -L "$LOCAL_AI_SRC" ] || [ ! -d "$LOCAL_AI_SRC" ]; then
             die "$LOCAL_AI_SRC exists and is not a directory; choose another --src"
@@ -165,12 +165,12 @@ fetch_source() {
     mv "$extract" "$LOCAL_AI_SRC" || die "cannot move the new tree to $LOCAL_AI_SRC"
 }
 
-# required_go_version -> prints the go line of the extracted wt/go.mod (status 1 with a message if none).
+# required_go_version -> prints the go line of the extracted go.mod (status 1 with a message if none).
 required_go_version() {
     local v
-    v=$(awk '/^go[ \t]/ {print $2; exit}' "$LOCAL_AI_SRC/wt/go.mod") || v=""
+    v=$(awk '/^go[ \t]/ {print $2; exit}' "$LOCAL_AI_SRC/go.mod") || v=""
     if [ -z "$v" ]; then
-        printf 'install.sh: no go line in %s/wt/go.mod\n' "$LOCAL_AI_SRC" >&2
+        printf 'install.sh: no go line in %s/go.mod\n' "$LOCAL_AI_SRC" >&2
         return 1
     fi
     printf '%s\n' "$v"
@@ -271,7 +271,7 @@ fetch_go() {
     mv "$LOCAL_AI_GOTMP/extract" "$tc" || die "cannot move the Go toolchain to $tc"
 }
 
-# ensure_go -> go on PATH at least the version wt/go.mod requires. A go on PATH that is new enough
+# ensure_go -> go on PATH at least the version go.mod requires. A go on PATH that is new enough
 # is used; otherwise the official toolchain lives beside the source tree (SRC-toolchain) and is put
 # first on PATH for this run only. Nothing is written to a profile or exported to the user's shell.
 ensure_go() {
@@ -338,7 +338,7 @@ report() {
     printf '  2. Import the model server'"'"'s token: on the model host run  wt-model token copy-to --url http://<host>:8787 <this machine>\n'
     printf '     (add --remote-wt %s/wt: ssh'"'"'s non-login PATH on this machine may not include %s)\n' "$LOCAL_AI_PREFIX" "$LOCAL_AI_PREFIX"
     printf '     or copy the host'"'"'s token file to ~/.config/agent-wt/remote-model-server.token (mode 0600).\n'
-    printf '     Guide: https://github.com/ohanaverse/local-ai-setup/blob/%s/docs/guides/13-deployment-use-cases.md\n' "$LOCAL_AI_REF"
+    printf '     Guide: https://github.com/ohanaverse/wt/blob/%s/docs/guides/13-deployment-use-cases.md\n' "$LOCAL_AI_REF"
 }
 
 # abs_path P -> P made absolute against the current directory, trailing slashes dropped.

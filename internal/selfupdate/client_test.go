@@ -54,7 +54,7 @@ func TestClientCheckCompares(t *testing.T) {
 	if code != 0 || err != nil || !strings.Contains(c.out.String(), "Up to date") {
 		t.Fatalf("equal: %d %v %q", code, err, c.out.String())
 	}
-	if len(c.fetched) != 1 || c.fetched[0] != "https://api.github.com/repos/ohanaverse/local-ai-setup/commits/main" || len(c.calls) != 0 {
+	if len(c.fetched) != 1 || c.fetched[0] != "https://api.github.com/repos/ohanaverse/wt/commits/main" || len(c.calls) != 0 {
 		t.Errorf("fetched %q calls %q", c.fetched, c.calls)
 	}
 	c = &client{commit: shaA, body: shaB}
@@ -118,7 +118,7 @@ func TestClientUpdateDownloadsAsksThenRuns(t *testing.T) {
 	if code != 0 || err != nil {
 		t.Fatalf("%d %v", code, err)
 	}
-	url := "https://raw.githubusercontent.com/ohanaverse/local-ai-setup/v1.0/install.sh"
+	url := "https://raw.githubusercontent.com/ohanaverse/wt/v1.0/install.sh"
 	if len(c.fetched) != 1 || c.fetched[0] != url {
 		t.Errorf("fetched %q", c.fetched)
 	}

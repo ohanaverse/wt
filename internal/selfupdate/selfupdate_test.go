@@ -43,16 +43,16 @@ func (f *fake) env() Env {
 }
 
 func checkout() *fake {
-	return &fake{files: map[string]bool{"/r/bin/update/wt": true, "/r/Makefile": false}, tty: true}
+	return &fake{files: map[string]bool{"/r/scripts/update/wt": true, "/r/Makefile": false}, tty: true}
 }
 
 // TestCheckoutScriptNeedsScriptAndMakefile proves CheckoutScript is true only
-// for a root with an executable bin/update/wt and a Makefile, and false (no
+// for a root with an executable scripts/update/wt and a Makefile, and false (no
 // panic) for an empty root, a missing one, a non-executable script and a nil
 // Stat. Why: a tarball build stamps no root, and a moved checkout leaves a stale one.
 func TestCheckoutScriptNeedsScriptAndMakefile(t *testing.T) {
 	f := checkout()
-	if s, ok := CheckoutScript("/r", f.env()); !ok || s != "/r/bin/update/wt" {
+	if s, ok := CheckoutScript("/r", f.env()); !ok || s != "/r/scripts/update/wt" {
 		t.Errorf("good root = %q, %v", s, ok)
 	}
 	for _, root := range []string{"", "/missing"} {
@@ -60,7 +60,7 @@ func TestCheckoutScriptNeedsScriptAndMakefile(t *testing.T) {
 			t.Errorf("root %q: ok", root)
 		}
 	}
-	f.files["/r/bin/update/wt"] = false
+	f.files["/r/scripts/update/wt"] = false
 	if _, ok := CheckoutScript("/r", f.env()); ok {
 		t.Error("a non-executable script: ok")
 	}
@@ -68,14 +68,14 @@ func TestCheckoutScriptNeedsScriptAndMakefile(t *testing.T) {
 		t.Error("a nil Stat: ok")
 	}
 	delete(f.files, "/r/Makefile")
-	f.files["/r/bin/update/wt"] = true
+	f.files["/r/scripts/update/wt"] = true
 	if _, ok := CheckoutScript("/r", f.env()); ok {
 		t.Error("no Makefile: ok")
 	}
 }
 
 // TestCheckRunsOnlyTheScriptAndMapsStatuses proves --check runs
-// bin/update/wt --check and nothing else, and maps the trailer and exit code:
+// scripts/update/wt --check and nothing else, and maps the trailer and exit code:
 // current and stale exit 0, failed 2, a manual step 3. Why: a check must
 // change nothing and say whether an update is waiting.
 func TestCheckRunsOnlyTheScriptAndMapsStatuses(t *testing.T) {
@@ -100,7 +100,7 @@ func TestCheckRunsOnlyTheScriptAndMapsStatuses(t *testing.T) {
 			if code != c.code {
 				t.Fatalf("code = %d (%v), want %d", code, err, c.code)
 			}
-			if len(f.calls) != 1 || f.calls[0] != "/r/bin/update/wt --check" || f.dirs[0] != "/r" {
+			if len(f.calls) != 1 || f.calls[0] != "/r/scripts/update/wt --check" || f.dirs[0] != "/r" {
 				t.Errorf("calls = %q in %q", f.calls, f.dirs)
 			}
 			if len(f.asked) != 0 {

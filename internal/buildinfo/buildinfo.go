@@ -4,7 +4,7 @@
 // rather than a made-up number.
 package buildinfo
 
-// Stamped at build time (wt/Makefile LDFLAGS), e.g.
+// Stamped at build time (Makefile LDFLAGS), e.g.
 //
 //	-X github.com/ohanaverse/wt/internal/buildinfo.Version=v1-3-gabc1234
 var (
@@ -17,7 +17,7 @@ var (
 	// Built is the UTC build date, YYYY-MM-DD.
 	Built string
 	// RepoRoot is the checkout the binary was built in, stamped only by
-	// `make install` / `install-all` (wt/Makefile's build target); empty for
+	// `make install` / `install-all` (Makefile's build target); empty for
 	// a client build (`make install-client`, install.sh), which updates
 	// through install.sh.
 	RepoRoot string

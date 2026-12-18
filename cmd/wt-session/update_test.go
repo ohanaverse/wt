@@ -80,7 +80,7 @@ func TestUpdateCheckReportsAndRunsOnlyTheScript(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Up to date: v1") {
 		t.Fatalf("out %q err %v", out, err)
 	}
-	if len(calls) != 1 || calls[0] != "/r/bin/update/wt --check" {
+	if len(calls) != 1 || calls[0] != "/r/scripts/update/wt --check" {
 		t.Errorf("calls = %q", calls)
 	}
 }

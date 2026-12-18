@@ -24,7 +24,7 @@ in place (rewriting a running ad-hoc-signed executable can get it killed on
 macOS, and fails on Linux). It never runs `git pull`: the checkout is updated
 by you, so `git pull` it first for newer commits.
 
-`--check` runs the checkout's `bin/update/wt --check` and nothing else. Its
+`--check` runs the checkout's `scripts/update/wt --check` and nothing else. Its
 `[update:wt] <status> — <detail>` line maps to: `current` prints
 `Up to date: ...` (exit 0), `stale` prints `Update available: ...` (exit 0),
 `failed` exits 2, and a manual step (`manual`, `not-installed`, script exit 3)
@@ -59,7 +59,7 @@ wt: note: a running wt-model serve keeps the old build until 'wt-model restart'
 
 A binary with no usable checkout (a client built by `install.sh` or
 `make install-client`, which records none; a moved or deleted checkout: no
-executable `bin/update/wt` and no `Makefile` at the stamped root) updates
+executable `scripts/update/wt` and no `Makefile` at the stamped root) updates
 through the installer instead. When the build recorded a checkout that is no
 longer usable, `wt update` first says so on stderr:
 
@@ -77,7 +77,7 @@ build.
 was installed from (stamped by `install.sh`), else `HEAD`. A ref may hold only
 letters, digits and `. _ / -`, no `..`, and not start with `-` or `/`; anything
 else is exit 1 before any network call. The installer is
-`https://raw.githubusercontent.com/ohanaverse/local-ai-setup/<ref>/install.sh`;
+`https://raw.githubusercontent.com/ohanaverse/wt/<ref>/install.sh`;
 `LOCAL_AI_INSTALL_URL` replaces it (tests, a mirror; `file://` works), the way
 `LOCAL_AI_TARBALL_URL` replaces install.sh's own download.
 
@@ -105,7 +105,7 @@ else is exit 1 before any network call. The installer is
   says so and names the checkout.
 - **`--check`:** compares this build's stamped commit with the ref's head, read
   from an unauthenticated `GET` of
-  `https://api.github.com/repos/ohanaverse/local-ai-setup/commits/<ref>` with
+  `https://api.github.com/repos/ohanaverse/wt/commits/<ref>` with
   `Accept: application/vnd.github.sha` (`LOCAL_AI_HEAD_URL` replaces the URL).
   The first 12 characters decide: equal prints `Up to date: <sha>`, different
   prints `Update available: installed <sha> → <sha>`. **Both exit 0**: a script

@@ -1,6 +1,6 @@
 // Package selfupdate updates wt and wt-model on a machine that has the repo
 // checkout the binaries were built from. The update is `make -C <root>
-// install-all`; the check is the checkout's own `bin/update/wt --check`. The
+// install-all`; the check is the checkout's own `scripts/update/wt --check`. The
 // package runs no git, rebuilds nothing itself and holds no package state:
 // every side effect goes through an Env of per-call funcs, so a test (and a
 // later install path for a machine with no checkout) swaps them one by one.
@@ -75,7 +75,7 @@ func (e Env) isExec(path string) bool {
 	return e.Stat != nil && e.Stat(path)
 }
 
-// CheckoutScript returns <root>/bin/update/wt and true when root names a
+// CheckoutScript returns <root>/scripts/update/wt and true when root names a
 // checkout this package can update from: the script exists and is
 // executable and <root>/Makefile exists. An empty or missing root, or a nil
 // Stat, is false; it never panics.
@@ -83,7 +83,7 @@ func CheckoutScript(root string, env Env) (script string, ok bool) {
 	if root == "" || env.Stat == nil {
 		return "", false
 	}
-	script = filepath.Join(root, "bin", "update", "wt")
+	script = filepath.Join(root, "scripts", "update", "wt")
 	if !env.isExec(script) || !env.Stat(filepath.Join(root, "Makefile")) {
 		return "", false
 	}

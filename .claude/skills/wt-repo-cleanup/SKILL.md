@@ -9,7 +9,7 @@ A thin wrapper over the `wt` CLI. `wt` classifies and removes; this skill reads 
 
 ## Requirements
 
-- `wt` on `PATH` **with the `worktrees` subcommand.** Check: `wt worktrees --help` must print the list's own help. An older `wt` falls through to the launcher's top-level help ("Launch AI coding agents in a chosen worktree..."). Then stop and tell the user to install the current `wt` (`make install` in the local-ai-setup repo, or `curl -fsSL https://raw.githubusercontent.com/ohanaverse/local-ai-setup/HEAD/install.sh | bash` on a machine without the repo).
+- `wt` on `PATH` **with the `worktrees` subcommand.** Check: `wt worktrees --help` must print the list's own help. An older `wt` falls through to the launcher's top-level help ("Launch AI coding agents in a chosen worktree..."). Then stop and tell the user to install the current `wt` (`make install` in the wt repo, or `curl -fsSL https://raw.githubusercontent.com/ohanaverse/wt/HEAD/install.sh | bash` on a machine without the repo).
 - PR lookups use `gh` for a github.com `origin` and the server's REST API for a Gitea or Forgejo one (a private repository needs a git credential, or `WT_GITEA_TOKEN` with `WT_GITEA_URL`). `gh` is optional. Without a lookup (`gh` missing or signed out, offline, the API refusing) the JSON's `gh` is `unavailable` and rows carry reason `pr_unknown` (`?` in the `PR#` column): a merged PR is part of the proof, so no origin branch is proven and other rows read at best `less_sure`. A host that does not answer reads as `unavailable` too. A repo whose `origin` is clearly neither GitHub nor Gitea is exempt for local rows, but its origin rows read `not_checked` and are never removable.
 
 ## Flow
@@ -73,7 +73,7 @@ Bringing the default branch up to date with origin, and the old discard/stash/re
 
 | Problem | What to do |
 |---|---|
-| `wt worktrees --help` shows the launcher help | Old `wt`; install the current one (`make install` in the local-ai-setup repo, or on a machine without the repo run the `install.sh` at the repo root with bash, as guide 13's "Install the wt client without the repo" shows). |
+| `wt worktrees --help` shows the launcher help | Old `wt`; install the current one (`make install` in the wt repo, or on a machine without the repo run the `install.sh` at the repo root with bash, as guide 13's "Install the wt client without the repo" shows). |
 | `notes` says the registry could not be read; `wt remove` refuses | wt will not remove while it cannot read its model registry; relay the note (`wt-model model init` seeds it). |
 | Origin rows `less_sure`, reason `pr_unknown` or `not_checked` | GitHub: install `gh` and run `gh auth login`. Gitea: check the server answers and set a git credential for the host, or `WT_GITEA_TOKEN` with `WT_GITEA_URL`. An origin on neither never proves its branches. |
 | A new branch reads `less_sure`, reason `fresh_branch` | Younger than `--min-age` (default 10m), so never proven merged. Wait, or ask the user before lowering it (`--min-age 1m` at the lowest). |

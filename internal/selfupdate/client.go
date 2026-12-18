@@ -19,8 +19,8 @@ import (
 // LOCAL_AI_HEAD_URL replace them (tests, mirrors), the way install.sh's
 // LOCAL_AI_TARBALL_URL replaces its download URL.
 const (
-	installURLFmt = "https://raw.githubusercontent.com/ohanaverse/local-ai-setup/%s/install.sh"
-	headURLFmt    = "https://api.github.com/repos/ohanaverse/local-ai-setup/commits/%s"
+	installURLFmt = "https://raw.githubusercontent.com/ohanaverse/wt/%s/install.sh"
+	headURLFmt    = "https://api.github.com/repos/ohanaverse/wt/commits/%s"
 	maxBody       = 8 << 20
 	shortLen      = 12
 )
