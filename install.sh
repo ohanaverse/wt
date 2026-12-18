@@ -138,6 +138,8 @@ fetch_source() {
 
     printf 'Downloading %s\n' "$url"
     curl -fsSL --retry 3 -o "$tarball" "$url" < /dev/null || die "download failed: $url"
+    # curl --retry can exit 0 with no file (a missing file:// URL), so the file must exist and be non-empty.
+    [ -s "$tarball" ] || die "download failed: $url"
     learn_commit "$tarball"
     mkdir "$extract" || die "cannot create $extract"
     tar -xzf "$tarball" -C "$extract" --strip-components=1 < /dev/null \
@@ -238,7 +240,9 @@ fetch_go() {
 
     printf 'Downloading Go %s for %s/%s from %s\n' "$need" "$OS" "$ARCH" "$base"
     curl -fsSL --retry 3 -o "$LOCAL_AI_GOTMP/$file" "$base/$file" < /dev/null || die "Go download failed: $base/$file"
+    [ -s "$LOCAL_AI_GOTMP/$file" ] || die "Go download failed: $base/$file"
     curl -fsSL --retry 3 -o "$LOCAL_AI_GOTMP/$file.sha256" "$base/$file.sha256" < /dev/null || die "Go checksum download failed: $base/$file.sha256"
+    [ -s "$LOCAL_AI_GOTMP/$file.sha256" ] || die "Go checksum download failed: $base/$file.sha256"
     # The .sha256 file is the bare hex digest (a "digest  name" line is accepted too).
     want=$(awk '{print tolower($1); exit}' "$LOCAL_AI_GOTMP/$file.sha256") || want=""
     case "$want" in
