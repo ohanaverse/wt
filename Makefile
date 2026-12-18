@@ -240,7 +240,7 @@ go-format-check: ## Fail if any Go file is not gofmt-clean
 	fi
 
 # The goroutine-sensitive packages, for the one-P pass. This variable is the
-# list's one home: `make single-p`, test-all and bin/go-test-sharded (through
+# list's one home: `make single-p`, test-all and scripts/go-test-sharded (through
 # print-single-p-pkgs) all read it. TestEveryGoroutineWaitingPackageIsInTheSingleP
 # in internal/gitenv enforces it: a package whose tests start a goroutine,
 # call time.Sleep or receive from time.After must be here, or the test fails.

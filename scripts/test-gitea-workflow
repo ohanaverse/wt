@@ -5,7 +5,7 @@
 # a 30-minute timeout, triggers on pull_request (opened, synchronize, reopened), push to main and
 # workflow_dispatch and never on pull_request_target, uses no external action, runs
 # `scripts/pre-pr </dev/null`, checks that gofmt resolves, guards the Go version against go.mod, mentions the job token only
-# as an env entry, and that .github/workflows holds no workflow any more.
+# as an env entry, has no uv in it (the gate is Go-only), and that .github/workflows holds no workflow any more.
 #
 # Usage:
 #   test-gitea-workflow [--root DIR]   # DIR defaults to the repo root derived from this script

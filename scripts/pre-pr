@@ -1,17 +1,18 @@
 #!/bin/bash
 # pre-pr — the merge gate: everything the repo checks, run locally in a CI-like environment.
 #
-# Gitea Actions (.gitea/workflows/pre-pr.yml) runs this as the required check (runner setup:
-# the runner setup guide, outside this repo). Run it locally before pushing a PR. It checks
-# what `make test-all` checks (lint, the install and workflow tests, the sharded-runner
-# tests, Go build/vet/tests and the GOMAXPROCS=1 pass), then `make check` (format and
-# shell lint), then scripts/check-config-dirs-untouched.
+# Gitea Actions runs it (.gitea/workflows/pre-pr.yml) when a runner is set up for this
+# repository; by hand it is `make pre-pr`, the same command, so run it before pushing a PR.
+# It checks what `make test-all` checks (lint, the install and workflow tests, the
+# sharded-runner tests, Go build/vet/tests and the GOMAXPROCS=1 pass), then `make check`
+# (lint and the shell and Go format checks), then scripts/check-config-dirs-untouched.
 #
 # By default the work is laid out for wall time: the static half (lint, the install and
 # workflow tests, the sharded-runner tests) and the Go half (build, vet, then the tests
 # through scripts/go-test-sharded, which splits the slow packages into shards and runs
-# the multi-P and one-P passes together) run at the same time. `--serial` runs plain `make test-all` instead, one stage after another
-# and unsharded: use it to compare, or when a sharded failure needs ruling out.
+# the multi-P and one-P passes together) run at the same time. `--serial` runs plain
+# `make test-all` instead, one stage after another and unsharded: use it to compare, or
+# when a sharded failure needs ruling out.
 #
 # The last check only means something on a machine that never ran wt,
 # which a developer machine is not. So everything runs with HOME
@@ -125,8 +126,7 @@ fast_gate() {
     # launches cannot leave a half running with its scratch HOME deleted.
     static_pid="" go_pid=""
     trap 'kill_tree "$static_pid"; kill_tree "$go_pid"; exit 130' INT TERM
-    # check-links joins here once the docs links are fixed (Task 6)
-    async "$logs/static.log" bash -c 'make lint-shell lint-skills && make test-install-skills && make test-install-client && make test-install-sh && make test-gitea-workflow && make test-go-sharded'
+    async "$logs/static.log" bash -c 'make lint && make test-install-skills && make test-install-client && make test-install-sh && make test-gitea-workflow && make test-go-sharded'
     static_pid=$async_pid
     async "$logs/go.log" bash -c 'go build ./... && go vet ./... && scripts/go-test-sharded'
     go_pid=$async_pid
@@ -153,7 +153,6 @@ if [ "$serial" = 1 ]; then
 else
     fast_gate
 fi
-# make check (lint + formats) replaces this once the docs links are fixed (Task 6)
-step "format checks (shell and Go)" make format-check go-format-check
+step "make check (lint, shell and Go format checks)" make check
 step "tests left the real config directories alone" scripts/check-config-dirs-untouched
 echo "pre-pr: all green"
