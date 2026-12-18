@@ -2,9 +2,8 @@
 
 `internal/profiles` overlays agent-specific tweaks onto a launch, resolved
 from the same agent × model location/provider/id `wt` already computes
-(`config.Route`/`config.ResolveLocation`). See
-`docs/superpowers/specs/2026-09-24-wt-agent-profiles-design.md` (monorepo
-root) for the full design; this page is the operator-facing reference.
+(`config.Route`/`config.ResolveLocation`). This page is the operator-facing
+reference.
 
 This page covers **automatic profiles**: unnamed entries wt applies to a
 single-model launch that matches them. A **slot profile** is a different
@@ -273,10 +272,8 @@ config_content = { compaction = { auto = true, prune = false, reserved = 10000 }
   applies profile env to the launched process before the wrapper runs, and
   with little-coder that process is little-coder itself — so
   `LITTLE_CODER_PERMISSION_MODE` is that binary's own knob for its shell
-  whitelist (`accept-all` skips the gate entirely; a deliberate,
-  spec-approved trade-off —
-  `docs/superpowers/specs/2026-09-25-pi-local-accept-all-design.md`,
-  monorepo root).
+  whitelist (`accept-all` skips the gate entirely; a deliberate trade-off
+  for local models).
 - **claude — thinking, attribution + permission mode.** `MAX_THINKING_TOKENS=4096` stops a
   small model from over-deliberating instead of acting;
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` keeps background requests

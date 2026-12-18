@@ -1,6 +1,6 @@
 # wt agent drivers and routes
 
-Internals reference for `wt/`, reached from [`wt/CLAUDE.md`](../../CLAUDE.md). Backticked paths are relative to `wt/` unless they start with `../`.
+Internals reference for this repository, reached from [`CLAUDE.md`](../../CLAUDE.md). Backticked paths are relative to the repository root.
 
 ## Agents (Go)
 
@@ -42,7 +42,7 @@ There is no pre-launch ollama check: `internal/ollamacheck` was deleted with Tas
 New driver: see the `wt-adding-a-wt-agent` skill.
 
 
-## Detail moved from wt/CLAUDE.md
+## Detail moved from CLAUDE.md
 
 The full text of rules that [internal/agents/CLAUDE.md](../../internal/agents/CLAUDE.md) now keeps as one-line summaries.
 

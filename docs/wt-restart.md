@@ -142,5 +142,3 @@ short the wait for the new server that follows.
   tried; the error prints the same check and by-hand bootstrap.
 - **The server refuses the token before the restart.** A note says it started
   before the token file changed; the restart makes it read the new one.
-
-Design: [the token lifecycle design](../../docs/superpowers/specs/2026-11-30-wt-model-token-lifecycle-design.md).

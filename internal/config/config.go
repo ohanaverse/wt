@@ -533,7 +533,7 @@ func (m Model) PricingUpdated() (time.Time, bool) {
 }
 
 // ModelArtifact is one side of a model's weights: a Hugging Face repo, or a
-// directory the user produced (bin/mlx-quantize). The other keys a fetch
+// directory the user produced (for example an mlx-lm quantization). The other keys a fetch
 // table can hold (files, quantizations) are not decoded.
 type ModelArtifact struct {
 	Repo      string `toml:"repo,omitempty"`
@@ -790,8 +790,7 @@ type Config struct {
 	// ModelServerState); it round-trips through every save like LaunchTable.
 	ModelServerTable *ModelServerState `toml:"model-server,omitempty"`
 	// wt decides which local models are running from the live inventory
-	// (internal/localmodels), never from a stored flag. See
-	// docs/superpowers/specs/2026-09-20-wt-live-resolution-design.md.
+	// (internal/localmodels), never from a stored flag.
 }
 
 // Dir returns the base config directory (~/.config/agent-wt, or

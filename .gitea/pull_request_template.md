@@ -8,7 +8,7 @@
 
 ## Touches the gate?
 
-<!-- `.gitea/`, `bin/pre-pr`, `bin/go-test-sharded`, the root `Makefile` or `bin/test-gitea-workflow`: yes/no, and if yes why and what changed. The owner reads those diffs before merging. -->
+<!-- `.gitea/`, `scripts/pre-pr`, `scripts/go-test-sharded`, `scripts/test-gitea-workflow` or the `Makefile`: yes/no, and if yes why and what changed. The maintainer reads those diffs before merging. -->
 
 ## Test evidence
 

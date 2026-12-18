@@ -1,4 +1,4 @@
-# Profiles — notes for `wt/internal/profiles`
+# Profiles — notes for `internal/profiles`
 
 Opt-in overlays from `profiles.toml` (`profiles.Resolve`; the text comes from the model server, `GET /control/v1/profiles`, cached in `~/.config/agent-wt/profiles-cache.json`, and only in native or unset mode from `~/.config/agent-wt/profiles.toml`; the host's copy is `~/.config/wt-model/profiles.toml`, edited by `wt-model profile`), applied on both launch paths and by `wt smoke`; operator reference [docs/wt-agents/profiles.md](../../docs/wt-agents/profiles.md).
 

@@ -25,7 +25,7 @@
 #   - wt/cmd/wt-session/litellm_proxy_test.go (Go)
 #   - wt/cmd/wt-model/litellm_sync_test.go (Go)
 #   - wt/internal/config/model_artifact_test.go (Go)
-#   - llmbench/tests/test_registry.py (Python; reads id/family/provider_id/
+#   - llmbench's registry test (Python; reads id/family/provider_id/
 #     model_name/location/fetch/draft only; ignores [[aliases]])
 #
 # The point of this file is that changing a field here without updating

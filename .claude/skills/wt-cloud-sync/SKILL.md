@@ -28,7 +28,7 @@ never 2 to 5: run `wt-model cloud-sync`; that exit 1 is not the parser case.
   removes entries the page no longer lists and `ollama rm`s their tags, and
   `ollama rm`s pulled cloud tags that have no entry.
 
-Full reference, for anything not covered here: `wt/docs/wt-cloud-sync.md`.
+Full reference, for anything not covered here: `docs/wt-cloud-sync.md`.
 
 ## Rules that hold throughout
 
@@ -147,7 +147,7 @@ Full reference, for anything not covered here: `wt/docs/wt-cloud-sync.md`.
      it and running the sync again does not either: either OpenRouter's
      entry for that model is incomplete, or its list has a shape wt does
      not read yet; the second is a code change in
-     `wt/internal/cloudsync/timeofday.go` (`parseSchedule`), with the new
+     `internal/cloudsync/timeofday.go` (`parseSchedule`), with the new
      shape added to `TestParseOpenRouterTimeOfDayShapes`, and is done only
      when the user asks for it. Tell the user; do not edit the model's
      price by hand to "match" the list.
@@ -320,7 +320,7 @@ The error names the check that failed and where the page was saved:
 that does not parse is copied there too, and the message still says
 `could not parse ollama.com/pricing`.) If the line is instead `ollama:
 the raw HTML could not be saved: <why>`, there is no file: ask the user for
-a saved copy of the page and work from that. Work from `wt/`.
+a saved copy of the page and work from that. Work from the repository root.
 
 1. Open the saved HTML and find the pricing table.
 2. Change **only** `internal/cloudsync/pricingpage.go`: `ParsePricing`, and

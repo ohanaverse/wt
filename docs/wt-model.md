@@ -326,7 +326,7 @@ directory of that name is in the working directory, a `note:` on stderr says
 what it was registered as and how to register the directory instead
 (`./out/Big-4bit`). A `./` or `../` path is stored as the absolute path it
 names from the directory the command ran in, so the row means the same
-directory to llmbench, which runs from `llmbench/`. A `~` path is stored as
+directory to llmbench, which runs from its own directory. A `~` path is stored as
 typed. The id is
 `mlx_lm_server/<target>+draft-<draft>`, from the last segment of each; when
 that would not be a usable id (a directory name with a space in it), the add
@@ -355,7 +355,7 @@ can enumerate it; its family, tags and prices are edited like any model's,
 and the tab's form does not create one.
 
 A pairing row's `RUNNING` is not proof that this pairing is the one being
-served ([#299](https://github.com/ohanaverse/local-ai-setup/issues/299), open).
+served (a known, open limit).
 The server lists the Hugging Face repo or path it serves, never a pairing's
 name, and nothing records which target and draft a running `mlx_lm.server`
 was started with:
@@ -557,7 +557,7 @@ needs `--force-in-use`, exit 3 without it) and ROUTED (`yes`, `no`, or `?` when 
 pair is not set or the database cannot be read). A **REDIRECT** column
 (`-> alias/new`) appears only while some alias is a redirect; a redirect's
 TARGETS are its target alias's. `--json` prints one
-document, [alias-list.sample.json](../../docs/contracts/alias-list.sample.json),
+document, [alias-list.sample.json](contracts/alias-list.sample.json),
 with `null` for an unknown `sessions` or `routed` (and for a `context` no window can be worked out for, such as a target the registry cannot use; a target stating no window reads the 262144 default), and for
 `redirect_to` on an ordinary alias. `context_source` (`set`, the alias's own
 override; `derived`, the smallest of stated target windows; `default`, an
@@ -650,7 +650,7 @@ the override note warns). A legend line explains each mark the table uses. A
 scores-file problem is one `wt-model: note: scores: ...` line on stderr, and an
 alias the registry cannot use (a target that names no model) gets the warning
 `alias list` prints. `--json` prints one document,
-[alias-show.sample.json](../../docs/contracts/alias-show.sample.json):
+[alias-show.sample.json](contracts/alias-show.sample.json):
 `alias` holds `id`, `redirect_to`, `context` and `context_source` (as `alias
 list --json`), and `targets`, each with `order`, `model`, `known` (false for a
 target the registry has no model for: every other value is then `null`),
@@ -733,7 +733,7 @@ be loaded is the registry's own error, a missing approval is `approval
 missing: ...; nothing was changed` (exit 3, below), and the window re-check
 inside the write ends `the window changed since the check; nothing was
 changed, rerun`. A sample file:
-[alias-apply.sample.toml](../../docs/contracts/alias-apply.sample.toml).
+[alias-apply.sample.toml](contracts/alias-apply.sample.toml).
 
 ```toml
 [[aliases]]
@@ -867,7 +867,7 @@ add nor remove them). Run `make install`, then run `wt-model restart` before
 the first `alias set` (it reloads the job itself when the plist's arguments
 changed, which a `kickstart` alone would not pick up). Install the server and the clients together: a client
 refuses a server whose wire schema differs from its own, in either direction
-(`wt/CHANGELOG.md`, the scores cutover moved it to 3).
+(`CHANGELOG.md`, the scores cutover moved it to 3).
 
 An alias with no live target has no rows: LiteLLM answers its unknown-model
 error. The warning `alias/<x> has no live target` is said once, by the write
@@ -902,7 +902,7 @@ wt-model identity suggest [--json]
 ```
 
 The catalog is the shipped one (embedded in `wt-model`, mirrored for readers at
-[`docs/contracts/identity-catalog.toml`](../../docs/contracts/identity-catalog.toml);
+[`docs/contracts/identity-catalog.toml`](contracts/identity-catalog.toml);
 it is code, not config, and `wt-model` never edits it) merged with your overlay,
 `identity.toml` in the wt-model home (`~/.config/wt-model/identity.toml`;
 `XDG_CONFIG_HOME` moves it, like the rest of the home). With no config home
@@ -920,7 +920,7 @@ registry rows the catalog lists for it) and `SOURCE` (`shipped`, `overlay`, or
 `--json` it prints one document (`schema`, `catalog_version`, `overlay`,
 `identities[]` with every row, `evidence`, `checked_on`, `source`, and
 `notes[]`; every key is always written), pinned by
-[`identity-list.sample.json`](../../docs/contracts/identity-list.sample.json).
+[`identity-list.sample.json`](contracts/identity-list.sample.json).
 An empty catalog prints one line saying so.
 
 **`resolve`** looks up one row and prints its `identity_name` and
@@ -961,7 +961,7 @@ out. It applies nothing: check
 a row against its model card, then record it with `add`. `--json` prints
 `{schema, suggestions[], notes[]}` (`provider_id`, `model_name`, and
 `identity_name`, empty for no proposal), pinned by
-[`identity-suggest.sample.json`](../../docs/contracts/identity-suggest.sample.json).
+[`identity-suggest.sample.json`](contracts/identity-suggest.sample.json).
 Exit 0 when the report was printed.
 
 A problem found while reading the catalog is one `wt-model: note: identity: ...`
@@ -1012,7 +1012,7 @@ evidence, or without a date in it, is dropped with a note.
 
 The two `model list --json` keys are described under
 [`wt-model model list`](#wt-model-model-list---json), pinned by
-[`model-list.sample.json`](../../docs/contracts/model-list.sample.json).
+[`model-list.sample.json`](contracts/model-list.sample.json).
 
 Illustrative example (the identities are made up; your catalog differs, and
 `list` shows it):
@@ -1732,7 +1732,7 @@ Exit codes:
 - A `[[providers]]` row wt has no default for (a cloud provider other than
   openrouter, a gateway of your own).
 - A model served from a directory of your own, `[models.fetch] local_path =
-  "…"` (the `bin/mlx-quantize` workflow). wt keeps the key, shows the path, and
+  "…"` (for example a quantization you made with mlx-lm). wt keeps the key, shows the path, and
   takes the model's presence from a stat of it.
 - `[[families]]` display names. wt reads only each model's `family`.
 - The two sides of an mlx_lm_server pairing that is already registered: no

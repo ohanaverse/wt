@@ -60,7 +60,7 @@ another) at login; macOS only, and a plist wt did not write (no wt marker
 comment) is never overwritten. The tab shows the plan and asks `Apply this
 plan? [y/N]` (default no) before anything is written. The LiteLLM proxy
 itself is a separate concern: the tab only checks it and offers narrow
-actions on its plist ([guide 14](../../docs/guides/14-litellm-install-and-configuration.md)).
+actions on its plist ([LiteLLM setup](litellm-setup.md)).
 
 The plan refuses a listen address that is not loopback (`127.0.0.1`,
 `localhost` or `::1`): `listen address <addr> is not loopback; use
@@ -380,7 +380,7 @@ Three things to know before you demote:
 
 The commands and the step-by-step runbook are in
 [wt-model.md](wt-model.md#runbook-host-token-and-demoting-default-853) and
-[13-deployment-use-cases.md](../../docs/guides/13-deployment-use-cases.md).
+[deployment.md](deployment.md).
 
 A client sends the token as `Authorization: Bearer TOKEN`. The gateway also
 accepts it as `x-api-key: TOKEN`; when an `Authorization: Bearer` header is
@@ -554,7 +554,7 @@ reader resolves it — the key is never printed, only masked.
 - `wt-model litellm list` shows where each route lives, in its `STORE`
   column: `file` for a `config.yaml` row, `db` for a wt route in the
   database (`--json`: a `"store"` field per row,
-  [`litellm-cli.sample.json`](../../docs/contracts/litellm-cli.sample.json)).
+  [`litellm-cli.sample.json`](contracts/litellm-cli.sample.json)).
   The `OWNER` column says `wt` or `hand-written`. When the database cannot be
   listed (the proxy is down, say), one `wt-model: warning: database routes
   not listed (…)` line on stderr says so and the `config.yaml` rows are still
@@ -1704,10 +1704,8 @@ No record at all (no server running) is silent: there is nothing to ask.
 ## Wire contract
 
 The request and response shapes are pinned by
-[`docs/contracts/model-api.sample.json`](../../docs/contracts/model-api.sample.json),
+[`docs/contracts/model-api.sample.json`](contracts/model-api.sample.json),
 held by the `internal/modelapi` tests; its `usage` member is the answer of
 `GET /control/v1/usage` (`modelapi.UsageReport`), and the same report's two
 CLI documents are `usage-report.sample.json` and
 `usage-report.unavailable.sample.json` ([wt-usage.md](wt-usage.md#--json)).
-Design:
-[the session-split design](../../docs/superpowers/specs/2026-11-15-wt-model-session-split-design.md).

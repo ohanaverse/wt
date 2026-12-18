@@ -247,8 +247,9 @@ type RefusalError = modelmode.RefusalError
 // short name).
 func reason(fact, wayOut string) string { return modelmode.Reason(fact, wayOut) }
 
-// guide14 is the LiteLLM guide a missing master key points at.
-const guide14 = "docs/guides/14-litellm-install-and-configuration.md"
+// litellmSetupPage is the LiteLLM setup page the LiteLLM refusals and notes
+// point at.
+const litellmSetupPage = "docs/litellm-setup.md"
 
 // DefaultLiteLLMPort is the proxy's port when its plist names none.
 const DefaultLiteLLMPort = 4000
@@ -551,7 +552,7 @@ func planLocal(st State, want Desired) (Plan, error) {
 				Detail: "set wt-model's LiteLLM pair" + where + ": url " + url + ", key as entered (not shown)"}
 		default:
 			reasons = append(reasons, reason("wt-model's LiteLLM pair is not set and no LITELLM_MASTER_KEY was found in "+orNone(st.LiteLLMPlist.Path),
-				"enter the LiteLLM master key, or set up LiteLLM as "+guide14+" describes"))
+				"enter the LiteLLM master key, or set up LiteLLM as "+litellmSetupPage+" describes"))
 		}
 	}
 
@@ -774,11 +775,11 @@ func planLiteLLMCreate(st State) (*LiteLLMSpec, []Step, []string, []string) {
 		reasons = append(reasons, reason("the LiteLLM plist path is not known", "set HOME"))
 	case lp.Present:
 		reasons = append(reasons, reason(lp.Path+" already exists, and wt creates a LiteLLM plist only when none exists",
-			"use the plist's master key or generate a new one for it instead ("+guide14+")"))
+			"use the plist's master key or generate a new one for it instead ("+litellmSetupPage+")"))
 	}
 	if inst.Binary == "" {
 		reasons = append(reasons, reason("no litellm binary was found (in ~/.local/bin, /opt/homebrew/bin, /usr/local/bin or on PATH), and wt never installs LiteLLM",
-			"install it as "+guide14+" describes, then check again"))
+			"install it as "+litellmSetupPage+" describes, then check again"))
 	}
 	switch {
 	case !inst.ListenerChecked || inst.Port != DefaultLiteLLMPort:
@@ -786,11 +787,11 @@ func planLiteLLMCreate(st State) (*LiteLLMSpec, []Step, []string, []string) {
 	case inst.ListenerPID != 0:
 		reasons = append(reasons, reason(fmt.Sprintf("port %d is in use by pid %d (a LiteLLM run by hand or under another label?), so a new LaunchAgent could not listen there",
 			DefaultLiteLLMPort, inst.ListenerPID),
-			"stop that process, or keep it and enter its master key instead ("+guide14+")"))
+			"stop that process, or keep it and enter its master key instead ("+litellmSetupPage+")"))
 	}
 	if !inst.ConfigExists {
 		reasons = append(reasons, reason("LiteLLM's config.yaml "+orNone(inst.ConfigPath)+" does not exist, and wt never writes a first one",
-			"create it as "+guide14+" describes, then check again"))
+			"create it as "+litellmSetupPage+" describes, then check again"))
 	}
 	if len(reasons) > 0 {
 		return nil, nil, nil, reasons
@@ -815,9 +816,9 @@ func planLiteLLMCreate(st State) (*LiteLLMSpec, []Step, []string, []string) {
 			"/health/liveliness, then check that the new job is what listens on port " + strconv.Itoa(spec.Port) + " and that it accepts the new master key"},
 	}
 	notes := []string{
-		"the new LiteLLM plist leaves out DATABASE_URL, the UI login and provider keys: add them as " + guide14 +
+		"the new LiteLLM plist leaves out DATABASE_URL, the UI login and provider keys: add them as " + litellmSetupPage +
 			" describes (spend tracking and the admin UI need DATABASE_URL)",
-		"the new LITELLM_SALT_KEY must never change once LiteLLM stores credentials with it: keep a copy of the plist (" + guide14 + ")",
+		"the new LITELLM_SALT_KEY must never change once LiteLLM stores credentials with it: keep a copy of the plist (" + litellmSetupPage + ")",
 	}
 	return &spec, steps, notes, nil
 }
@@ -832,14 +833,14 @@ func planLiteLLMRotate(st State) ([]Step, []string, []string) {
 	switch {
 	case !lp.Present:
 		reasons = append(reasons, reason("there is no LiteLLM plist at "+path+", so there is no master key to replace",
-			"create one, or set up LiteLLM as "+guide14+" describes"))
+			"create one, or set up LiteLLM as "+litellmSetupPage+" describes"))
 	case lp.Binary:
 		reasons = append(reasons, reason(path+" is a binary property list, which wt does not edit",
-			"convert it with `plutil -convert xml1 "+path+"`, then check again ("+guide14+")"))
+			"convert it with `plutil -convert xml1 "+path+"`, then check again ("+litellmSetupPage+")"))
 	case lp.Err != "":
-		reasons = append(reasons, reason(path+" cannot be read as an XML plist", "fix it as "+guide14+" describes, then check again"))
+		reasons = append(reasons, reason(path+" cannot be read as an XML plist", "fix it as "+litellmSetupPage+" describes, then check again"))
 	case !lp.HasMasterKey:
-		reasons = append(reasons, reason(path+" has no LITELLM_MASTER_KEY to replace", "add one as "+guide14+" describes"))
+		reasons = append(reasons, reason(path+" has no LITELLM_MASTER_KEY to replace", "add one as "+litellmSetupPage+" describes"))
 	case lp.JobChecked && !lp.JobLoaded:
 		// The reload unloads the running job and bootstraps the edited plist;
 		// with no job loaded there is no running LiteLLM to move to the new
@@ -850,7 +851,7 @@ func planLiteLLMRotate(st State) ([]Step, []string, []string) {
 		// LiteLLM encrypts stored provider credentials with the master key
 		// when no salt key is set: a new one would leave them undecryptable.
 		reasons = append(reasons, reason(path+" sets DATABASE_URL but no LITELLM_SALT_KEY, and LiteLLM falls back to the master key when no salt key is set (see its documentation), so a new master key could make its stored credentials unreadable",
-			"first set LITELLM_SALT_KEY to the current master key's value, or confirm the database holds no stored credentials; see "+guide14+"#6-generate-the-keys-file-mode"))
+			"first set LITELLM_SALT_KEY to the current master key's value, or confirm the database holds no stored credentials; see "+litellmSetupPage+"#6-generate-the-keys-file-mode"))
 	}
 	if len(reasons) > 0 {
 		return nil, nil, reasons

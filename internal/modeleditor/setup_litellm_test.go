@@ -58,7 +58,7 @@ var (
 // rules: create only with no plist and LiteLLM installed, rotate only for a
 // readable XML plist with a key that is not the salt-refusal case, use only
 // when the plist has a key; each option the state rules out is not offered,
-// and why (naming guide 14 where it helps) is shown in a dim line instead.
+// and why (naming the LiteLLM setup page where it helps) is shown in a dim line instead.
 func TestSetupTabMasterKeyMenuOffersOnlyWhatTheStateAllows(t *testing.T) {
 	noBinary := installable()
 	noBinary.LiteLLMInstall.Binary = ""
@@ -79,13 +79,13 @@ func TestSetupTabMasterKeyMenuOffersOnlyWhatTheStateAllows(t *testing.T) {
 		reasons []string
 	}{
 		{"absent and installed", installable(), []string{optCreate}, []string{optUse, optRotate}, nil},
-		{"absent, no binary", noBinary, nil, []string{optCreate, optUse, optRotate}, []string{"litellm binary", "14-litellm"}},
-		{"absent, no config.yaml", noConfig, nil, []string{optCreate}, []string{"config.yaml", "14-litellm"}},
-		{"absent, port taken", portBusy, nil, []string{optCreate}, []string{"port 4000", "pid 777", "14-litellm"}},
+		{"absent, no binary", noBinary, nil, []string{optCreate, optUse, optRotate}, []string{"litellm binary", "litellm-setup.md"}},
+		{"absent, no config.yaml", noConfig, nil, []string{optCreate}, []string{"config.yaml", "litellm-setup.md"}},
+		{"absent, port taken", portBusy, nil, []string{optCreate}, []string{"port 4000", "pid 777", "litellm-setup.md"}},
 		{"present with key and salt", litellmLocalState(xmlPlist()), []string{optUse, optRotate}, []string{optCreate}, nil},
-		{"database without salt", litellmLocalState(noSalt), []string{optUse}, []string{optRotate, optCreate}, []string{"LITELLM_SALT_KEY", "14-litellm"}},
-		{"binary plist", litellmLocalState(binary), nil, []string{optUse, optRotate, optCreate}, []string{"plutil", "14-litellm"}},
-		{"unreadable plist", litellmLocalState(unreadable), nil, []string{optUse, optRotate, optCreate}, []string{"cannot be read", "14-litellm"}},
+		{"database without salt", litellmLocalState(noSalt), []string{optUse}, []string{optRotate, optCreate}, []string{"LITELLM_SALT_KEY", "litellm-setup.md"}},
+		{"binary plist", litellmLocalState(binary), nil, []string{optUse, optRotate, optCreate}, []string{"plutil", "litellm-setup.md"}},
+		{"unreadable plist", litellmLocalState(unreadable), nil, []string{optUse, optRotate, optCreate}, []string{"cannot be read", "litellm-setup.md"}},
 	}
 	for _, c := range cases {
 		sm := &setupMachine{states: []modelsetup.State{c.st}}

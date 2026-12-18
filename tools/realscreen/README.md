@@ -23,7 +23,7 @@ A line that fits in a wider terminal is a bug here.
 ```bash
 # A scratch repository with one linked worktree, a throwaway binary.
 D=$(mktemp -d)
-go build -o "$D/wt" ./cmd/wt-session            # from wt/
+go build -o "$D/wt" ./cmd/wt-session            # from the repository root
 R=$(mktemp -d)
 git -C "$R" init -q -b main
 git -C "$R" -c user.name=T -c user.email=t@example.com commit -q --allow-empty -m init

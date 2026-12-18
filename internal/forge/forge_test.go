@@ -12,13 +12,13 @@ import (
 
 func TestParse(t *testing.T) {
 	for url, want := range map[string]string{
-		"https://github.com/o/r.git":                       "https|github.com|o|r",
-		"https://gitea.example.ts.net:3000/ohanaverse/local-ai-setup": "https|gitea.example.ts.net:3000|ohanaverse|local-ai-setup",
-		"http://user@git.lan/o/r/":                         "http|git.lan|o|r",
-		"ssh://git@git.lan:2222/o/r.git":                   "ssh|git.lan|o|r",
-		"git@git.lan:o/r.git":                              "ssh|git.lan|o|r",
-		"/srv/git/repo.git":                                "",
-		"https://git.lan/onlyone":                          "",
+		"https://github.com/o/r.git":                      "https|github.com|o|r",
+		"https://gitea.example.ts.net:3000/ohanaverse/wt": "https|gitea.example.ts.net:3000|ohanaverse|wt",
+		"http://user@git.lan/o/r/":                        "http|git.lan|o|r",
+		"ssh://git@git.lan:2222/o/r.git":                  "ssh|git.lan|o|r",
+		"git@git.lan:o/r.git":                             "ssh|git.lan|o|r",
+		"/srv/git/repo.git":                               "",
+		"https://git.lan/onlyone":                         "",
 	} {
 		s, h, o, r, ok := parse(url)
 		got := ""

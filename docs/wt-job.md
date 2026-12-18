@@ -28,7 +28,7 @@ one prints nothing more, the result line says it.
 | Flag | Meaning |
 |---|---|
 | `--cancel` | Ask the server to cancel the job, then poll it (every half second, up to 30 seconds) until it is succeeded, failed or cancelled, with `wt: cancelling job ID — STATE (STEP)` on stderr whenever the state changes. Ctrl+C stops the wait; the cancel was already sent. |
-| `--json` | Print `{"version": 1, "job": {…}}` (the server's job status) or, when the command fails, `{"version": 1, "error": {"message": …, "code": …}}`, one document on stdout with the same exit code and no error line on stderr. Shape: [job.sample.json](../../docs/contracts/job.sample.json). |
+| `--json` | Print `{"version": 1, "job": {…}}` (the server's job status) or, when the command fails, `{"version": 1, "error": {"message": …, "code": …}}`, one document on stdout with the same exit code and no error line on stderr. Shape: [job.sample.json](contracts/job.sample.json). |
 
 ## Exit codes
 
@@ -55,5 +55,3 @@ and with `--cancel` as
 - **A cancel that did not finish within 30 seconds** exits 2 and says the
   cancel was sent: the job may still be stopping. `wt job ID` shows where it
   is.
-
-Design: [the session-split design](../../docs/superpowers/specs/2026-11-15-wt-model-session-split-design.md).

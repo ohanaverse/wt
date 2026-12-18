@@ -8,7 +8,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// scoresFixture is the scores file's contract at the monorepo root: the file
+// scoresFixture is the scores file's contract in docs/contracts: the file
 // modeltiers' writer must reproduce from its test fixtures (the writer, which
 // the stack's last PR flips, checks its output against it in its own tests).
 // wt reads the same file here, so a renamed or retyped key in what a scorer

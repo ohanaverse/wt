@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// writtenFixture is the writer's contract fixture at the monorepo root: one
+// writtenFixture is the writer's contract fixture in docs/contracts: one
 // registry in the exact form tomli-w gives it. It holds no comments, because
 // tomli-w writes none, so what it is for is recorded here and in its readers:
 // TestWrittenFixtureIsAFixedPoint below asserts wt's writer reproduces the
-// same bytes, and llmbench/tests/test_registry.py and internal/config's
+// same bytes, and llmbench's registry test and internal/config's
 // TestTypedReaderLoadsTheWrittenFixture assert their readers load them.
 const writtenFixture = "../../docs/contracts/registry.written.sample.toml"
 

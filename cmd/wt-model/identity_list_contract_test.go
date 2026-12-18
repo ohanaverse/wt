@@ -10,7 +10,7 @@ import (
 )
 
 // identityListFixture is `wt-model identity list --json`'s contract fixture
-// at the monorepo root (style guide J3): one document in the shape the
+// in docs/contracts (style guide J3): one document in the shape the
 // command prints, with a shipped identity carrying a supersedes name and a
 // build, one the overlay extended (shipped+overlay), and one note.
 const identityListFixture = "../../docs/contracts/identity-list.sample.json"

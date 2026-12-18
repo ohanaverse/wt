@@ -1,4 +1,4 @@
-# Cloud sync — notes for `wt/internal/cloudsync`
+# Cloud sync — notes for `internal/cloudsync`
 
 `internal/cloudsync` decides what a sync changes (no I/O, no clock); `cmd/wt-model/cloudsync*.go` owns fetches, the ollama CLI, the confirmation, the one registry write, the route sync and exit codes; `cloud-sync` under `wt` is a pointer stub (`cmd/wt-session/moved.go`, exit 1). Behavior: [docs/wt-cloud-sync.md](../../docs/wt-cloud-sync.md); operator procedure (parser repair after exit 3): the `wt-cloud-sync` skill. **Change the page and the skill with the behavior** — both quote its messages.
 

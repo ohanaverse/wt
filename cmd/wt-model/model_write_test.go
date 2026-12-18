@@ -552,9 +552,9 @@ func TestModelAddAPairing(t *testing.T) {
 		t.Errorf("add with padded arguments = %q\nwant %q", out2.String(), want)
 	}
 	// A ./ or ../ side is the directory it names from here, written out in
-	// full. The registry is read by llmbench from llmbench/ and by wt from
+	// full. The registry is read by llmbench from its own directory and by wt from
 	// anywhere, so a relative local_path would be a different directory for
-	// each reader, and the printed command would fail from llmbench/.
+	// each reader, and the printed command would fail from llmbench's directory.
 	work := filepath.Join(t.TempDir(), "work")
 	if err := os.MkdirAll(filepath.Join(work, "quant", "Big-4bit"), 0o755); err != nil {
 		t.Fatal(err)

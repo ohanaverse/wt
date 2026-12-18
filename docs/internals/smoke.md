@@ -1,6 +1,6 @@
 # wt smoke
 
-Internals reference for `wt/`, reached from [`wt/CLAUDE.md`](../../CLAUDE.md). Backticked paths are relative to `wt/` unless they start with `../`.
+Internals reference for this repository, reached from [`CLAUDE.md`](../../CLAUDE.md). Backticked paths are relative to the repository root.
 
 ## Smoke test (`wt smoke`)
 

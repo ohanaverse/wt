@@ -1,4 +1,4 @@
-# Smoke test — notes for `wt/internal/smoke`
+# Smoke test — notes for `internal/smoke`
 
 `wt smoke [model-id]` runs a one-shot prompt through every agent eligible for one model, built like a real launch (`agents.BuildLaunchCmdGateway`), and reports PASS/FAIL/SKIP ([docs/wt-smoke.md](../../docs/wt-smoke.md)). Each row runs in its own temporary git repo unless `--cwd` (standing in a repository root that warns and proceeds, terminal or not); permission checks are off (yolo forced on except codex) and the directory is not a sandbox (#193). A model fallback is FAIL; the default prompt never contains its sentinel verbatim. `--subscription` is the only way to smoke a Claude subscription model (#597): a walk without an id drops those rows and reports each as a SKIP row (an all-subscription walk is exit 1 instead), a named one without the flag is exit 1, and a named one with it runs claude only, after the subscription guard. `--tools` is the tool-call check (a nonce planted in the row's directory, read with a tool) and `--hops N` chains N dependent reads; both are exclusive with `--prompt` and `--cwd`, and their combination is validated before the model is resolved.
 

@@ -1,4 +1,4 @@
-# Worktree — notes for `wt/internal/worktree`
+# Worktree — notes for `internal/worktree`
 
 `internal/worktree` handles enumeration (`Enumerate`) and creation (`Resolve` then `Plan.Ensure` for `-W`; the picker's new-worktree, bare-branch and remote-only rows bind a `Plan` at the pick and their launch gate ensures it at the commit point, `internal/tui/launchgate.go`'s `launchCreation`, so a declined gate creates nothing). Every function takes `dir` (repo root) first for testability.
 

@@ -13,8 +13,8 @@ import (
 	"github.com/ohanaverse/wt/internal/scorestest"
 )
 
-// aliasShowFixture is `wt-model alias show --json`'s contract fixture at the
-// monorepo root (style guide J3).
+// aliasShowFixture is `wt-model alias show --json`'s contract fixture in
+// docs/contracts (style guide J3).
 const aliasShowFixture = "../../docs/contracts/alias-show.sample.json"
 
 // aliasShowRegistry is aliasRegistry plus a priced, stamped model and alias

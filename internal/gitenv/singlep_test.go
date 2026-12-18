@@ -99,8 +99,8 @@ func isTimeSel(fun ast.Expr, name string) bool {
 
 // TestEveryGoroutineWaitingPackageIsInTheSingleP fails for a package
 // whose tests start a goroutine, call time.Sleep or receive from time.After
-// and that is not in SINGLE_P_PKGS (wt/Makefile), the list `make single-p`
-// and bin/go-test-sharded run on GOMAXPROCS=1. A test that waits on a
+// and that is not in SINGLE_P_PKGS (Makefile), the list `make single-p`
+// and scripts/go-test-sharded run on GOMAXPROCS=1. A test that waits on a
 // goroutine can pass on many Ps and hang on one; the pass only helps if the
 // package is in it. .Wait() and sync.Mutex are deliberately not scanned: they
 // match nearly every package and say little. The list stays an allow-list:

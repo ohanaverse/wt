@@ -1,7 +1,6 @@
 # Draft identity assignments for the stage-1 seed catalog.
 #
 # Produced 2026-11-29 during the design of the scoring file and identity catalog
-# (docs/superpowers/specs/2026-11-29-scoring-file-and-identity-catalog-design.md)
 # by reading the live tiers.toml, the registry listing and the models.dev snapshot.
 # It is INPUT to the seed task, not the catalog: family and name are proposals
 # (confidence says how sure), `old_canonical` is the models.dev key modeltiers uses

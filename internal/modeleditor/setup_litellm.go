@@ -14,8 +14,8 @@ import (
 	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
-// guide14Path is the LiteLLM guide the menu's reasons point at.
-const guide14Path = "docs/guides/14-litellm-install-and-configuration.md"
+// litellmSetupPage is the LiteLLM setup page the menu's reasons point at.
+const litellmSetupPage = "docs/litellm-setup.md"
 
 // menuOption is one choice of the LiteLLM key menu.
 type menuOption struct {
@@ -48,13 +48,13 @@ func setupLiteLLMMenu(s modelsetup.State, probeSkipped bool) (opts []menuOption,
 	switch {
 	case !p.Present:
 	case p.Binary:
-		reasons = append(reasons, "a new key is not offered: "+where+" is a binary property list; run `plutil -convert xml1 "+where+"`, then press r ("+guide14Path+")")
+		reasons = append(reasons, "a new key is not offered: "+where+" is a binary property list; run `plutil -convert xml1 "+where+"`, then press r ("+litellmSetupPage+")")
 	case p.Err != "":
-		reasons = append(reasons, "a new key is not offered: "+where+" cannot be read as an XML plist ("+guide14Path+")")
+		reasons = append(reasons, "a new key is not offered: "+where+" cannot be read as an XML plist ("+litellmSetupPage+")")
 	case !p.HasMasterKey:
-		reasons = append(reasons, "a new key is not offered: "+where+" has no LITELLM_MASTER_KEY to replace ("+guide14Path+")")
+		reasons = append(reasons, "a new key is not offered: "+where+" has no LITELLM_MASTER_KEY to replace ("+litellmSetupPage+")")
 	case p.HasDatabaseURL && !p.HasSaltKey:
-		reasons = append(reasons, "a new key is not offered: "+where+" sets DATABASE_URL but no LITELLM_SALT_KEY, so a new master key could make LiteLLM's stored credentials unreadable; first set LITELLM_SALT_KEY to the current master key ("+guide14Path+")")
+		reasons = append(reasons, "a new key is not offered: "+where+" sets DATABASE_URL but no LITELLM_SALT_KEY, so a new master key could make LiteLLM's stored credentials unreadable; first set LITELLM_SALT_KEY to the current master key ("+litellmSetupPage+")")
 	default:
 		opts = append(opts, menuOption{modelsetup.LiteLLMRotateKey, "generate a new key"})
 	}
@@ -86,7 +86,7 @@ func setupLiteLLMMenu(s modelsetup.State, probeSkipped bool) (opts []menuOption,
 	if len(why) == 0 {
 		return append(opts, menuOption{modelsetup.LiteLLMCreate, "create the LiteLLM agent"}), reasons
 	}
-	return opts, append(reasons, "create is not offered: "+strings.Join(why, "; ")+" ("+guide14Path+")")
+	return opts, append(reasons, "create is not offered: "+strings.Join(why, "; ")+" ("+litellmSetupPage+")")
 }
 
 func orNoneWord(s string) string {

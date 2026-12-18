@@ -196,7 +196,7 @@ wt-model sends the proxy's process one SIGTERM, waits up to 3 minutes for a
 request in flight to finish, and has launchd start it again; ` + "`launchctl\nkickstart -k`" + ` would kill that request after 5 seconds. It then waits up to
 30 seconds for the proxy at the pair's url to answer (the wt-model home,
 else the legacy [litellm] table; with no url it is not waited for). It reads
-no registry. bin/update/litellm runs it after an upgrade.
+no registry, so an update script can run it after an upgrade.
 
 Exit codes:
   0  restarted

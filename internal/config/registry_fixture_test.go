@@ -11,7 +11,7 @@ import (
 // TestLoadRegistryMatchesSharedFixture guards wt's registry.toml decoding
 // against every schema variant the registry holds. The fixture at
 // docs/contracts/registry.sample.toml is read by this test and by
-// llmbench/tests/test_registry.py — a schema change that one reader misses
+// llmbench's registry test — a schema change that one reader misses
 // fails here instead of wt silently dropping a provider or a price.
 func TestLoadRegistryMatchesSharedFixture(t *testing.T) {
 	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
@@ -206,7 +206,7 @@ func TestRegistryFixtureCost(t *testing.T) {
 // always in the catalog, with no stored flag to say so. If it were not, a
 // native agent's own model would drop out of its picker and a launch would
 // fail on model resolution. The fixture (docs/contracts/registry.sample.toml)
-// is read by this test and by llmbench/tests/test_registry.py.
+// is read by this test and by llmbench's registry test.
 func TestRegistryFixtureNativeExposure(t *testing.T) {
 	t.Setenv("WT_REGISTRY", "../../docs/contracts/registry.sample.toml")
 
@@ -282,8 +282,7 @@ func TestRegistryFixtureProviderLocationInheritance(t *testing.T) {
 	}
 }
 
-// TestRegistryFixtureTimePrices pins the time-windowed pricing rows
-// (docs/superpowers/specs/2026-09-28-ollama-catalog-sync-design.md) that
+// TestRegistryFixtureTimePrices pins the time-windowed pricing rows that
 // `wt-model cloud-sync` writes under [models.cost]. This pins the decode: a registry
 // holding them loads and each window and price comes back as written
 // (ModelCost.PriceAt, which applies them, is pinned in price_at_test.go).

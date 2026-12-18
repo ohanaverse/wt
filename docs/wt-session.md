@@ -62,7 +62,7 @@ On a machine that only runs sessions, the session's copy of the server's
 token is `~/.config/agent-wt/remote-model-server.token` (same content, mode
 0600), and `wt-model serve` on the server machine keeps reading its own
 `~/.config/wt-model/server.token`; the layouts are in
-[../../docs/guides/13-deployment-use-cases.md](../../docs/guides/13-deployment-use-cases.md).
+[deployment.md](deployment.md).
 
 A token is never shown; a fingerprint (8 hex characters of a domain-separated
 SHA-256 of it) says whether two copies are the same. On the machine that runs
@@ -643,7 +643,7 @@ setup` for local) does, on your confirmation.
 - [wt-start-stop.md](wt-start-stop.md), [wt-job.md](wt-job.md),
   [wt-smoke.md](wt-smoke.md),
   [wt-usage.md](wt-usage.md), [wt-config.md](wt-config.md).
-- [../../docs/guides/00-config-map.md](../../docs/guides/00-config-map.md)
-  (who owns which file) and
-  [../../docs/guides/04-litellm-config.md](../../docs/guides/04-litellm-config.md)
+- [configuration.md](configuration.md) (who owns which file),
+  [deployment.md](deployment.md) (the layouts) and
+  [wt-agents/README.md](wt-agents/README.md#litellm-routes-are-wt-owned)
   (the proxy and its routes).

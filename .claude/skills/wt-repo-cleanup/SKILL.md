@@ -73,7 +73,7 @@ Bringing the default branch up to date with origin, and the old discard/stash/re
 
 | Problem | What to do |
 |---|---|
-| `wt worktrees --help` shows the launcher help | Old `wt`; install the current one (`make install` in the wt repo, or on a machine without the repo run the `install.sh` at the repo root with bash, as guide 13's "Install the wt client without the repo" shows). |
+| `wt worktrees --help` shows the launcher help | Old `wt`; install the current one (`make install` in the wt repo, or on a machine without the repo run `curl -fsSL https://raw.githubusercontent.com/ohanaverse/wt/HEAD/install.sh | bash`). |
 | `notes` says the registry could not be read; `wt remove` refuses | wt will not remove while it cannot read its model registry; relay the note (`wt-model model init` seeds it). |
 | Origin rows `less_sure`, reason `pr_unknown` or `not_checked` | GitHub: install `gh` and run `gh auth login`. Gitea: check the server answers and set a git credential for the host, or `WT_GITEA_TOKEN` with `WT_GITEA_URL`. An origin on neither never proves its branches. |
 | A new branch reads `less_sure`, reason `fresh_branch` | Younger than `--min-age` (default 10m), so never proven merged. Wait, or ask the user before lowering it (`--min-age 1m` at the lowest). |

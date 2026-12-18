@@ -7,7 +7,7 @@ import (
 )
 
 // TestTokensMatchTheModeltiersFunction pins Tokens to modeltiers' tokens.py:
-// the table is copied from modeltiers/tests/test_tokens.py, so the suggester
+// the table is copied from modeltiers' token tests, so the suggester
 // proposes exactly the matches modeltiers would make on the same names. A
 // drift here would make the two tools disagree about what a model is called.
 func TestTokensMatchTheModeltiersFunction(t *testing.T) {

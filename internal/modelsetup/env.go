@@ -761,7 +761,7 @@ func (realLiteLLM) ReadPlist(p string) (litellm.ProxyPlistInfo, error) {
 	return litellm.ReadProxyPlist(p)
 }
 
-// Binary finds the litellm binary: the install locations guide 14 and
+// Binary finds the litellm binary: the install locations the LiteLLM setup page and
 // Homebrew use, then PATH. It never runs it, and finds nothing in a test
 // binary so no test reads the developer's machine.
 func (realLiteLLM) Binary() (string, bool) {

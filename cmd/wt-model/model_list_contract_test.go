@@ -13,10 +13,10 @@ import (
 	"testing"
 )
 
-// modelListFixture is `wt-model model list --json`'s contract fixture at the
-// monorepo root: one document in the shape the command prints. modeltiers
+// modelListFixture is `wt-model model list --json`'s contract fixture in
+// docs/contracts: one document in the shape the command prints. modeltiers
 // reads its inventory from that command and from nothing else, and its tests
-// read this same file (modeltiers/tests/conftest.py, INVENTORY), so the tests
+// read this same file (modeltiers' test inventory), so the tests
 // below are what stops a renamed key here from passing both suites and then
 // failing the first real `modeltiers run`.
 const modelListFixture = "../../docs/contracts/model-list.sample.json"

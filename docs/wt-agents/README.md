@@ -84,13 +84,13 @@ what it prints:
 
 `wt-model litellm restart` makes this restart on its own: the same drain, then the
 wait for the proxy to answer again (up to 30s). It exits 1 when the restart
-fails or the proxy does not answer, and `bin/update/litellm` runs it after an
+fails or the proxy does not answer, and an update script can run it after an
 upgrade.
 
 The forced command is `launchctl kickstart -k
 gui/$(id -u)/local.litellm.proxy`: launchd sends SIGTERM and kills the proxy 5
 seconds later, cutting off any request still in flight. It is the manual
-restart for a proxy that is stuck, and what `bin/update/litellm` falls back to
+restart for a proxy that is stuck, and what an update script should fall back to
 with no wt-model on PATH that has `litellm restart`. A command set in
 `WT_LITELLM_RESTART_CMD` (legacy alias `MODELMAN_LITELLM_RESTART_CMD`) replaces
 all of the above: wt runs it as given, with a 30s limit, and neither looks up

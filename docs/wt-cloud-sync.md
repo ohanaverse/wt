@@ -19,7 +19,7 @@ and exits 1; it changes nothing and never exits 2 to 5. Run it where
 LiteLLM routes.
 
 An agent running the sync for you follows the `wt-cloud-sync` skill
-(`wt/.claude/skills/wt-cloud-sync/SKILL.md`), which is this page as a
+(`.claude/skills/wt-cloud-sync/SKILL.md`), which is this page as a
 procedure.
 
 ## The two flows
@@ -38,7 +38,7 @@ row keeps its window.
 
 Fetches `https://openrouter.ai/api/v1/models` and re-prices the registry's
 OpenRouter-priced models: the models whose `provider_id` is `openrouter`,
-and no other ([guide 02](../../docs/guides/02-providers-and-models.md)). A
+and no other. A
 model is matched on its `model_name`. A model of any other provider is never
 fetched for, changed or warned about, whatever its name is.
 
@@ -278,7 +278,7 @@ reasons:
 
 The last two refuse a model whether or not it is priced by time of day. The
 warning comes back on every run until OpenRouter's list or wt's parser
-(`wt/internal/cloudsync/timeofday.go`) changes; nothing in the registry
+(`internal/cloudsync/timeofday.go`) changes; nothing in the registry
 fixes it. Until then the model keeps what it had, which may be the price of
 whichever window an earlier sync ran in. When every OpenRouter-priced model
 is refused, nothing is stamped and the stale-pricing notice stays.
@@ -313,8 +313,7 @@ openrouter:   openrouter/acme--alpha-1: 1/0.1/4 -> 0.9/0.09/3.6
 openrouter:   openrouter/acme--alpha-1: 0.9/0.09/3.6 -> 1/0.1/4
 ```
 
-This is expected
-([#337](https://github.com/ohanaverse/local-ai-setup/issues/337)). Each
+This is expected. Each
 such update is applied like any other price update: the registry price is
 rewritten (the row is stamped in `pricing_updated_at`, as every matched
 model's is on every sync), and where LiteLLM is set up the model's route is
@@ -645,7 +644,7 @@ that does not parse is copied there too, and its message still says `could
 not parse ollama.com/pricing`. If the page cannot be saved, that line
 reads `ollama: the raw HTML could not be saved: <why>` instead: fetch the
 page again yourself, or pass a saved copy with `--html`. The repair is a
-code change to `wt/internal/cloudsync/pricingpage.go`; the `cloud-sync`
+code change to `internal/cloudsync/pricingpage.go`; the `cloud-sync`
 skill has the steps.
 
 **Exit 4** — `<n> of <m> ollama cloud entries would be removed — check the

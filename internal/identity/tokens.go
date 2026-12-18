@@ -5,7 +5,7 @@ import (
 )
 
 // dropTokens are pieces that say where or how a model is served, never which
-// model it is. It is the same list as modeltiers/src/modeltiers/tokens.py.
+// model it is. It is the same list as modeltiers' tokens.py.
 var dropTokens = map[string]bool{
 	"cloud": true, "free": true, "batch": true, "latest": true, "it": true,
 	"mlx": true, "4bit": true, "6bit": true, "8bit": true,

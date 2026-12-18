@@ -22,7 +22,7 @@ Read this before changing `wt-model cloud-sync`: the planners and parsers in `in
 - **Every line of a run keeps its flow prefix**, an ollama failure included: `ollamaFailure` reduces ollama's stderr (progress, cursor escapes) to its last line that says anything, and a failed pull or rm gets a second line saying what is left and what to run next.
 
 
-## Detail moved from wt/CLAUDE.md
+## Detail moved from CLAUDE.md
 
 The full text of rules that [internal/cloudsync/CLAUDE.md](../../internal/cloudsync/CLAUDE.md) now keeps as one-line summaries.
 

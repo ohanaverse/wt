@@ -1,4 +1,4 @@
-# Agents — notes for `wt/internal/agents`
+# Agents — notes for `internal/agents`
 
 Each agent registers a `Driver`; `BuildLaunchCmdGateway(agent, m, worktreePath, yolo, gw, models, extraArgs)` is the one launch constructor for both launch paths and `wt smoke` (its route is `agents.GatewayRoute(gw, m)`).
 

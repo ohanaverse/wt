@@ -147,16 +147,16 @@ same on both and never holds the database address or a key.
 ## `--json`
 
 One document, two-space indented, the shape of
-[`docs/contracts/usage-report.sample.json`](../../docs/contracts/usage-report.sample.json)
+[`docs/contracts/usage-report.sample.json`](contracts/usage-report.sample.json)
 (an answered report) and
-[`docs/contracts/usage-report.unavailable.sample.json`](../../docs/contracts/usage-report.unavailable.sample.json)
+[`docs/contracts/usage-report.unavailable.sample.json`](contracts/usage-report.unavailable.sample.json)
 (the same chains with zero counts, `"models": []`, `usage_status:
 "unavailable"` and a `usage_reason`). `wt usage --json` prints the server's
 answer and `wt-model usage --json` builds the same one, so both are checked
 against the same files. Both fixtures are held by `cmd/wt-model`'s
 `usage_contract_test.go`. The answered one is the same report as the `usage`
 member of
-[`docs/contracts/model-api.sample.json`](../../docs/contracts/model-api.sample.json)
+[`docs/contracts/model-api.sample.json`](contracts/model-api.sample.json)
 (two-space indented there, compact in the member; a test holds the two
 equal), the wire type `modelapi.UsageReport` of `GET /control/v1/usage`
 ([wt-model-server.md](wt-model-server.md#endpoints)).
@@ -340,7 +340,6 @@ nothing names `config.yaml`. It never quotes a value.
   right after a target was replaced; an `(ambiguous)` row is a registry where
   two targets of one alias share a route string.
 
-Guide: [07-usage-and-spend.md](../../docs/guides/07-usage-and-spend.md).
 `wt stats`, which printed launches and spend per model, is retired (a hidden
 stub that exits 1 and points here); this report replaces its spend half, and
 no command reports launches per model any more. The launch log

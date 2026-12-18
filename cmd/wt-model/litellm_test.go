@@ -433,7 +433,7 @@ func TestLitellmListReadsNoRegistry(t *testing.T) {
 // that was down is waited for too (the probe stub says nothing is listening),
 // one line on stdout when the proxy answers again, and an error naming the
 // cause when the restart command fails or the proxy never answers.
-// bin/update/litellm runs it after an upgrade in place of `launchctl
+// A LiteLLM update script runs it after an upgrade in place of `launchctl
 // kickstart -k`, which kills a request in flight after 5 seconds; a failure
 // that exited 0 would leave the updater reporting a proxy it never restarted.
 func TestLitellmRestartWaitsAndReports(t *testing.T) {
@@ -581,7 +581,7 @@ func TestLitellmRestartReadsOnlyTheProxyPair(t *testing.T) {
 
 // TestLitellmRestartNeedsNoRegistry runs `wt-model litellm restart` through
 // the real tree over a registry.toml that does not parse: the restart reads
-// only the proxy pair, never the registry, so bin/update/litellm can restart
+// only the proxy pair, never the registry, so an update script can restart
 // the proxy on a machine whose registry is broken. With a pair set the
 // restart still waits for the pair's url (a registry read would lose the
 // pair and skip the wait); with none it restarts unwaited.
@@ -653,7 +653,7 @@ func TestLitellmRestartNeedsNoRegistry(t *testing.T) {
 	})
 }
 
-// TestWtModelLitellmHelpListsRestart pins the line bin/update/litellm
+// TestWtModelLitellmHelpListsRestart pins the line a LiteLLM update script
 // feature-detects (`wt-model litellm --help | grep -Eq
 // '^[[:space:]]+restart[[:space:]]'`): without it the updater falls back to
 // launchctl kickstart -k, which cuts off a request in flight.

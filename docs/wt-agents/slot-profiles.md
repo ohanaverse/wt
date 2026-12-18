@@ -23,8 +23,7 @@ single-model launch they are process environment variables that an
 automatic profile's `env` may override; on a slot-profile launch they
 travel in `--settings`, and a profile may not set them.
 
-Design: `docs/superpowers/specs/2026-10-13-wt-slot-profiles-design.md`
-(monorepo root). Anthropic does not support routing Claude Code to
+Anthropic does not support routing Claude Code to
 non-Claude models through a gateway. Slot profiles, like every non-native wt
 launch of Claude Code, are outside that support.
 
@@ -522,7 +521,7 @@ sonnet = "alias/sonnet"         # an alias (a priority group of other models)
 haiku  = "alias/haiku"
 ```
 
-The four tiered groups of [guide 04, section 7](../../../docs/guides/04-litellm-config.md) (the subscription first, then pools of open models) fill the four slots of one profile the same way: `fable = "alias/claude-fable"`, `opus = "alias/claude-opus"`, `sonnet = "alias/claude-sonnet"`, `haiku = "alias/claude-haiku"`.
+Four tiered aliases, one per slot, each listing the subscription model first and then pools of open models ([`wt-model alias`](../wt-model.md#wt-model-alias)), fill the four slots of one profile the same way: `fable = "alias/claude-fable"`, `opus = "alias/claude-opus"`, `sonnet = "alias/claude-sonnet"`, `haiku = "alias/claude-haiku"`.
 
 > **Usage credits.** Depending on your plan and seat tier, the Fable row
 > (`claude-fable-5-2`), and other large models, may need usage credits or

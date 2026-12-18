@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// aliasListFixture is `wt-model alias list --json`'s contract fixture at the
-// monorepo root (style guide J3): one document in the shape the command
+// aliasListFixture is `wt-model alias list --json`'s contract fixture in
+// docs/contracts (style guide J3): one document in the shape the command
 // prints, with an alias whose window is stated, routed and in use, a redirect
 // to it (redirect_to set, the effective targets) and one over a target stating
 // no window, so it reads the 262144 default, not routed and unused, and one

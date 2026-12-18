@@ -1,6 +1,6 @@
 # wt Go tests: seams and isolation
 
-Internals reference for `wt/`, reached from [`wt/CLAUDE.md`](../../CLAUDE.md). Backticked paths are relative to `wt/` unless they start with `../`.
+Internals reference for this repository, reached from [`CLAUDE.md`](../../CLAUDE.md). Backticked paths are relative to the repository root.
 
 ## Go tests
 
@@ -43,17 +43,17 @@ go test ./...                        # all Go tests
 go test ./internal/worktree -v       # verbose, one package
 go test ./internal/agents -run TestOpenCodeOllamaPrefix -v   # one test
 go vet ./...                         # static analysis
-make check                           # shellcheck + shfmt check + go-format-check (gofmt -l gate `bin/pre-pr` runs); `make format` writes both
+make check                           # lint + shfmt check + go-format-check (the gofmt -l gate `scripts/pre-pr` runs); `make format` writes both
 ```
 
-From the monorepo root, `make test-all` runs the CI-equivalent sweep (root lint + llmbench + wt build/vet/test).
+`make test-all` runs the whole sweep one stage after another (lint, the install and workflow tests, the sharded-runner tests, build/vet/test and the one-P pass); `make pre-pr` runs the same checks as the gate.
 
 
 ## The import-graph ratchet
 
 `internal/depcheck/depcheck_test.go` shells out to `go list -deps -f '{{.ImportPath}}'` (non-test dependencies, exact import paths) for each session library package and `cmd/wt-model`, and skips with a message when `go` is not on PATH. It needs no network and touches no config home. It fails when a session library package links the admin set outside its allow-list entry, and also when an allow-listed edge is no longer linked ("remove it from the allow-list"), so the boundary only tightens. `TestEveryInternalPackageIsClassified` keeps its lists complete (every `internal/` package is a session library, banned or in `otherPackages`, and a renamed or deleted package fails), `closure` fails when `go list` does not return the target itself, and `TestRatchetReportsBothFailureBranches` feeds the pure `ratchetProblems` a synthetic closure. `TestAdminScreensStayOffTheSessionScreens` is the third rule: the closures of the editors and their shared leaf (`internal/sessioneditor`, `internal/modeleditor`, `internal/editorkit`) must not contain `internal/tui` (no allow-list; share styling through `themes`/`tuilayout`). The rules are in [packages.md](packages.md#package-graph-rules); `cmd/wt-session/boundary_test.go` is the complementary AST scan of host calls.
 
-## Detail moved from wt/CLAUDE.md
+## Detail moved from CLAUDE.md
 
 The full text of rules that [CLAUDE.md](../../CLAUDE.md) now keeps as one-line summaries.
 

@@ -619,7 +619,7 @@ evidence = "modeltiers resolved this row through the models.dev openrouter host 
 identity_name = "qwen3.8-flash-next"
 identity_family = "qwen3.8-flash-next"
 checked_on = "2026-11-29"
-evidence = "no registry row and no score on 2026-11-29; the draft names this row ahead of its registration; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29"
+evidence = "no registry row and no score on 2026-11-29; the draft names this row ahead of its registration; identity proposed in internal/identity/testdata/identity-seed-draft.toml; read 2026-11-29"
 
   [[identity.rows]]
   provider_id = "sushi"
@@ -630,7 +630,7 @@ evidence = "no registry row and no score on 2026-11-29; the draft names this row
 identity_name = "nex-n2.5-pro"
 identity_family = "nex-n2.5"
 checked_on = "2026-11-29"
-evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29; modeltiers' aliases.toml [[ignore]] reason: models.dev's OpenRouter row has no canonical id, no key exists for Nex N2.5 and no source scores it (checked 2026-10-12); moved 2026-11-29"
+evidence = "registered row with no score today; identity proposed in internal/identity/testdata/identity-seed-draft.toml; read 2026-11-29; modeltiers' aliases.toml [[ignore]] reason: models.dev's OpenRouter row has no canonical id, no key exists for Nex N2.5 and no source scores it (checked 2026-10-12); moved 2026-11-29"
 
   [[identity.rows]]
   provider_id = "openrouter"
@@ -640,7 +640,7 @@ evidence = "registered row with no score today; identity proposed in docs/superp
 identity_name = "clef"
 identity_family = "clef"
 checked_on = "2026-11-29"
-evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29; identity_family clef is a guess: there is no models.dev record, and the registry's catalog_name clef is all that is known"
+evidence = "registered row with no score today; identity proposed in internal/identity/testdata/identity-seed-draft.toml; read 2026-11-29; identity_family clef is a guess: there is no models.dev record, and the registry's catalog_name clef is all that is known"
 
   [[identity.rows]]
   provider_id = "ollama"
@@ -650,7 +650,7 @@ evidence = "registered row with no score today; identity proposed in docs/superp
 identity_name = "nemotron-3.5-bolt"
 identity_family = "nemotron-3.5"
 checked_on = "2026-11-29"
-evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29; identity_family nemotron-3.5 is a guess: the model is not in models.dev (which lists nemotron-3.5-lightning, -super-vl-120b-a12b and -content-safety), and :latest is a floating tag"
+evidence = "registered row with no score today; identity proposed in internal/identity/testdata/identity-seed-draft.toml; read 2026-11-29; identity_family nemotron-3.5 is a guess: the model is not in models.dev (which lists nemotron-3.5-lightning, -super-vl-120b-a12b and -content-safety), and :latest is a floating tag"
 
   [[identity.rows]]
   provider_id = "ollama"
@@ -660,7 +660,7 @@ evidence = "registered row with no score today; identity proposed in docs/superp
 identity_name = "inkling-2-mini"
 identity_family = "inkling-2"
 checked_on = "2026-11-29"
-evidence = "registered row with no score today; identity proposed in docs/superpowers/plans/2026-11-29-identity-seed-draft.toml; read 2026-11-29"
+evidence = "registered row with no score today; identity proposed in internal/identity/testdata/identity-seed-draft.toml; read 2026-11-29"
 
   [[identity.rows]]
   provider_id = "ollama"

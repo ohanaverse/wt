@@ -1,4 +1,4 @@
-# Captured 2026-11-29 from modeltiers/src/modeltiers/data/aliases.toml at 5b8e3b78: the inventory pairs only (no source ids, no epoch ignore). Evidence strings are verbatim. After PR3 splits aliases.toml this file is the record; do not re-capture.
+# Captured 2026-11-29 from modeltiers' aliases.toml at 5b8e3b78: the inventory pairs only (no source ids, no epoch ignore). Evidence strings are verbatim. After PR3 splits aliases.toml this file is the record; do not re-capture.
 
 [[alias]]
 canonical = "deepseek/deepseek-v4-pro-0813"

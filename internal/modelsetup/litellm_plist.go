@@ -25,7 +25,7 @@ func GenerateKey(rand func([]byte) error) (string, error) {
 	return "sk-" + hex.EncodeToString(b), nil
 }
 
-// GenerateSaltKey returns 64 raw hex characters (guide 14: `openssl rand -hex
+// GenerateSaltKey returns 64 raw hex characters (the LiteLLM setup page: `openssl rand -hex
 // 32`, no sk- prefix) from 32 bytes drawn only from rand; no value on error.
 func GenerateSaltKey(rand func([]byte) error) (string, error) {
 	b := make([]byte, 32)
@@ -57,11 +57,10 @@ func (s LiteLLMSpec) GoString() string { return s.String() }
 // RenderLiteLLMPlist renders the minimal LiteLLM LaunchAgent deterministically.
 // The keys appear only as values of their EnvironmentVariables entries.
 //
-// It is deliberately smaller than the plist in docs/guides/14-litellm-install-
-// and-configuration.md: no DATABASE_URL, UI_*, provider keys or MAX_* limits
+// It is deliberately smaller than the plist in docs/litellm-setup.md: no DATABASE_URL, UI_*, provider keys or MAX_* limits
 // (wt does not know them, and a proxy without a database still starts for
 // routing), no SoftResourceLimits.NumberOfFiles (a tuning the user can add),
-// and the environment order is PATH, master, salt rather than the guide's.
+// and the environment order is PATH, master, salt rather than the page's.
 // wt creates this only when no LiteLLM plist exists; it never edits the rest.
 func RenderLiteLLMPlist(s LiteLLMSpec) []byte {
 	var b strings.Builder
@@ -343,7 +342,7 @@ func checkLiteLLMSpec(s LiteLLMSpec) error {
 	} {
 		switch {
 		case f.v == "":
-			reasons = append(reasons, reason("the "+f.name+" for the LiteLLM plist is empty", "set it up as "+guide14+" describes"))
+			reasons = append(reasons, reason("the "+f.name+" for the LiteLLM plist is empty", "set it up as "+litellmSetupPage+" describes"))
 		case strings.ContainsAny(f.v, "\n\r") || !validXMLText(f.v):
 			reasons = append(reasons, reason("the "+f.name+" "+strconv.QuoteToASCII(f.v)+" holds a line break or a character a plist cannot carry",
 				"fix it, then check again"))

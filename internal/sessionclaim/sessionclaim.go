@@ -3,7 +3,7 @@
 // the person first. A claim
 // is one key=value file per wt process in <git-common-dir>/wt-sessions/<pid>;
 // `wt worktrees` reads the same files (the retired repo-cleanup bash script did
-// too). The format is a documented contract: docs/contracts/session-claims.md at the monorepo root.
+// too). The format is a documented contract: docs/contracts/session-claims.md.
 package sessionclaim
 
 import (

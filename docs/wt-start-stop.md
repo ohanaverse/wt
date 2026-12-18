@@ -125,8 +125,7 @@ is now what the model server's start and stop jobs do on its host.
   something else started — gets only its own missing route: that write
   removes no route and never replaces a hand-written row whose name is not
   a registry model id (one named like a registry id is adopted as wt's own
-  row, as `wt-model litellm sync` does — guide 04,
-  `docs/guides/04-litellm-config.md`, Gotchas). Stale routes are left to the
+  row, as `wt-model litellm sync` does). Stale routes are left to the
   next start, stop or `wt-model litellm sync`.
 - Cloud or unknown id: exits 1.
 

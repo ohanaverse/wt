@@ -134,7 +134,7 @@ func modelAddCmd(h *host) *cobra.Command {
 // absDotRelative makes one side of a pairing that is spelled relative to the
 // working directory (".", "..", "./x", "../x") the absolute path it names
 // from here. The registry is shared: llmbench resolves a relative local_path
-// against its own working directory — llmbench/ under
+// against its own working directory — its package directory under
 // `uv run --directory llmbench` — so a row holding "./x" would name a
 // different directory there than it did here, and the start command wt
 // prints would fail when run the documented way. A side spelled any other

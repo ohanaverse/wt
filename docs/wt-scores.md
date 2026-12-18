@@ -9,8 +9,8 @@ nothing but the scores.
 This page is the specification of the file for the author of a scorer.
 `modeltiers` is the scorer wt ships with (it writes the file in a run), but any
 program that writes this format works the same way. The parser is
-`wt/internal/scores`; the fixture
-[`docs/contracts/scores.sample.toml`](../../docs/contracts/scores.sample.toml)
+`internal/scores`; the fixture
+[`docs/contracts/scores.sample.toml`](contracts/scores.sample.toml)
 is the file modeltiers' writer must reproduce over its test fixtures (checked
 by the writer's tests once the stack's last PR flips it), and wt's tests read
 it, so the format cannot change in one place only.
@@ -198,7 +198,7 @@ untouched.
 2. Write `catalog_version` as the `version` of the identity catalog you joined
    against (`wt-model identity list --json` gives it as `catalog_version`; the
    shipped catalog is mirrored at
-   [`docs/contracts/identity-catalog.toml`](../../docs/contracts/identity-catalog.toml)).
+   [`docs/contracts/identity-catalog.toml`](contracts/identity-catalog.toml)).
 3. One `[[models]]` per identity, keyed by the catalog's `identity_name`. Add
    an entry with `display = "-"` for a model you know and chose not to score;
    leave out one you know nothing about.
@@ -260,4 +260,4 @@ rows = [
 chosen_row = "ollama/glm-5.3:cloud"
 ```
 
-The whole file: [`docs/contracts/scores.sample.toml`](../../docs/contracts/scores.sample.toml).
+The whole file: [`docs/contracts/scores.sample.toml`](contracts/scores.sample.toml).

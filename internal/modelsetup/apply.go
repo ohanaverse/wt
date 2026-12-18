@@ -614,7 +614,7 @@ func applyLiteLLMPlist(ctx context.Context, env Env, p Plan, s Step, run *applyR
 		return fmt.Errorf("ask launchd about %s: %w", litellm.ProxyLabel, err)
 	}
 	if job.Loaded {
-		return fmt.Errorf("launchd already runs %s from another plist, which wt does not replace; nothing was written (see %s)", litellm.ProxyLabel, guide14)
+		return fmt.Errorf("launchd already runs %s from another plist, which wt does not replace; nothing was written (see %s)", litellm.ProxyLabel, litellmSetupPage)
 	}
 	master, err := GenerateKey(env.Host.RandRead)
 	if err != nil {
@@ -715,7 +715,7 @@ func saltGuard(path string, data []byte) error {
 	_, salt := sc.vars["LITELLM_SALT_KEY"]
 	if db && !salt {
 		return fmt.Errorf("%s now sets DATABASE_URL but no LITELLM_SALT_KEY, so a new master key could make LiteLLM's stored credentials unreadable; "+
-			"first set LITELLM_SALT_KEY to the current master key's value (see %s); nothing was changed", path, guide14)
+			"first set LITELLM_SALT_KEY to the current master key's value (see %s); nothing was changed", path, litellmSetupPage)
 	}
 	return nil
 }

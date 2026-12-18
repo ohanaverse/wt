@@ -1,4 +1,4 @@
-# TUI — notes for `wt/internal/tui`
+# TUI — notes for `internal/tui`
 
 `internal/tui` is the Bubble Tea shell (`tea.WithAltScreen()`): worktree → agent+command → model picker → launch, plus catalog, starting, launching and replace-confirm screens (every model comes from the model server); a picker is skipped when its selection is resolved.
 

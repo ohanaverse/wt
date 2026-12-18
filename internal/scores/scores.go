@@ -4,7 +4,7 @@
 // routes on one.
 //
 // The file's format is the contract fixture docs/contracts/scores.sample.toml
-// at the monorepo root. Its entries are keyed by identity name (the identity
+// in docs/contracts. Its entries are keyed by identity name (the identity
 // catalog's canonical model name), not by a provider's row, so one entry
 // serves every registry row the catalog maps to that identity.
 //

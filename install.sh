@@ -342,7 +342,7 @@ report() {
     printf '  2. Import the model server'"'"'s token: on the model host run  wt-model token copy-to --url http://<host>:8787 <this machine>\n'
     printf '     (add --remote-wt %s/wt: ssh'"'"'s non-login PATH on this machine may not include %s)\n' "$LOCAL_AI_PREFIX" "$LOCAL_AI_PREFIX"
     printf '     or copy the host'"'"'s token file to ~/.config/agent-wt/remote-model-server.token (mode 0600).\n'
-    printf '     Guide: https://github.com/ohanaverse/wt/blob/%s/docs/guides/13-deployment-use-cases.md\n' "$LOCAL_AI_REF"
+    printf '     Guide: https://github.com/ohanaverse/wt/blob/%s/docs/deployment.md\n' "$LOCAL_AI_REF"
 }
 
 # abs_path P -> P made absolute against the current directory, trailing slashes dropped.

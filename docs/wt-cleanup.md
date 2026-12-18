@@ -174,7 +174,7 @@ repository.
 
 | Flag | Effect |
 |---|---|
-| `--json` | Machine-readable report: [cleanup-list.schema.json](../../docs/contracts/cleanup-list.schema.json), sample [cleanup-list.sample.json](../../docs/contracts/cleanup-list.sample.json). Its `notes` array holds the caveats the text header prints (a lowered `--min-age`, artifact protection off, no registry, unreadable rescue records: rescued originals then read as unique work); read it before acting on `rows`. |
+| `--json` | Machine-readable report: [cleanup-list.schema.json](contracts/cleanup-list.schema.json), sample [cleanup-list.sample.json](contracts/cleanup-list.sample.json). Its `notes` array holds the caveats the text header prints (a lowered `--min-age`, artifact protection off, no registry, unreadable rescue records: rescued originals then read as unique work); read it before acting on `rows`. |
 | `--no-fetch` | Skip the fetch (every remote, never prompting). A repository with no remote skips it anyway; the header says how it went, remote by remote. With the fetch skipped or failed no `origin` row can be proven. |
 | `--min-age <duration>` | A branch younger than this that sits at or behind the base is never proven merged (a brand-new branch looks merged). At least `1m` (less is a usage error, exit 1); a value below the default `10m` is named in the header. |
 | `--plain` | Text output on a terminal. |
@@ -211,7 +211,7 @@ the second, on the screen, is the action the screen lists.
 ── wt-tweaks ─────────────────────────────────────────────────────────────
  worktree  wt-tweaks
  branch    wt-tweaks
- path      /Users/user_name/github/ohanaverse/local-ai-setup/.worktrees/wt-tweaks
+ path      /Users/user_name/github/ohanaverse/wt/.worktrees/wt-tweaks
  PR        #590 open
  age       12 days
  Verdict   work — 2 commits and 3 files exist only here
@@ -220,7 +220,7 @@ the second, on the screen, is the action the screen lists.
    a1b2c3d4  wip: retry the fill
    b7cc0341  feat(wt): flat list order
  Uncommitted files (1)
-   M  wt/internal/tui/cleanup_list.go
+   M  internal/tui/cleanup_list.go
  Ignored files (1)
    .venv
 
@@ -393,7 +393,7 @@ every outcome and the same outcomes print again when wt exits.
 
 `wt worktrees --plain` and the terminal text end with a `Rescue records`
 block, and `--json` carries the same records as an additive `records` array
-([cleanup-list.schema.json](../../docs/contracts/cleanup-list.schema.json);
+([cleanup-list.schema.json](contracts/cleanup-list.schema.json);
 absent when there are none). Records are not rows: the row kinds are
 unchanged and the tick list does not show them (its header carries one note,
 `N rescue records, see wt worktrees --plain / wt remove --record`; a records
@@ -420,7 +420,7 @@ literally called `origin/<branch>` makes it ambiguous). An argument matching not
 two different targets, stops the run before anything is touched.
 
 `--json` prints one document,
-[remove-result.schema.json](../../docs/contracts/remove-result.schema.json)
+[remove-result.schema.json](contracts/remove-result.schema.json)
 (samples beside it), on failure too, a usage error (no arguments, an unknown
 flag) included: it prints the error document and exits 1. A bad flag is seen
 as a `--json` request only when `--json` comes before it. If stdout cannot be written (a closed pipe) the result
@@ -465,7 +465,7 @@ delete:
   moved since is `skipped_changed`; the ref is then read back, and one that
   exists again is not reported pruned.
 
-`--json` prints [remove-result.schema.json](../../docs/contracts/remove-result.schema.json)
+`--json` prints [remove-result.schema.json](contracts/remove-result.schema.json)
 with `items: []` and a `records` array (`outcome`: `pruned`, `refused_in_use`,
 `skipped_changed`, `retained_recent` or `failed`; `commit` when the run issued
 the delete). Exit 0: every record pruned (a dry run: would be); 1: could not
@@ -654,15 +654,12 @@ made but the comparison with the source found a difference).
 | 3 | approval missing: no `--yes` and no terminal, or the prompt was declined; nothing was created |
 
 `--json` prints one document,
-[rescue-result.schema.json](../../docs/contracts/rescue-result.schema.json)
+[rescue-result.schema.json](contracts/rescue-result.schema.json)
 (samples beside it), on failure too. `--no-fetch` and `--min-age` behave as
 for `wt worktrees`. `--dry-run` writes no ref, index or working file (like
 listing, the merge proof may leave unreachable tree objects): it does not
 fetch, so what counts as unpushed or merged is as of the last fetch, and the
 report says so in `warnings`.
-
-Guide: [08 §9](../../docs/guides/08-maintenance-and-troubleshooting.md#9-cleaning-up-worktrees-and-branches).
-Design: [the spec](../../docs/superpowers/specs/2026-11-04-wt-cleanup-design.md).
 
 ## `wt restore-root`: move the root's branch into a worktree
 
@@ -686,7 +683,7 @@ wt restore-root --branch spike     # a detached root whose commits no branch hol
 | `--branch NAME` | only for a root on a detached HEAD whose commits no branch holds: the branch to create at that commit, in the new worktree; see [a detached root](#a-detached-root) |
 | `--dry-run` | say what would happen; writes no ref, index or working file and does not fetch |
 | `--yes` | move without asking |
-| `--json` | one document, [restore-root-result.schema.json](../../docs/contracts/restore-root-result.schema.json) (samples beside it), printed on refusal and failure too |
+| `--json` | one document, [restore-root-result.schema.json](contracts/restore-root-result.schema.json) (samples beside it), printed on refusal and failure too |
 | `--no-fetch` | do not fetch before the fast-forward check |
 
 A real run first fetches every remote (it updates remote-tracking refs,
@@ -833,9 +830,6 @@ full (one line, control characters stripped, no length cap).
 When the root is on a non-default branch, the launch warnings' hint is one
 line pointing here, printed by `cmd/wt-session`'s `confirmLaunch` and the picker's
 launch gate (hidden when `origin/HEAD` is not set).
-
-Guide: [08 §9](../../docs/guides/08-maintenance-and-troubleshooting.md#9-cleaning-up-worktrees-and-branches).
-Design: [the spec](../../docs/superpowers/specs/2026-11-08-wt-restore-root-design.md).
 
 ## Deleting an origin branch
 

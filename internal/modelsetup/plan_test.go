@@ -301,7 +301,7 @@ func TestBuildPlanRefusesWhenNoMasterKeyIsAvailable(t *testing.T) {
 	st := freshState()
 	st.LiteLLMPlist.HasMasterKey = false
 	p, err := BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}})
-	mustRefuse(t, p, err, "docs/guides/14-litellm-install-and-configuration.md")
+	mustRefuse(t, p, err, "docs/litellm-setup.md")
 }
 
 // TestBuildPlanTightensALooseTokenFile pins that a loose token file is kept
@@ -553,17 +553,17 @@ func rotateState() State {
 
 // TestBuildPlanCreateRefusesWhenLiteLLMIsNotInstalled pins "wt never installs
 // LiteLLM": with no litellm binary, or no config.yaml, a create request is
-// refused naming guide 14 and what is missing, and no step is planned.
+// refused naming the LiteLLM setup page and what is missing, and no step is planned.
 func TestBuildPlanCreateRefusesWhenLiteLLMIsNotInstalled(t *testing.T) {
 	st := createState()
 	st.LiteLLMInstall.Binary = ""
 	p, err := BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{LiteLLM: LiteLLMCreate}})
-	mustRefuse(t, p, err, "litellm binary", guide14)
+	mustRefuse(t, p, err, "litellm binary", litellmSetupPage)
 
 	st = createState()
 	st.LiteLLMInstall.ConfigExists = false
 	p, err = BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{LiteLLM: LiteLLMCreate}})
-	mustRefuse(t, p, err, plLiteLLMCfg, guide14)
+	mustRefuse(t, p, err, plLiteLLMCfg, litellmSetupPage)
 }
 
 // TestBuildPlanCreateOnlyWhenAbsent pins that create never replaces a LiteLLM
@@ -574,7 +574,7 @@ func TestBuildPlanCreateOnlyWhenAbsent(t *testing.T) {
 	present := createState()
 	present.LiteLLMPlist = LiteLLMPlistState{Path: plLiteLLM, Present: true, Port: 4000, Mode: 0o600, HasMasterKey: true}
 	p, err := BuildPlan(present, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{LiteLLM: LiteLLMCreate}})
-	mustRefuse(t, p, err, plLiteLLM, "already exists", guide14)
+	mustRefuse(t, p, err, plLiteLLM, "already exists", litellmSetupPage)
 
 	unmanaged := createState()
 	unmanaged.LiteLLMPlist = LiteLLMPlistState{Path: plLiteLLM, Present: true, Err: "cannot parse"}
@@ -605,7 +605,7 @@ func TestBuildPlanCreateOnlyWhenAbsent(t *testing.T) {
 		t.Errorf("pair step = %+v", s)
 	}
 	text := p.Format()
-	for _, w := range []string{"DATABASE_URL", "UI login", "provider keys", guide14, "0600"} {
+	for _, w := range []string{"DATABASE_URL", "UI login", "provider keys", litellmSetupPage, "0600"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("Format does not say %q:\n%s", w, text)
 		}
@@ -655,17 +655,17 @@ func TestBuildPlanRotateOrdersBackupEditPairKickstart(t *testing.T) {
 
 // TestBuildPlanRotateRefusesWithoutAReadableXMLPlist pins that rotation needs
 // an existing XML plist holding a master key: absent, binary, unreadable or
-// keyless each refuse naming the file and guide 14, and a binary one names
+// keyless each refuse naming the file and the LiteLLM setup page, and a binary one names
 // the conversion. A raw parser message never reaches the refusal.
 func TestBuildPlanRotateRefusesWithoutAReadableXMLPlist(t *testing.T) {
 	cases := map[string]struct {
 		plist LiteLLMPlistState
 		wants []string
 	}{
-		"absent":     {LiteLLMPlistState{Path: plLiteLLM}, []string{plLiteLLM, guide14}},
-		"binary":     {LiteLLMPlistState{Path: plLiteLLM, Present: true, Binary: true, Err: "bplist"}, []string{plLiteLLM, "plutil -convert xml1", guide14}},
-		"unreadable": {LiteLLMPlistState{Path: plLiteLLM, Present: true, Err: "XML syntax error on line 3: invalid character entity &sk-LEAK;"}, []string{plLiteLLM, guide14}},
-		"no key":     {LiteLLMPlistState{Path: plLiteLLM, Present: true, Mode: 0o600}, []string{plLiteLLM, "LITELLM_MASTER_KEY", guide14}},
+		"absent":     {LiteLLMPlistState{Path: plLiteLLM}, []string{plLiteLLM, litellmSetupPage}},
+		"binary":     {LiteLLMPlistState{Path: plLiteLLM, Present: true, Binary: true, Err: "bplist"}, []string{plLiteLLM, "plutil -convert xml1", litellmSetupPage}},
+		"unreadable": {LiteLLMPlistState{Path: plLiteLLM, Present: true, Err: "XML syntax error on line 3: invalid character entity &sk-LEAK;"}, []string{plLiteLLM, litellmSetupPage}},
+		"no key":     {LiteLLMPlistState{Path: plLiteLLM, Present: true, Mode: 0o600}, []string{plLiteLLM, "LITELLM_MASTER_KEY", litellmSetupPage}},
 		// The restart is kickstart -k, which fails on a job that is not loaded.
 		"not loaded": {LiteLLMPlistState{Path: plLiteLLM, Present: true, Mode: 0o600, HasMasterKey: true, JobChecked: true}, []string{"is not loaded", "launchctl bootstrap gui/501 " + plLiteLLM}},
 	}
@@ -740,12 +740,12 @@ func TestBuildPlanCreateValidatesTheSpecBeforeAnyStep(t *testing.T) {
 // LiteLLM started by hand or under another label holds port 4000 when no
 // local.litellm.proxy plist exists; the new job would crash-loop on bind
 // while the old process answered the checks, so create refuses naming the
-// pid and guide 14, and a port nobody checked refuses too.
+// pid and the LiteLLM setup page, and a port nobody checked refuses too.
 func TestBuildPlanCreateRefusesAListenerOnTheLiteLLMPort(t *testing.T) {
 	st := createState()
 	st.LiteLLMInstall.ListenerPID = 4242
 	p, err := BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{LiteLLM: LiteLLMCreate}})
-	mustRefuse(t, p, err, "pid 4242", "4000", guide14)
+	mustRefuse(t, p, err, "pid 4242", "4000", litellmSetupPage)
 	st = createState()
 	st.LiteLLMInstall.ListenerChecked = false
 	p, err = BuildPlan(st, Desired{Desired: modelmode.Desired{Mode: modelclient.ModeLocal}, AdminWant: AdminWant{LiteLLM: LiteLLMCreate}})
@@ -754,7 +754,7 @@ func TestBuildPlanCreateRefusesAListenerOnTheLiteLLMPort(t *testing.T) {
 
 // TestBuildPlanRotateGuardsTheSaltFallback pins Important 3: LiteLLM encrypts
 // stored credentials with LITELLM_MASTER_KEY when no salt key is set, so a
-// plist with DATABASE_URL and no salt key refuses rotation (naming guide 14's
+// plist with DATABASE_URL and no salt key refuses rotation (naming the LiteLLM setup page's
 // key section); with both it proceeds, and with neither it proceeds saying
 // there is no salt key, so "never changed: LITELLM_SALT_KEY" is only said
 // when one exists.
@@ -764,7 +764,7 @@ func TestBuildPlanRotateGuardsTheSaltFallback(t *testing.T) {
 	st.LiteLLMPlist.HasSaltKey, st.LiteLLMPlist.HasDatabaseURL = false, true
 	p, err := BuildPlan(st, want)
 	mustRefuse(t, p, err, "DATABASE_URL", "LITELLM_SALT_KEY", "falls back to the master key",
-		"set LITELLM_SALT_KEY to the current master key's value", guide14+"#6-generate-the-keys-file-mode")
+		"set LITELLM_SALT_KEY to the current master key's value", litellmSetupPage+"#6-generate-the-keys-file-mode")
 
 	st.LiteLLMPlist.HasSaltKey = true
 	text := mustPlan(t, st, want).Format()

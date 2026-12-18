@@ -19,9 +19,7 @@ DEFAULT_OLLAMA_MODEL="ollama/glm-5.3-flash:cloud"
 # Optional 5th field marks a known-failing row: "xfail". Any other value is
 # treated as no mark, so a typo can't silently invert a row's verdict. A
 # marked row that fails prints XFAIL and leaves the exit code alone; a marked
-# row that unexpectedly passes prints XPASS — a loud stale-mark warning. The
-# marks mirror the Known Limitations section of
-# docs/reference/glm-5.3-flash-openrouter.md.
+# row that unexpectedly passes prints XPASS — a loud stale-mark warning.
 read -r -d '' MATRIX <<'EOF' || true
 claude|claude/native|-p @PROMPT@|own subscription, no model args
 claude|DEFAULT_OLLAMA_MODEL|-p @PROMPT@|gateway round-trip

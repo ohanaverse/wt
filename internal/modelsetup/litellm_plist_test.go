@@ -262,7 +262,7 @@ func TestLiteLLMSpecInExportedFieldStaysRedacted(t *testing.T) {
 	}
 }
 
-// TestGenerateSaltKeyShape pins the salt format from guide 14 (raw 64 hex,
+// TestGenerateSaltKeyShape pins the salt format from the LiteLLM setup page (raw 64 hex,
 // no sk- prefix), the injected-reader-only rule and no value on failure.
 func TestGenerateSaltKeyShape(t *testing.T) {
 	k, err := GenerateSaltKey(func(b []byte) error {

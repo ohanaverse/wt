@@ -391,7 +391,7 @@ func TestLitellmRoutingCommandsWorkOnValidationOnlyError(t *testing.T) {
 
 // TestWtLitellmHelpListsOnlyTheProxyPairCommands pins how `wt litellm
 // --help` reads after the move: status and set, and no line for a moved
-// command (their pointer stubs are hidden). An old bin/update/litellm
+// command (their pointer stubs are hidden). An old LiteLLM update script
 // grepped this help for restart; it must not find one and run a pointer.
 func TestWtLitellmHelpListsOnlyTheProxyPairCommands(t *testing.T) {
 	out, code := runRoot(t, "litellm", "--help")

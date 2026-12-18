@@ -14,7 +14,7 @@ import (
 
 // TestRegistryFixtureLocalOverlays pins the shared contract fixture's #179
 // Phase B rows (docs/contracts/registry.sample.toml, read by this test and by
-// llmbench/tests/test_registry.py) against a real
+// llmbench's registry test) against a real
 // inventory round — a fake ollama daemon, a temp mtplx model directory, and
 // failing /v1/models probes, never a real server. The "--"-style overlay matches its
 // on-disk artifact through model_name, the provider/model_name-style one

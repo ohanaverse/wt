@@ -18,7 +18,7 @@ start and stop needs all of them.
    - `Seed` is the default `[[providers]]` row `wt-model model init` and `wt-model model
      add` write, and `Seed.Command` the binary whose presence on PATH means
      "installed". Leave it nil for a provider wt has no default for; its row
-     is then a hand edit of `registry.toml` (guide 02, Step 2).
+     is then a hand edit of `registry.toml`.
    - `Family` names the server the id talks to (omlx-6bit shares omlx's), and
      a local family also needs a row in `families` — default origin and model
      directory, the port wt hands the server (`WtPort`, 0 if the server owns
@@ -103,13 +103,9 @@ start and stop needs all of them.
      `lifecycle.IsolateProcessesForTest`, called from `cmd/wt-session`'s `TestMain`;
      a new family must keep `TestMainIsolatesEveryProcessPidfile` passing, so
      give it a `PidfileEnv`.
-4. **Tests and docs.** Run `go test ./...` from `wt/` and extend the tests
+4. **Tests and docs.** Run `go test ./...` from the repository root and extend the tests
    that fail. Add the provider to `docs/internals/local-models.md` and, for the
-   user, to `../docs/guides/02-providers-and-models.md`. A `Process` row is
-   mirrored in `../docs/contracts/process-providers.toml`: change the
+   user, to [`docs/wt-model.md`](../../../docs/wt-model.md) (registering a model). A `Process` row is
+   mirrored in `docs/contracts/process-providers.toml`: change the
    contract entry and the table row in one commit
    (`TestProcessProvidersContractMatchesTheProviderTable`).
-
-For the benchmarks (`llmbench provider isolate <id>`), a local provider also
-needs an llmbench backend: see the `wt-adding-a-benchmark-backend` skill at the
-repo root.
