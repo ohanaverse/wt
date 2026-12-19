@@ -4,7 +4,7 @@
 # Asserts that .gitea/workflows/pre-pr.yml is the only workflow, runs on the macos-tart label with
 # a 30-minute timeout, triggers on pull_request (opened, synchronize, reopened), push to main and
 # workflow_dispatch and never on pull_request_target, uses no external action, runs
-# `scripts/pre-pr </dev/null`, checks that gofmt resolves, guards the Go version against go.mod, mentions the job token only
+# `scripts/pre-pr </dev/null`, checks that gofmt resolves, guards the Go version against go.mod, cancels a PR's superseded runs (one pinned concurrency group, cancel-in-progress), mentions the job token only
 # as an env entry, has no uv in it (the gate is Go-only), and that .github/workflows holds no workflow any more.
 #
 # Usage:
@@ -89,11 +89,16 @@ check "go guard exits 1" has '^[[:space:]]+exit 1$'
 
 # ${{ }} may stand only as the value of an env entry (KEY: ${{ expr }}), with an expression from
 # the allowed list; never in run: text, never an untrusted PR field.
+# The one other place is the concurrency group line, pinned exactly (see the concurrency checks below).
+q="'"
+group_re='^  group: pre-pr-\$\{\{ github\.ref \}\}-\$\{\{ github\.event_name == '$q'push'$q' && github\.run_id \}\}[[:space:]]*$'
+env_re='^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: \$\{\{ (github\.(server_url|repository|sha|token)) \}\}[[:space:]]*$'
 exprs=$(grep -n '\${{' "$wf")
-if [ -z "$exprs" ] || ! printf '%s\n' "$exprs" | grep -Evq '^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: \$\{\{ (github\.(server_url|repository|sha|token)) \}\}[[:space:]]*$'; then
-    ok "\${{ }} only as env values of allowed expressions"
+bad_exprs=$(printf '%s\n' "$exprs" | grep -Ev -e "$env_re" -e "^[0-9]+:${group_re#^}")
+if [ -z "$bad_exprs" ]; then
+    ok "\${{ }} only as env values of allowed expressions (and the pinned concurrency group)"
 else
-    bad "\${{ }} only as env values of allowed expressions: $(printf '%s\n' "$exprs" | grep -Ev '^[0-9]+:[[:space:]]+[A-Z][A-Z0-9_]*: \$\{\{ (github\.(server_url|repository|sha|token)) \}\}[[:space:]]*$')"
+    bad "\${{ }} only as env values of allowed expressions (and the pinned concurrency group): $bad_exprs"
 fi
 inrun=$(awk '
     { match($0, /^ */); ind = RLENGTH }
@@ -102,6 +107,19 @@ inrun=$(awk '
     $0 ~ /^[[:space:]]*(- )?run:/ { inrun = 1; runind = ind; if (index($0, "${{")) print NR }
 ' "$wf")
 [ -z "$inrun" ] && ok "no \${{ inside run: text" || bad "no \${{ inside run: text (lines: $inrun)"
+
+# A new push to a PR cancels the PR's superseded runs (Gitea 28.x does not by itself). The group is stable per
+# PR and unique per push, so runs on main never cancel each other; the expression is pinned, not free.
+check "top-level concurrency block, once" test "$(grep -c '^concurrency:' "$wf")" = 1
+check "concurrency group is the pinned expression, once" test "$(grep -Ec -- "$group_re" "$wf")" = 1
+check "concurrency cancels in progress" has '^  cancel-in-progress: true[[:space:]]*$'
+conc_l=$(grep -n '^concurrency:' "$wf" | head -1 | cut -d: -f1)
+jobs_l=$(grep -n '^jobs:' "$wf" | head -1 | cut -d: -f1)
+if [ -n "$conc_l" ] && [ -n "$jobs_l" ] && [ "$conc_l" -lt "$jobs_l" ]; then
+    ok "concurrency is top level, before jobs:"
+else
+    bad "concurrency is top level, before jobs: (lines: concurrency ${conc_l:-none}, jobs ${jobs_l:-none})"
+fi
 
 # The token: one env entry, in the checkout step, used only there, never echoed.
 range=$(awk '/^      - name:/{n++; if (n==1) s=NR; else if (n==2) e=NR} END{print s, (e ? e : NR+1)}' "$wf")

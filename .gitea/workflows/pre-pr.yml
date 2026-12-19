@@ -10,6 +10,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A new push to a PR cancels that PR's earlier runs, queued or running (Gitea 28.x does not do this by
+# itself). The group is stable per PR (refs/pull/N/merge, then "false") and unique per push (the run id),
+# so runs on main never cancel each other. It avoids the OR operator on purpose: test-gitea-workflow forbids it anywhere.
+concurrency:
+  group: pre-pr-${{ github.ref }}-${{ github.event_name == 'push' && github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   gate:
     runs-on: macos-tart

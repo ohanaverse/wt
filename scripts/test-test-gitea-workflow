@@ -104,6 +104,12 @@ fresh uvback; rep '          command -v gofmt' '          uv --version'; mut "uv
 fresh nogofmt; rep '          command -v gofmt' '          true'; mut "gofmt resolution check dropped" "Tool versions step checks that gofmt resolves"
 fresh lastline; append '      - name: after
         run: true'; mut "a step after pre-pr" "last non-blank line runs scripts/pre-pr </dev/null"
+fresh noconc; rep 'concurrency:' 'concurrenc:'; mut "concurrency block renamed away" "top-level concurrency block, once"
+fresh nocancel; rep 'cancel-in-progress: true' 'cancel-in-progress: false'; mut "cancel-in-progress turned off" "concurrency cancels in progress"
+fresh grouphead; rep 'github.ref }}-' 'github.head_ref }}-'; mut "group keyed on the untrusted head_ref" "concurrency group is the pinned expression, once"
+fresh grouporr; rep '&& github.run_id' '|| github.run_id'; mut "group rewritten with ||" "concurrency group is the pinned expression, once"
+fresh groupfree; rep 'pre-pr-${{ github.ref }}' 'pre-pr-${{ github.actor }}'; mut "group with a free expression" "\${{ }} only as env values of allowed expressions (and the pinned concurrency group)"
+fresh concjobs; ins_after '    timeout-minutes: 30' '    concurrency:\n      group: pre-pr-${{ github.ref }}-${{ github.event_name == '"'"'push'"'"' && github.run_id }}\n      cancel-in-progress: true'; mut "a second, job-level concurrency group" "\${{ }} only as env values of allowed expressions (and the pinned concurrency group)"
 fresh headref; ins_after '          REPO:' '          REF: ${{ github.head_ref }}'; mut "untrusted head_ref in env" "\${{ }} only as env values of allowed expressions"
 
 [ "$failed" = 0 ] && echo "test-test-gitea-workflow: all cases behave" || echo "test-test-gitea-workflow: FAILED"
