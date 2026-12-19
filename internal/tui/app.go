@@ -249,15 +249,23 @@ func (m model) Init() tea.Cmd {
 }
 
 // loadPickerCmd loads the worktree picker: it resolves the repository root
-// once (#390) and gathers its rows there (loadRowsCmd; it fetches nothing —
-// the list's one fetch is the user's `F`, refreshRowsChosenMsg). The PR
+// once (#390) and gathers its rows there (loadRowsCmd, no fetch), so the first
+// paint never waits on the network. The message asks gotRows to start the
+// open's fetch in the background (openFetch): `git fetch --prune` per remote,
+// so a branch deleted on the server after its PR merged does not linger as a
+// stale origin/<name> row once the fetch lands. The PR
 // lookups follow once the rows are on screen (gotRows, loadRowPRsCmd).
 // Outside a repository the load reports the lookup's error.
 func loadPickerCmd(protectedPaths []string) tea.Cmd {
 	return func() tea.Msg {
 		root, err := findRepoRoot()
 		cwd, _ := os.Getwd()
-		return loadRowsCmd(root, err, pickerInputs(cwd, protectedPaths), false)()
+		msg := loadRowsCmd(root, err, pickerInputs(cwd, protectedPaths), false)()
+		if loaded, ok := msg.(rowsLoadedMsg); ok && loaded.err == nil {
+			loaded.openFetch = true
+			return loaded
+		}
+		return msg
 	}
 }
 

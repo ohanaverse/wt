@@ -835,34 +835,95 @@ func pickerRowListed(m model, name string) bool {
 	return false
 }
 
-// TestPickerOpenDoesNotFetch: opening the picker runs no fetch and leaves
-// the repository's fetch stamp alone — fetching is the user's `F` now (no
-// automatic behaviors). The hook counts any fetch a rows load would run;
-// the stamp check then walks the whole open path (loadPickerCmd) with the
-// real fetch function, the one that used to run on every open and write
-// FETCH_HEAD. A fresh clone has no fetch stamp at all, so the check is
-// about the open and not about the setup.
-func TestPickerOpenDoesNotFetch(t *testing.T) {
+// batchMsgs runs cmd and flattens a tea.Batch into the messages its commands
+// answer (a nil command answers none), so a test can follow what an update
+// dispatched without a running program.
+func batchMsgs(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	b, ok := msg.(tea.BatchMsg)
+	if !ok {
+		return []tea.Msg{msg}
+	}
+	var out []tea.Msg
+	for _, c := range b {
+		out = append(out, batchMsgs(c)...)
+	}
+	return out
+}
+
+// TestPickerOpenPaintsThenFetchesAndPrunes: the open paints the local rows
+// first (the load itself fetches nothing, so a dead remote never holds the
+// launcher on its loading screen), then fetches behind the list with --prune:
+// an origin branch deleted on the server after its PR merged is listed from
+// the stale ref at first and gone once the fetch lands. The whole open path
+// runs (loadPickerCmd, gotRows' dispatch) with the real fetch function; the
+// header says "fetching every remote…" meanwhile, not "not run", and the
+// fetch stamp proves it ran.
+func TestPickerOpenPaintsThenFetchesAndPrunes(t *testing.T) {
 	r := newRmRepo(t)
-	_, fetches := pickerOpenOn(t, r, nil)
-	if fetches() != 0 {
-		t.Errorf("the rows load fetched %d times; opening the list must fetch nothing", fetches())
+	r.originBranch("gone")
+	// The server deletes the branch (a merged PR's cleanup); the clone still
+	// holds origin/gone until something fetches with --prune.
+	rmGit(t, r.dir, "--git-dir", r.git("remote", "get-url", "origin"), "branch", "-D", "gone")
+	if !r.refExists("refs/remotes/origin/gone") {
+		t.Fatal("setup: the stale origin/gone ref is missing before the open")
 	}
 	old := findRepoRoot
 	findRepoRoot = func() (string, error) { return r.dir, nil }
 	t.Cleanup(func() { findRepoRoot = old })
-	if _, ok := loadPickerCmd(nil)().(rowsLoadedMsg); !ok {
-		t.Fatal("the open load did not answer rowsLoadedMsg")
+	msg, ok := loadPickerCmd(nil)().(rowsLoadedMsg)
+	if !ok || msg.err != nil {
+		t.Fatalf("the open load = %+v, want a rowsLoadedMsg", msg)
+	}
+	if !msg.openFetch {
+		t.Fatal("the open load does not ask for the background fetch")
 	}
 	if _, ok := worktree.LastFetched(r.dir); ok {
-		t.Error("opening the picker wrote a fetch stamp; it fetches nothing")
+		t.Fatal("the open load fetched before the first paint")
+	}
+	m := model{width: 120, height: 50, theme: themes.Default, cfg: &config.Config{}}
+	m, cmd := updateMsg(m, msg)
+	if !pickerRowListed(m, "gone") {
+		t.Error("the first paint omits origin/gone: it should show the refs as they are, before the fetch")
+	}
+	if !m.rowsRefreshing {
+		t.Error("the open's fetch is not guarded as an in-flight refresh (a second F would stack on it)")
+	}
+	header := m.rows.headerBlock()
+	if !strings.Contains(header, "fetching every remote") || strings.Contains(header, "not run") {
+		t.Errorf("the first paint's header should say the fetch is running, not that none ran:\n%s", header)
+	}
+	var fetched *rowsLoadedMsg
+	for _, got := range batchMsgs(cmd) {
+		if l, ok := got.(rowsLoadedMsg); ok {
+			fetched = &l
+		}
+	}
+	if fetched == nil {
+		t.Fatal("the open dispatched no fetching load")
+	}
+	m, _ = updateMsg(m, *fetched)
+	if pickerRowListed(m, "gone") {
+		t.Error("the picker still lists origin/gone, deleted on the server: the open's fetch did not prune")
+	}
+	if r.refExists("refs/remotes/origin/gone") {
+		t.Error("origin/gone survived the open's fetch: it did not fetch with --prune")
+	}
+	if _, ok := worktree.LastFetched(r.dir); !ok {
+		t.Error("the open wrote no fetch stamp; it did not fetch")
+	}
+	if m.rowsRefreshing || m.rows.fetching {
+		t.Error("the fetch's landing left the refresh guard or the header's fetching line on")
 	}
 }
 
 // TestPickerFKeyRefreshes: `F` in the picker fetches (exactly once, through
 // the rows load's fetch hook) and re-gathers the rows, so a branch born
-// after the open shows up. It is the list's only refresh, since opening
-// fetches nothing.
+// after the open shows up. It is the list's later refresh; the open fetches
+// once itself (TestPickerOpenPaintsThenFetchesAndPrunes).
 func TestPickerFKeyRefreshes(t *testing.T) {
 	r := newRmRepo(t)
 	m, fetches := pickerOpenOn(t, r, nil)

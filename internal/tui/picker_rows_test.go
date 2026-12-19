@@ -579,10 +579,10 @@ func TestPickerFailedFetchReadsAsFailed(t *testing.T) {
 	}
 }
 
-// TestPickerOpenFetchReadsAsNotRun pins the open's fetch wording, live
-// behavior with no change behind it: the header reads "fetch: not run (this
-// list does not fetch when it opens)" from the NotAttempted marker
-// pickerInputs gives every open. Deleting that marker reverts the header
+// TestPickerOpenFetchReadsAsNotRun pins the marker for a load that skips the
+// fetch (the production open now fetches, so this is a test's load): the
+// header reads "fetch: not run (this list does not fetch when it opens)" from
+// the NotAttempted marker pickerInputs gives every load. Deleting that marker reverts the header
 // line to the zero value's "fetch: skipped; …" with every other test green;
 // this pin fails then. (The zero value's --no-fetch naming is the origin
 // rows', not this line's: classify.go's originFetchProblem answers "origin

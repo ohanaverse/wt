@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -1206,6 +1207,12 @@ func (m *cleanupListModel) statusBlock() string {
 func (m *cleanupListModel) headerBlock() string {
 	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	lines := cleanup.HeaderLines(m.report, m.now)
+	if m.fetching && m.report.Fetch.NotAttempted {
+		// The open's fetch is running behind this first paint: "not run
+		// (this list does not fetch when it opens)" would be false, and the
+		// "fetching every remote…" line below says what is happening.
+		lines = slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(l, "fetch: not run") })
+	}
 	if m.launch() {
 		if d := rootDriftOf(m.report); d != "" {
 			lines = append([]string{d}, lines...)

@@ -30,8 +30,14 @@ import (
 // that wording for the picker's `F`, the manage list's `F` and `wt worktrees
 // --fetch`.
 func RecordFetch(fn func(root string) error, root string) FetchResult {
+	return RecordFetchWithin(fn, root, 0)
+}
+
+// RecordFetchWithin is RecordFetch with a per-remote fetch timeout for the
+// real fetch (zero: Fetch's own default). A hook ignores it: it owns its time.
+func RecordFetchWithin(fn func(root string) error, root string, timeout time.Duration) FetchResult {
 	if fn == nil {
-		r := Fetch(Git{Dir: root})
+		r := Fetch(Git{Dir: root, Timeout: timeout})
 		if r.At.IsZero() {
 			r.At = time.Now()
 		}

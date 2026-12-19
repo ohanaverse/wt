@@ -13,9 +13,11 @@ import (
 )
 
 // The worktree picker is a view over internal/cleanup's rows (the
-// user-driven cleanup design's "The list"): it opens with cleanup.Gather
-// (no fetch of its own, no gh), paints at once in the row list's launch
-// mode, then runs the PR lookups off the update goroutine (loadRowPRsCmd)
+// user-driven cleanup design's "The list"): it opens by fetching the remotes
+// gathering with cleanup.GatherFacts (no gh, no fetch), paints in the row
+// list's launch mode at once, fetches the remotes in the background
+// (gotRows starts the open's fetch, bounded by pickerOpenFetchTimeout per remote;
+// its landing swaps the fresh rows in), then runs the PR lookups off the update goroutine (loadRowPRsCmd)
 // and swaps the filled report in. A chosen row becomes the worktree.Entry
 // the launch flow has always taken (entryOfRow, selectedEntryMsg).
 
@@ -31,6 +33,9 @@ type rowsLoadedMsg struct {
 	stamp    refreshStamp // the root's fetch stamp, read in the command
 	gen      int
 	err      error
+	// openFetch marks the picker's open load: gotRows paints it, then starts
+	// the fetch in the background (the same load `F` runs).
+	openFetch bool
 }
 
 // rowPRsLoadedMsg is a picker load's report again, its PR lookups run, and
@@ -47,9 +52,10 @@ type rowPRsLoadedMsg struct {
 // process's claim (so it does not hold its own root), four gh calls at a
 // time once the PR fill runs, and every remote's branches (AllRemotes: the
 // list shows everything local, not only what `wt worktrees --json` lists).
-// Fetched reads "not run": the picker fetches nothing on its own, and the
-// header and the origin rows must say so rather than name a --no-fetch flag
-// there is none of (a `F` refresh overwrites it with the fetch's result).
+// Fetched reads "not run" until the open's fetch (loadPickerCmd) overwrites
+// it with the result; the marker keeps the header and the origin rows from
+// naming a --no-fetch flag there is none of while the open's background fetch
+// runs (the header says "fetching every remote…" instead of "not run").
 // Registered model artifacts arrive as protectedPaths, handed in by
 // cmd (which owns the registry): a row holding one carries its
 // protected_artifact tag from the load (#578), and removal still re-checks
@@ -68,16 +74,32 @@ func pickerInputs(cwd string, protectedPaths []string) cleanup.GatherInputs {
 		ProtectedPaths: protectedPaths, Fetched: cleanup.FetchResult{NotAttempted: true}}
 }
 
+// pickerOpenFetchTimeout bounds each remote's fetch on open: the list is
+// already on screen and the fetch runs behind it, but a dead remote should
+// still end in a header line soon, not after cleanup.Fetch's two-minute
+// default. A timeout shows as a failed fetch in the header and the rows stay
+// the local ones. The user's `F` keeps cleanup.Fetch's defaults (origin 120s,
+// the others 30s), exactly as `wt worktrees` does.
+const pickerOpenFetchTimeout = 30 * time.Second
+
 // loadRowsCmd gathers root's rows for the picker — the cheap first stage:
 // cleanup.GatherFacts (worktree list, refs, base, claims; no gates, no
 // proof ladder, no gh) and Classify, whose rows are Pending. With fetch set
-// (the picker's `F`, refreshRowsChosenMsg) it fetches the remotes first —
+// (the picker's `F`, refreshRowsChosenMsg; the open's background fetch is
+// loadRowsWithin) it fetches the remotes first —
 // in.FetchRemotes when the call carries one, else cleanup.Fetch (every remote,
 // origin first, never prompting); the outcome is recorded in in.Fetched for
-// the header to render, a failure shown there, never swallowed. Without it (every open)
-// nothing fetches. A repository with no default branch still lists; the
+// the header to render, a failure shown there, never swallowed. Without it
+// (a test's load) nothing fetches. A repository with no default branch still lists; the
 // fill (loadRowFillCmd) completes what this stage left out.
 func loadRowsCmd(root string, lookupErr error, in cleanup.GatherInputs, fetch bool) tea.Cmd {
+	return loadRowsWithin(root, lookupErr, in, fetch, 0)
+}
+
+// loadRowsWithin is loadRowsCmd with a per-remote fetch timeout (zero:
+// cleanup.Fetch's own defaults, what `F` runs; the open passes
+// pickerOpenFetchTimeout).
+func loadRowsWithin(root string, lookupErr error, in cleanup.GatherInputs, fetch bool, within time.Duration) tea.Cmd {
 	return func() tea.Msg {
 		if lookupErr != nil {
 			return rowsLoadedMsg{err: lookupErr}
@@ -86,7 +108,7 @@ func loadRowsCmd(root string, lookupErr error, in cleanup.GatherInputs, fetch bo
 			// The header says how the fetch went: ok, failed with git's line
 			// (a dead remote is never hidden), or skipped with its cause (a
 			// repository with no remotes: "no remotes", the user did ask).
-			in.Fetched = cleanup.RecordFetch(in.FetchRemotes, root)
+			in.Fetched = cleanup.RecordFetchWithin(in.FetchRemotes, root, within)
 		}
 		in.Fetch = false
 		snap, err := cleanup.GatherFacts(cleanup.Git{Dir: root}, in)
@@ -273,16 +295,26 @@ func (m model) gotRows(msg rowsLoadedMsg) (model, tea.Cmd) {
 			opts.RemoveFuncs = m.removeFuncsFor(msg.snap, msg.in)
 		}
 		rows = newRowList(msg.report, opts)
+		rows.fetching = msg.openFetch
 		rows.width, rows.height = m.rows.width, m.rows.height
 		if here := deepestCurrent(msg.report); here != "" {
 			rows.selectWhere(func(r cleanup.Row) bool { return r.Kind == cleanup.KindWorktree && r.Path == here })
 		}
 	}
 	m.rows, m.ready = rows, true
+	// The open's fetch runs behind the painted list, as an `F` would: the
+	// same in-flight guard (a second `F` is dropped) and the same landing
+	// (gotRows' refreshing branch). reloadGen is this load's generation, so
+	// the fill dispatched below does not make the fetch's rows look stale.
+	var fetchCmd tea.Cmd
+	if msg.openFetch {
+		m.rowsRefreshing, m.reloadGen = true, m.rowsGen
+		fetchCmd = loadRowsWithin(msg.repoRoot, nil, msg.in, true, pickerOpenFetchTimeout)
+	}
 	// Stage 2 of 3: the fill completes the facts off the update goroutine;
 	// its landing builds the removal funcs from the filled snapshot —
 	// nothing is removable from a half-read repository.
-	return m, tea.Batch(swapCmd, loadRowFillCmd(msg.repoRoot, msg.snap, msg.in, m.rowsGen))
+	return m, tea.Batch(swapCmd, fetchCmd, loadRowFillCmd(msg.repoRoot, msg.snap, msg.in, m.rowsGen))
 }
 
 // factsPending reports whether a report is still the facts stage (any row
