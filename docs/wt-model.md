@@ -348,7 +348,10 @@ llmbench provider isolate --solo mlx_lm_server <target> --draft <draft>
 ```
 
 (llmbench is a separate benchmarking tool, not part of this repository; `--solo` leaves the other local providers running; a path with a
-space in it is printed quoted, so the line can be pasted). A pairing is a
+space in it is printed quoted, so the line can be pasted). Without llmbench,
+start the same pairing by hand on the port of the provider's `base_url` (8001
+by default): `mlx_lm.server --model <target> --draft-model <draft> --port 8001`,
+and stop it with Ctrl+C or by its pid. A pairing is a
 row of `wt-model model list` and of the Models tab with `STATUS -`, since no probe
 can enumerate it; its family, tags and prices are edited like any model's,
 and the tab's form does not create one.

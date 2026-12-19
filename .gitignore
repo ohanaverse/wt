@@ -12,15 +12,13 @@ bin/wt-model
 /cmd/wt-session/wt
 
 # Root-anchored: a stray `wt-model` binary at the repo root (from
-# `go build ./cmd/wt-model` run inside wt/) was once swept into a commit; the
+# `go build ./cmd/wt-model` run at the repo root) was once swept into a commit; the
 # `cmd/wt-model` source directory stays tracked.
 /wt-model
 # The same stray binary from `go build` run inside cmd/wt-model.
 /cmd/wt-model/wt-model
 
-# NOTE: a global ~/.gitignore (outside this repo's control) ignores `.claude/`.
-# This repo intentionally tracks `.claude/skills/` — a local negation pattern
-# here can't override the global ignore, so new files under `.claude/` need
-# `git add -f`.
-# A stray `go build ./cmd/wt-session` run inside wt/ once got committed.
+# NOTE: a global ~/.gitignore that ignores `.claude/` hides new files under
+# `.claude/skills/` (this repo tracks them); add them with `git add -f`.
+# A stray `go build ./cmd/wt-session` run at the repo root once got committed.
 /wt-session

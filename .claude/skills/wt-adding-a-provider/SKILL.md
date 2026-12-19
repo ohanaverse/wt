@@ -108,4 +108,7 @@ start and stop needs all of them.
    user, to [`docs/wt-model.md`](../../../docs/wt-model.md) (registering a model). A `Process` row is
    mirrored in `docs/contracts/process-providers.toml`: change the
    contract entry and the table row in one commit
-   (`TestProcessProvidersContractMatchesTheProviderTable`).
+   (`TestProcessProvidersContractMatchesTheProviderTable`). A downstream
+   consumer vendors `process-providers.toml` (and six other fixtures) byte for
+   byte and checks it against `main`: say `fixture changed: <names>` in the PR
+   description, and the consumer updates its copy right after the merge.

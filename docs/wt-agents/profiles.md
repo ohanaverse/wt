@@ -33,9 +33,7 @@ merges and never deletes the source).
 
 **Nothing is enabled out of the box.** `profiles.toml`
 starts absent (equivalent to `enabled = true`, zero profiles) — the
-example config below is a worked, verified local-model starting point,
-drawn from
-`docs/minimal-agent-harnesses/optimizing-coding-agents-for-local-models.md`.
+example config below is a worked, verified local-model starting point.
 It has been resolved end to end with `wt profile show` and cross-checked
 against the installed agent binaries; it is meant to be copied into the host's
 `profiles.toml` by hand and adjusted, not shipped as a default.

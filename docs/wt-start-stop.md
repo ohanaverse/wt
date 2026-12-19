@@ -108,7 +108,9 @@ is now what the model server's start and stop jobs do on its host.
   first`.
 - No lifecycle backend (mlx_lm_server): exits 1 with
   ``local model "<id>" is not running, and wt cannot start an mlx_lm_server pairing — start it with `llmbench provider isolate --solo mlx_lm_server <target> --draft <draft>` ``,
-  the target and draft being the row's own. A stopped mlx_lm_server pairing
+  the target and draft being the row's own (llmbench is a separate tool that may
+  be absent; [wt-model.md](wt-model.md) shows starting the pairing by hand with
+  `mlx_lm.server`). A stopped mlx_lm_server pairing
   is not listed in the picker, so that message is reached only by naming
   the model.
 - A provider wt cannot probe (retired llamacpp): a registry model of it is

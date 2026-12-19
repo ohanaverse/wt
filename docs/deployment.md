@@ -36,7 +36,7 @@ Each flag has a variable; a flag overrides its variable and a variable overrides
 
 **Re-running upgrades in place.** Run the same command again: it replaces the source tree and rebuilds. `HEAD` follows the default branch, so for an unattended or repeatable install pin `LOCAL_AI_REF` (or `--ref`) to a commit. `wt update` does the same for you ([wt-update.md](wt-update.md)).
 
-**Where the source goes.** The source directory is hidden state, marked by a `.local-ai-install` file the installer writes, and replaced on each run, so keep nothing in it. The installer refuses a `--src` that is a git checkout or any non-empty directory it did not create, and it refuses `/`, your home directory and the prefix.
+**Where the source goes.** The source directory is hidden state, marked by a `.local-ai-install` file the installer writes, and replaced on each run, so keep nothing in it. The installer refuses a `--src` that is a git checkout or any non-empty directory it did not create, and it refuses `/`, your home directory and the prefix. The default install directory name `~/.local/share/local-ai-setup` and the `/tmp/local-ai-setup-*` pidfile and log names are historical (wt began in a repository of that name) and are kept so existing installs keep working.
 
 **Go.** The build needs the Go version `go.mod` names. A `go` on `PATH` that is new enough is used. Otherwise the official toolchain is downloaded from `LOCAL_AI_GO_BASE`, checked against its published sha256 and kept in `<src>-toolchain`; a checksum mismatch stops the install. It also needs `curl`, `tar`, `make` and `sha256sum` or `shasum`; on macOS, the Command Line Tools (`xcode-select --install`).
 

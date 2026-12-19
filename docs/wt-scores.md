@@ -7,12 +7,11 @@ score, or routes a request on one, and a missing or broken file costs wt
 nothing but the scores.
 
 This page is the specification of the file for the author of a scorer.
-`modeltiers` is the scorer wt ships with (it writes the file in a run), but any
-program that writes this format works the same way. The parser is
-`internal/scores`; the fixture
-[`docs/contracts/scores.sample.toml`](contracts/scores.sample.toml)
-is the file modeltiers' writer must reproduce over its test fixtures (checked
-by the writer's tests once the stack's last PR flips it), and wt's tests read
+`modeltiers` is an external, optional tool (not part of this repository) that
+writes the file in a run, but any program that writes this format works the
+same way: the file format is the contract. The parser is `internal/scores`; the
+fixture [`docs/contracts/scores.sample.toml`](contracts/scores.sample.toml)
+is the file a writer must reproduce over its test fixtures, and wt's tests read
 it, so the format cannot change in one place only.
 
 ## Where wt reads it

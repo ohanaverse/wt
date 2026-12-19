@@ -88,6 +88,8 @@ make check         # lint (shellcheck, skills, links) + shell and Go format chec
 make pre-pr        # the merge gate, in a scratch HOME (about 5 minutes)
 ```
 
+`make lint`, `make check` and `make pre-pr` need `shellcheck` (they fail without it) and `python3` (`scripts/check-links`); install `shfmt` too (`brew install shellcheck shfmt`), because the shell-format step prints "skipping" and passes without it. `scripts/pre-pr` also needs `go`, `make` and `git` on PATH.
+
 Every `Test*` function has a top-level comment saying what it tests and why. Contributor rules and gotchas: [CLAUDE.md](CLAUDE.md).
 
 Issue and pull request numbers in the docs, code comments and CHANGELOG that predate this repository (for example `#597`) refer to an earlier, private tracker, not to this repository's issues.

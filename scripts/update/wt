@@ -1,7 +1,7 @@
 #!/bin/bash
 # update/wt — rebuild and reinstall the wt launcher from this repo.
 #
-# Why this is a rebuild rather than a download: wt is not published anywhere —
+# Why this is a rebuild rather than a download: on a machine with a checkout,
 # the checkout beside this script IS the source of truth. `make install` at
 # the repo root is the right entry point and not a shortcut: it builds to bin/wt-session,
 # a copy bin/wt, and bin/wt-model, re-seals the ad-hoc code signature, then copies bin/* into ~/.local/bin and

@@ -768,8 +768,8 @@ file of its own, only the cache described under [The file](#the-file).
 | `wt profile slots usage` | no: it works offline, with no registry (the profile names come from the served copy or its cache) |
 | `wt profile list` | the served copy (or the cache); it reports the static check only |
 
-The scorer's own refresh command (for modeltiers, `modeltiers run`, which
-writes the scores file) runs on the model-server host, not on the client's
+The scorer's own refresh command (for example `modeltiers run`, an external
+optional tool that writes the scores file) runs on the model-server host, not on the client's
 machine.
 
 A launch (`-M profile/<name>`, or Enter on the profile's row in the picker)
