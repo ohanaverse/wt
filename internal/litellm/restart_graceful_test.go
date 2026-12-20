@@ -126,8 +126,10 @@ func TestGracefulRestartProcessExits(t *testing.T) {
 // the wait: wrapped around the whole restart it would turn every long drain
 // into "failed to restart LiteLLM proxy".
 func TestGracefulRestartSlowExitPrintsOneNotice(t *testing.T) {
+	// The proxy outlives the notice delay by 1.5 s, not 0.2 s: a runner that pauses this
+	// test for 200 ms between the SIGTERM and the first look sees it gone and prints no notice.
 	timing := drainTiming{bound: 5 * time.Second, notice: 20 * time.Millisecond, poll: 2 * time.Millisecond, command: 60 * time.Millisecond}
-	fp := &fakeProxy{pid: 7, found: true, exitAfter: 200 * time.Millisecond}
+	fp := &fakeProxy{pid: 7, found: true, exitAfter: 1500 * time.Millisecond}
 	runs := stubDefaultRestart(t, fp, timing, nil)
 	ctx, notices := noticeCtx()
 

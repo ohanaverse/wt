@@ -79,6 +79,26 @@ export GOCACHE=$go_cache GOPATH=$go_path GOMODCACHE=$go_mod_cache GOTOOLCHAIN=$g
 # CI's runner has no user identity either; tests must not depend on one.
 export GIT_CONFIG_NOSYSTEM=1
 
+# On macOS /usr/bin/git is a stub that runs the real git through xcode-select, so
+# every git a test starts costs two execs. The suite starts tens of thousands of
+# them, and the stub is about a fifth of the CPU of the git-heavy packages. Put a
+# link to the real binary first on PATH when the stub is what git resolves to; any
+# other git (Homebrew, a runner's own) is left alone, as is a machine without xcrun.
+# Through a link git cannot compute its prefix from its own location and falls back
+# to a path compiled in (Xcode's), which a Command Line Tools-only runner lacks, so
+# the exec path and the template directory (info/exclude) are named from the real
+# binary's prefix; the link is made only when both exist.
+if [ "$(command -v git)" = /usr/bin/git ] && command -v xcrun > /dev/null 2>&1; then
+    real_git=$(xcrun --find git 2> /dev/null)
+    git_prefix=$(dirname "$(dirname "$real_git")")
+    if [ -x "$real_git" ] && [ "$real_git" != /usr/bin/git ] \
+        && [ -d "$git_prefix/libexec/git-core" ] && [ -d "$git_prefix/share/git-core/templates" ]; then
+        mkdir -p "$scratch/gitbin" && ln -s "$real_git" "$scratch/gitbin/git" \
+            && PATH="$scratch/gitbin:$PATH" \
+            && export GIT_EXEC_PATH="$git_prefix/libexec/git-core" GIT_TEMPLATE_DIR="$git_prefix/share/git-core/templates"
+    fi
+fi
+
 cd "$root" || exit 1
 
 step() {

@@ -192,7 +192,7 @@ func TestSyncOptionsRestartReplacesTheWait(t *testing.T) {
 // follows the restart.
 func TestSyncDefaultRestartStillGivesTheDrainNotice(t *testing.T) {
 	timing := drainTiming{bound: 5 * time.Second, notice: 20 * time.Millisecond, poll: 2 * time.Millisecond, command: time.Second}
-	fp := &fakeProxy{pid: 7, found: true, exitAfter: 200 * time.Millisecond}
+	fp := &fakeProxy{pid: 7, found: true, exitAfter: 1500 * time.Millisecond}
 	stubDefaultRestart(t, fp, timing, nil)
 	fb := &fakeBounce{listening: true}
 	stubBounce(t, fb)

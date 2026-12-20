@@ -68,7 +68,10 @@ func helperMtplx() {
 	case "die-now":
 		os.Exit(1)
 	case "die":
-		time.Sleep(400 * time.Millisecond)
+		// spawn watches a child for 200 ms and calls an earlier exit "immediate", which
+		// ends the start before it records the server; 400 ms left a runner that paused
+		// the test for 200 ms with exactly that. 1.5 s leaves it room.
+		time.Sleep(1500 * time.Millisecond)
 		fmt.Fprintln(os.Stderr, "boom")
 		os.Exit(3)
 	}

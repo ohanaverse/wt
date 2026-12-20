@@ -226,6 +226,9 @@ func (f *fakePool) isLoaded(id string) bool {
 func poolEnv(t *testing.T, snap localmodels.Snapshot) (*env, *[]string) {
 	t.Helper()
 	e := testEnv()
+	// A load or warmup that succeeds finishes at once, so a long budget costs nothing, and testEnv's
+	// 300 ms failed on a loaded runner. A test that waits the budget out sets a short one itself.
+	e.warmupTimeout = 5 * time.Second
 	e.inventory = func(*config.Config) localmodels.Snapshot { return snap }
 	e.lookPath = func(string) (string, error) { return "/bin/omlx", nil }
 	e.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -407,7 +410,11 @@ func TestStartOnPoolFailedLoadStillReconciles(t *testing.T) {
 // mid-load must end with it loaded, not with an error.
 func TestOmlxLoadWaitsOutABusyAnswer(t *testing.T) {
 	fp := &fakePool{loaded: map[string]bool{"B": false}, loadCodes: []int{http.StatusConflict, http.StatusConflict}}
-	if err := omlxLoad(context.Background(), testEnv(), provCfg("omlx", fp.serve(t)), "org/B"); err != nil {
+	e := testEnv()
+	// The load succeeds on the third attempt, so a long budget costs nothing; testEnv's 300 ms can
+	// run out on a loaded runner before the three attempts finish.
+	e.warmupTimeout = 5 * time.Second
+	if err := omlxLoad(context.Background(), e, provCfg("omlx", fp.serve(t)), "org/B"); err != nil {
 		t.Fatal(err)
 	}
 	if len(fp.loads) != 3 || !fp.isLoaded("B") {
@@ -847,7 +854,7 @@ func TestStartOnALoadingTargetReportsHowTheLoadEnded(t *testing.T) {
 	})
 	t.Run("the load never finishes", func(t *testing.T) {
 		fp := &fakePool{loaded: map[string]bool{"A": true, "B": false}, sizes: sizes, ceiling: 100, loadCodes: busy}
-		err := join(t, context.Background(), fp, nil)
+		err := join(t, context.Background(), fp, func(e *env) { e.warmupTimeout = 300 * time.Millisecond })
 		// Only the prefix: what follows is the last attempt's outcome, which is
 		// omlx's 409 or the request the deadline cut short.
 		if err == nil || !strings.HasPrefix(err.Error(), "timed out loading B into omlx: ") {

@@ -1263,11 +1263,12 @@ func TestMtplxStartThatFailsLeavesNoPidfileAndNoRecord(t *testing.T) {
 		recorded = true
 		return procInfo{start: "1700000000.25"}, true, nil
 	}
-	if err := (processServer{"mtplx"}).start(context.Background(), e, cfg, Target{ProviderID: "mtplx", ModelName: "org/m"}, func(Stage) {}); err == nil {
+	err := (processServer{"mtplx"}).start(context.Background(), e, cfg, Target{ProviderID: "mtplx", ModelName: "org/m"}, func(Stage) {})
+	if err == nil {
 		t.Fatal("start of a server that dies while loading succeeded")
 	}
 	if !recorded {
-		t.Fatal("the start never recorded the server: the fixture proves nothing")
+		t.Fatalf("the start never recorded the server (it ended with %v): the fixture proves nothing", err)
 	}
 	if pidfile, record := filesLeft(e); pidfile || record {
 		t.Errorf("pidfile left = %v, start record left = %v, want neither after a failed start", pidfile, record)
