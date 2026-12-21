@@ -22,3 +22,6 @@ bin/wt-model
 # `.claude/skills/` (this repo tracks them); add them with `git add -f`.
 # A stray `go build ./cmd/wt-session` run at the repo root once got committed.
 /wt-session
+
+# Python bytecode from the scripts/ test runners (scripts/test-go-test-sharded).
+__pycache__/
