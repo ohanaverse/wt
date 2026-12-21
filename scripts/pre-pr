@@ -22,19 +22,20 @@
 # it would have there. Tool locations and caches are resolved from the real
 # HOME first, so the scratch HOME costs nothing but the first-use setup.
 #
-# --scope splits the gate by the machine that can run it. The client is what cmd/wt-session
+# --scope narrows the gate to the packages one machine can run. The client is what cmd/wt-session
 # links (it runs on Linux and macOS alike); the host is every other package (wt-model, its
 # libraries and the test helpers: macOS only). `--scope client` runs the static half, the
-# client packages' tests and `make check`; `--scope host` runs the host packages' tests. Both
-# build and vet every package, and both end with the config-directories check. The Gitea
-# workflow runs the client on linux-tart and the host on macos-tart; `all` (the default, and
-# what a developer runs) is both on one macOS machine. Which package is in which scope is
-# scripts/go-test-sharded's `--list-scope`.
+# client packages' tests and `make check`; `--scope host` runs only the host packages' tests.
+# Both build and vet every package, and both end with the config-directories check. The Gitea
+# workflow runs `--scope client` on linux-tart and the whole gate (`all`, the default, and what
+# a developer runs) on macos-tart, which keeps what Linux cannot show: the bash 3.2 shell
+# checks, the case-insensitive filesystem tests, the git stub and codesign. Which package is in
+# which scope is scripts/go-test-sharded's `--list-scope`.
 #
 # Usage:
 #   pre-pr                  # everything, the two halves at once, Go tests sharded
 #   pre-pr --scope client   # the static half, the client packages' tests, make check
-#   pre-pr --scope host     # the host packages' tests (macOS)
+#   pre-pr --scope host     # only the host packages' tests (macOS)
 #   pre-pr --serial         # everything, one stage after another (plain make test-all)
 #   pre-pr --keep           # keep the scratch HOME afterwards (printed at the end)
 #
