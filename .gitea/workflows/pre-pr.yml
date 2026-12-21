@@ -1,8 +1,11 @@
 name: pre-pr
 
-# The merge gate: `scripts/pre-pr`, in a fresh macOS VM clone per job. No external action runs here
-# (the VM has no node and an action would download third-party code), and the PR-target trigger
-# variant is deliberately absent so a PR never runs with the base repository's token privileges.
+# The merge gate: `scripts/pre-pr`, in a fresh VM clone per job. `client` (linux-tart) runs `--scope client`: what
+# cmd/wt-session links, plus the static half. `host` (macos-tart) runs the whole gate, so the macOS-only coverage
+# (bash 3.2 shell checks, case-insensitive filesystem tests, the git stub, codesign) is kept and the host packages
+# (wt-model, its libraries, the test helpers) are only ever tested there.
+# No external action runs here (the VM has no node and an action would download third-party code), and the
+# PR-target trigger variant is deliberately absent so a PR never runs with the base repository's token privileges.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +21,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
+  client:
+    runs-on: linux-tart
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the commit
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          JOB_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init -q .
+          git remote add origin "$SERVER_URL/$REPO"
+          # The token goes to git through the environment, never argv, and is not echoed.
+          auth=$(printf 'x-access-token:%s' "$JOB_TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: Basic $auth"
+          git fetch -q --depth=1 origin "$SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='checked out %H'
+      - name: Tool versions
+        run: |
+          go version
+          shellcheck --version
+          shfmt --version
+          command -v gofmt
+      - name: Go toolchain matches go.mod
+        run: |
+          want="go$(tr -d '\r' < go.mod | awk '$1=="go"{print $2}')"
+          have=$(go env GOVERSION)
+          if [ "$have" != "$want" ]; then
+            echo "go toolchain is $have, go.mod wants $want" >&2
+            exit 1
+          fi
+          echo "go toolchain $have matches go.mod"
+      - name: pre-pr
+        # The runner may export its tokens into every step; the code under test must not see them.
+        run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL scripts/pre-pr --scope client </dev/null
+
+  host:
     runs-on: macos-tart
     timeout-minutes: 30
     steps:
@@ -56,5 +100,7 @@ jobs:
           fi
           echo "go toolchain $have matches go.mod"
       - name: pre-pr
+        # The whole gate (--scope all), not just the host half: macOS keeps what Linux cannot show (bash 3.2
+        # shell checks, case-insensitive filesystem tests, the xcode-select git stub, codesign paths).
         # The runner may export its tokens into every step; the code under test must not see them.
         run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL scripts/pre-pr </dev/null

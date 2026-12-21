@@ -46,7 +46,7 @@ go vet ./...                         # static analysis
 make check                           # lint + shfmt check + go-format-check (the gofmt -l gate `scripts/pre-pr` runs); `make format` writes both
 ```
 
-`make test-all` runs the whole sweep one stage after another (lint, the install and workflow tests, the sharded-runner tests, build/vet/test and the one-P pass); `make pre-pr` runs the same checks as the gate.
+`make test-all` runs the whole sweep one stage after another (lint, the install and workflow tests, the sharded-runner tests, build/vet/test and the one-P pass); `make pre-pr` runs the same checks as the gate, in both scopes on one machine (`make pre-pr ARGS='--scope client'` runs what the Linux Gitea job runs; the macOS job runs the whole gate, and `'--scope host'` is the host packages alone).
 
 
 ## The import-graph ratchet

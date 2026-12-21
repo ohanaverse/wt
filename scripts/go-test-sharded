@@ -32,9 +32,17 @@ Why the details below matter (each was a real failure while building this):
 
 Add a package to HEAVY when its tests alone take more than about a minute.
 
+--scope picks the packages (default all). The client is what cmd/wt-session
+links (`go list -deps`), the host is every other package of the module
+(cmd/wt-model's half and the test helpers): the client runs on Linux and macOS
+alike, the host only on macOS, so the gate runs each on the machine that can.
+Every package is in exactly one of the two; a heavy or one-P package outside the
+scope is skipped, not an error.
+
 Usage (run from anywhere; --dir defaults to the repository root):
-  go-test-sharded [--dir DIR] [--shards N] [--heavy PKG,PKG] [--single-p PKG,PKG]
-                  [--no-single-p] [--keep-logs]
+  go-test-sharded [--dir DIR] [--scope client|host|all] [--shards N]
+                  [--heavy PKG,PKG] [--single-p PKG,PKG] [--no-single-p]
+                  [--keep-logs] [--list-scope]
 
 Exit 0 all tests passed, 1 a test or shard failed, 2 could not run.
 """
@@ -128,6 +136,32 @@ def list_packages(wt):
     # `go list` prints resolved paths; wt may sit behind a symlink (/var -> /private/var).
     base = os.path.realpath(wt)
     return [os.path.relpath(os.path.realpath(d), base) for d in out.splitlines() if d.strip()]
+
+
+CLIENT_ROOT = "cmd/wt-session"
+
+
+def client_packages(wt):
+    """The module's packages that cmd/wt-session links (itself included), as paths relative to wt."""
+    rc, out, err = run_capture(["go", "list", "-deps", "-f", "{{if not .Standard}}{{.Dir}}{{end}}", "./" + CLIENT_ROOT], wt)
+    if rc != 0:
+        die("go list -deps ./%s failed:\n%s" % (CLIENT_ROOT, err.strip()))
+    base = os.path.realpath(wt)
+    rel = [os.path.relpath(os.path.realpath(d), base) for d in out.splitlines() if d.strip()]
+    # Third-party packages live in the module cache, outside wt: they come out as "../...".
+    return sorted(r for r in rel if not r.startswith(".."))
+
+
+def scope_packages(wt, all_pkgs, scope):
+    """The packages of all_pkgs that belong to scope; client and host partition all_pkgs."""
+    if scope == "all":
+        return list(all_pkgs)
+    client = set(normalize(p) for p in client_packages(wt))
+    if CLIENT_ROOT not in client:
+        die("%s is not among its own dependencies; the scope split would be empty" % CLIENT_ROOT)
+    if scope == "client":
+        return [p for p in all_pkgs if p in client]
+    return [p for p in all_pkgs if p not in client]
 
 
 def single_p_from_make(wt):
@@ -246,6 +280,9 @@ def main():
     ap.add_argument("--heavy", default=",".join(HEAVY), help="comma-separated packages to shard")
     ap.add_argument("--single-p", default=None, help="comma-separated one-P packages (default: `make print-single-p-pkgs` in --dir)")
     ap.add_argument("--no-single-p", action="store_true", help="skip the one-P pass")
+    ap.add_argument("--scope", choices=("client", "host", "all"), default="all",
+                    help="which packages: what cmd/wt-session links, every other one, or all (default)")
+    ap.add_argument("--list-scope", action="store_true", help="print the packages of --scope, one per line, and exit")
     ap.add_argument("--keep-logs", action="store_true", help="keep the per-job logs even when everything passes")
     a = ap.parse_args()
     if a.shards < 1:
@@ -254,12 +291,16 @@ def main():
     if not os.path.isfile(os.path.join(wt, "go.mod")):
         die("%s has no go.mod" % wt)
 
-    all_pkgs = [normalize(p) for p in list_packages(wt)]
+    module_pkgs = [normalize(p) for p in list_packages(wt)]
+    all_pkgs = scope_packages(wt, module_pkgs, a.scope)
+    if a.list_scope:
+        print("\n".join(all_pkgs))
+        return 0
     heavy = [normalize(p) for p in a.heavy.split(",") if p.strip()]
-    unknown = [p for p in heavy if p not in all_pkgs]
+    unknown = [p for p in heavy if p not in module_pkgs]
     if unknown:
         print("go-test-sharded: note: heavy package not in the module, ignored: " + ", ".join(unknown))
-        heavy = [p for p in heavy if p in all_pkgs]
+    heavy = [p for p in heavy if p in all_pkgs]
 
     if a.no_single_p:
         single = []
@@ -267,9 +308,10 @@ def main():
         single = [normalize(p) for p in a.single_p.split(",") if p.strip()]
     else:
         single = single_p_from_make(wt)
-    bad = [p for p in single if p not in all_pkgs]
+    bad = [p for p in single if p not in module_pkgs]
     if bad:
         die("one-P package(s) not in the module: " + ", ".join(bad))
+    single = [p for p in single if p in all_pkgs]
 
     signal.signal(signal.SIGTERM, _on_sigterm)
     tmp = tempfile.mkdtemp(prefix="go-test-sharded-")

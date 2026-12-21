@@ -230,6 +230,48 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.run_runner("--shards", "0").returncode, 2)
         self.assertEqual(self.run_runner("--single-p", "nope").returncode, 2)
 
+    # A module shaped like wt: cmd/wt-session links package b (the client), package a is linked
+    # by nothing (the host). The scope split must put each in exactly one scope: a package in
+    # neither would run nowhere, one in both would run on a machine that cannot run it.
+    def scoped_module(self):
+        mod = os.path.join(self.tmp, "scoped")
+        if not os.path.exists(mod):
+            write(os.path.join(mod, "go.mod"), GO_MOD.replace("fx", "scoped"))
+            write(os.path.join(mod, "a", "a_test.go"), A_TEST)
+            write(os.path.join(mod, "b", "b.go"), "package b\n\nfunc B() int { return 1 }\n")
+            write(os.path.join(mod, "b", "b_test.go"), B_TEST)
+            write(os.path.join(mod, "cmd", "wt-session", "main.go"),
+                  'package main\n\nimport "example.com/scoped/b"\n\nfunc main() { _ = b.B() }\n')
+        return mod
+
+    def test_scopes_partition_the_packages(self):
+        mod = self.scoped_module()
+        got = {}
+        for scope in ("client", "host", "all"):
+            r = self.run_runner("--scope", scope, "--list-scope", mod=mod)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            got[scope] = r.stdout.split()
+        self.assertEqual(got["client"], ["b", "cmd/wt-session"])
+        self.assertEqual(got["host"], ["a"])
+        self.assertEqual(sorted(got["client"] + got["host"]), sorted(got["all"]))
+
+    def test_a_scoped_run_tests_only_its_packages(self):
+        mod = self.scoped_module()
+        r = self.run_runner("--scope", "host", "--shards", "2", "--no-single-p", mod=mod)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("go-test-sharded: ok", r.stdout)
+        self.assertIn("starting 2 jobs", r.stdout)  # a's two shards, and no "rest" job: b is not host
+        # heavy "a" is outside the client scope: skipped quietly, and the client runs as one plain go test.
+        r = self.run_runner("--scope", "client", "--no-single-p", mod=mod)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("starting 1 jobs", r.stdout)
+
+    def test_a_scope_without_the_client_binary_exits_2(self):
+        self.assertEqual(self.run_runner("--scope", "client", "--list-scope").returncode, 2)
+
+    def test_a_bad_scope_exits_2(self):
+        self.assertEqual(self.run_runner("--scope", "linux").returncode, 2)
+
 
 class UnitTests(unittest.TestCase):
     @classmethod

@@ -22,22 +22,49 @@
 # it would have there. Tool locations and caches are resolved from the real
 # HOME first, so the scratch HOME costs nothing but the first-use setup.
 #
-# Usage:
-#   pre-pr            # everything, the two halves at once, Go tests sharded
-#   pre-pr --serial   # everything, one stage after another (plain make test-all)
-#   pre-pr --keep     # keep the scratch HOME afterwards (printed at the end)
+# --scope splits the gate by the machine that can run it. The client is what cmd/wt-session
+# links (it runs on Linux and macOS alike); the host is every other package (wt-model, its
+# libraries and the test helpers: macOS only). `--scope client` runs the static half, the
+# client packages' tests and `make check`; `--scope host` runs the host packages' tests. Both
+# build and vet every package, and both end with the config-directories check. The Gitea
+# workflow runs the client on linux-tart and the host on macos-tart; `all` (the default, and
+# what a developer runs) is both on one macOS machine. Which package is in which scope is
+# scripts/go-test-sharded's `--list-scope`.
 #
-# Exit 0 all green, 1 a step failed (its name is printed), 2 a needed tool is missing.
+# Usage:
+#   pre-pr                  # everything, the two halves at once, Go tests sharded
+#   pre-pr --scope client   # the static half, the client packages' tests, make check
+#   pre-pr --scope host     # the host packages' tests (macOS)
+#   pre-pr --serial         # everything, one stage after another (plain make test-all)
+#   pre-pr --keep           # keep the scratch HOME afterwards (printed at the end)
+#
+# Exit 0 all green, 1 a step failed (its name is printed), 2 a needed tool is missing or bad usage.
 
 keep=0
 serial=0
-for arg in "$@"; do
-    case "$arg" in
+scope=all
+usage="usage: pre-pr [--keep] [--serial] [--scope client|host|all]"
+while [ $# -gt 0 ]; do
+    case "$1" in
         --keep) keep=1 ;;
         --serial) serial=1 ;;
-        *) echo "usage: pre-pr [--keep] [--serial]" >&2; exit 2 ;;
+        --scope)
+            [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+            scope=$2
+            shift
+            ;;
+        *) echo "$usage" >&2; exit 2 ;;
     esac
+    shift
 done
+case "$scope" in
+    client | host | all) ;;
+    *) echo "pre-pr: --scope must be client, host or all (got: $scope)" >&2; exit 2 ;;
+esac
+if [ "$serial" = 1 ] && [ "$scope" != all ]; then
+    echo "pre-pr: --serial runs plain make test-all, which has no scope; drop --scope or --serial" >&2
+    exit 2
+fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -46,6 +73,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 for tool in go make git python3; do
     command -v "$tool" > /dev/null 2>&1 || { echo "pre-pr: $tool not on PATH" >&2; exit 2; }
 done
+# make check (lint and format) runs in every scope but host; `make format-check` passes with a
+# "skipping" line when shfmt is absent, so a runner without it would let bad formatting through.
+if [ "$scope" != host ]; then
+    for tool in shellcheck shfmt; do
+        command -v "$tool" > /dev/null 2>&1 || { echo "pre-pr: $tool not on PATH (make check would skip it silently)" >&2; exit 2; }
+    done
+fi
 real_path=$PATH
 real_path="$(dirname "$(command -v go)"):$real_path"
 go_cache=$(go env GOCACHE)
@@ -78,6 +112,10 @@ export PATH=$real_path
 export GOCACHE=$go_cache GOPATH=$go_path GOMODCACHE=$go_mod_cache GOTOOLCHAIN=$go_toolchain
 # CI's runner has no user identity either; tests must not depend on one.
 export GIT_CONFIG_NOSYSTEM=1
+# Git on Linux refuses to commit with no identity configured; on macOS it guesses one from the
+# account, so a test that leans on the guess passes on a Mac and fails on the Linux runner. The
+# scratch HOME's gitconfig turns the guess off everywhere, so that mistake fails here too.
+printf '[user]\n\tuseConfigOnly = true\n' > "$scratch/.gitconfig"
 
 # On macOS /usr/bin/git is a stub that runs the real git through xcode-select, so
 # every git a test starts costs two execs. The suite starts tens of thousands of
@@ -141,23 +179,37 @@ kill_tree() {
 fast_gate() {
     local logs="$scratch/pre-pr-logs" t0=$SECONDS static_rc=0 go_rc=0
     mkdir -p "$logs"
-    echo "==> pre-pr: Static half and Go half, at once (pre-pr --serial runs them one after another)"
+    if [ "$scope" = host ]; then
+        echo "==> pre-pr: Go half only (scope host: the static half runs in the client scope)"
+    else
+        echo "==> pre-pr: Static half and Go half, at once (pre-pr --serial runs them one after another)"
+    fi
     # The trap goes in before either half starts, so a signal between the two
     # launches cannot leave a half running with its scratch HOME deleted.
     static_pid="" go_pid=""
     trap 'kill_tree "$static_pid"; kill_tree "$go_pid"; exit 130' INT TERM
-    async "$logs/static.log" bash -c 'make lint && make test-install-skills && make test-install-client && make test-install-sh && make test-gitea-workflow && make test-go-sharded'
-    static_pid=$async_pid
-    async "$logs/go.log" bash -c 'go build ./... && go vet ./... && scripts/go-test-sharded'
+    if [ "$scope" != host ]; then
+        async "$logs/static.log" bash -c 'make lint && make test-install-skills && make test-install-client && make test-install-sh && make test-gitea-workflow && make test-go-sharded'
+        static_pid=$async_pid
+    fi
+    async "$logs/go.log" bash -c 'go build ./... && go vet ./... && scripts/go-test-sharded --scope "$1"' _ "$scope"
     go_pid=$async_pid
-    wait "$static_pid" || static_rc=$?
+    if [ -n "$static_pid" ]; then
+        wait "$static_pid" || static_rc=$?
+    fi
     wait "$go_pid" || go_rc=$?
     trap - INT TERM
-    echo "--- Static half (lint, install and workflow tests, go-test-sharded tests): exit $static_rc"
-    cat "$logs/static.log"
-    echo "--- Go half (build and vet, sharded tests, multi-P and one-P passes): exit $go_rc"
+    if [ -n "$static_pid" ]; then
+        echo "--- Static half (lint, install and workflow tests, go-test-sharded tests): exit $static_rc"
+        cat "$logs/static.log"
+    fi
+    echo "--- Go half (build and vet, sharded tests of scope $scope, multi-P and one-P passes): exit $go_rc"
     cat "$logs/go.log"
-    echo "pre-pr: both halves took $((SECONDS - t0))s"
+    if [ -n "$static_pid" ]; then
+        echo "pre-pr: both halves took $((SECONDS - t0))s"
+    else
+        echo "pre-pr: the Go half took $((SECONDS - t0))s"
+    fi
     if [ "$static_rc" != 0 ]; then
         echo "pre-pr: FAILED at: Static half (lint, install and workflow tests, go-test-sharded tests)" >&2
         exit 1
@@ -173,6 +225,8 @@ if [ "$serial" = 1 ]; then
 else
     fast_gate
 fi
-step "make check (lint, shell and Go format checks)" make check
+if [ "$scope" != host ]; then
+    step "make check (lint, shell and Go format checks)" make check
+fi
 step "tests left the real config directories alone" scripts/check-config-dirs-untouched
-echo "pre-pr: all green"
+echo "pre-pr: all green (scope $scope)"

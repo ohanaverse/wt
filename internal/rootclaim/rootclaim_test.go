@@ -9,14 +9,16 @@ import (
 )
 
 // repo makes a repository with one commit on main and returns its root with
-// symlinks resolved.
+// symlinks resolved. The commit carries its own identity: a CI runner has none,
+// and git on Linux refuses to commit without one (macOS guesses it from the
+// account), so a test relying on the guess fails only off the developer's Mac.
 func repo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	for _, args := range [][]string{
 		{"init", "-q"},
 		{"symbolic-ref", "HEAD", "refs/heads/main"},
-		{"commit", "--allow-empty", "-q", "-m", "init"},
+		{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "init"},
 	} {
 		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)

@@ -1,11 +1,14 @@
 #!/bin/bash
 # test-gitea-workflow — structural check of the Gitea Actions gate, grep only (no yq, no python).
 #
-# Asserts that .gitea/workflows/pre-pr.yml is the only workflow, runs on the macos-tart label with
-# a 30-minute timeout, triggers on pull_request (opened, synchronize, reopened), push to main and
-# workflow_dispatch and never on pull_request_target, uses no external action, runs
-# `scripts/pre-pr </dev/null`, checks that gofmt resolves, guards the Go version against go.mod, cancels a PR's superseded runs (one pinned concurrency group, cancel-in-progress), mentions the job token only
-# as an env entry, has no uv in it (the gate is Go-only), and that .github/workflows holds no workflow any more.
+# Asserts that .gitea/workflows/pre-pr.yml is the only workflow, holds exactly two jobs, `client` on the
+# linux-tart label and `host` on macos-tart, each with a 30-minute timeout, and that the workflow triggers
+# on pull_request (opened, synchronize, reopened), push to main and workflow_dispatch and never on
+# pull_request_target, uses no external action, cancels a PR's superseded runs (one pinned concurrency group,
+# cancel-in-progress), has no uv in it (the gate is Go-only) and that .github/workflows holds no workflow any
+# more. Each job, separately: its last line runs `scripts/pre-pr --scope client </dev/null` (client) or `scripts/pre-pr </dev/null` (host, the whole gate) under `env -u` of the
+# runner tokens, it checks that gofmt resolves, guards the Go version against go.mod, and mentions the job
+# token only as an env entry of its first (checkout) step.
 #
 # Usage:
 #   test-gitea-workflow [--root DIR]   # DIR defaults to the repo root derived from this script
@@ -25,6 +28,8 @@ done
 
 wf=$root/.gitea/workflows/pre-pr.yml
 failed=0
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-gitea-workflow.XXXXXX") || exit 1
+trap 'rm -rf "$scratch"' EXIT
 
 ok() { echo "ok:   $*"; }
 bad() { echo "FAIL: $*"; failed=1; }
@@ -34,8 +39,19 @@ check() {
     shift
     if "$@" > /dev/null 2>&1; then ok "$d"; else bad "$d"; fi
 }
-has() { grep -Eq -- "$1" "$wf"; }
-lacks() { ! grep -Eq -- "$1" "$wf"; }
+# has/lacks read $cur: the whole workflow, or one job's text while a per-job check runs.
+cur=$wf
+has() { grep -Eq -- "$1" "$cur"; }
+lacks() { ! grep -Eq -- "$1" "$cur"; }
+# jobtext JOB: the lines of one job (its "  JOB:" line up to the next job), written to $scratch/JOB.yml.
+jobtext() {
+    awk -v j="$1" '
+        /^jobs:/ { inj = 1; next }
+        inj && $0 ~ "^  " j ":[[:space:]]*$" { f = 1; print; next }
+        inj && /^  [^ #]/ { f = 0 }
+        f
+    ' "$wf" > "$scratch/$1.yml"
+}
 
 # Every file this test reads must exist.
 for f in .gitea/workflows/pre-pr.yml go.mod scripts/pre-pr; do
@@ -55,10 +71,9 @@ else
     ok ".github/workflows holds no *.yml or *.yaml"
 fi
 
-check "exactly one job" test "$(awk '/^jobs:/{j=1;next} j && /^  [^ #]/{n++} END{print n+0}' "$wf")" = 1
-check "exactly one runs-on line" test "$(grep -c 'runs-on:' "$wf")" = 1
-check "runs-on: macos-tart" has '^[[:space:]]+runs-on: macos-tart[[:space:]]*$'
-check "timeout-minutes: 30" has '^[[:space:]]+timeout-minutes: 30[[:space:]]*$'
+# The two jobs: client on Linux (what cmd/wt-session links), host on macOS (everything else).
+check "exactly two jobs, client and host" test "$(awk '/^jobs:/{j=1;next} j && /^  [^ #]/{printf "%s ", $1}' "$wf")" = "client: host: "
+check "one runs-on line per job" test "$(grep -c 'runs-on:' "$wf")" = 2
 check "trigger pull_request" has '^  pull_request:'
 check "pull_request types opened, synchronize, reopened" has 'types: \[opened, synchronize, reopened\]'
 check "trigger push on main" has '^  push:'
@@ -72,20 +87,57 @@ check "no || anywhere (no failure swallowed)" lacks '\|\|'
 check "no git config (the auth header is never persisted)" lacks 'git[[:space:]]+config'
 check "no set -x (would echo the token header)" lacks 'set -[a-z]*x'
 
-last=$(grep -Ev '^[[:space:]]*$' "$wf" | tail -1)
-case "$last" in
-    *"scripts/pre-pr </dev/null") ok "last non-blank line runs scripts/pre-pr </dev/null" ;;
-    *) bad "last non-blank line runs scripts/pre-pr </dev/null (found: $last)" ;;
-esac
-unset_re='run: env -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL scripts/pre-pr </dev/null$'
-if printf '%s\n' "$last" | grep -Eq -- "$unset_re"; then ok "last line unsets the runner token variables (env -u)"; else bad "last line unsets the runner token variables (env -u)"; fi
-
 check "no uv in the workflow (the gate is Go-only)" lacks '\buv\b'
-check "Tool versions step checks that gofmt resolves" has '^[[:space:]]+command -v gofmt[[:space:]]*$'
-check "Go version guard reads go.mod (CRLF-tolerant)" has "tr -d '[\\]r' < go.mod"
-check "Go version guard compares go env GOVERSION" has 'go env GOVERSION'
-check "go guard compares have with want" has 'if \[ "\$have" != "\$want" \]; then'
-check "go guard exits 1" has '^[[:space:]]+exit 1$'
+
+unset_re=' -u GITHUB_TOKEN -u GITEA_TOKEN -u ACTIONS_RUNTIME_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_RUNTIME_URL '
+for job in client host; do
+    jobtext "$job"
+    cur=$scratch/$job.yml
+    case "$job" in
+        (client) label=linux-tart ;;
+        (*) label=macos-tart ;;
+    esac
+    check "runs-on: $label [$job]" has "^[[:space:]]+runs-on: ${label}[[:space:]]*\$"
+    check "timeout-minutes: 30 [$job]" has '^[[:space:]]+timeout-minutes: 30[[:space:]]*$'
+
+    last=$(grep -Ev '^[[:space:]]*$' "$cur" | tail -1)
+    # The host job runs the whole gate (macOS keeps the bash 3.2, case-insensitive and git-stub coverage);
+    # the client job runs only its scope.
+    case "$job" in
+        (client) want="scripts/pre-pr --scope client </dev/null" ;;
+        (*) want="scripts/pre-pr </dev/null" ;;
+    esac
+    case "$last" in
+        (*"$want") ok "last non-blank line runs $want [$job]" ;;
+        (*) bad "last non-blank line runs $want [$job] (found: $last)" ;;
+    esac
+    if printf '%s\n' "$last" | grep -Fq -- "run: env$unset_re$want"; then
+        ok "last line unsets the runner token variables (env -u) [$job]"
+    else
+        bad "last line unsets the runner token variables (env -u) [$job]"
+    fi
+
+    check "Tool versions step checks that gofmt resolves [$job]" has '^[[:space:]]+command -v gofmt[[:space:]]*$'
+    check "Go version guard reads go.mod (CRLF-tolerant) [$job]" has "tr -d '[\\]r' < go.mod"
+    check "Go version guard compares go env GOVERSION [$job]" has 'go env GOVERSION'
+    check "go guard compares have with want [$job]" has 'if \[ "\$have" != "\$want" \]; then'
+    check "go guard exits 1 [$job]" has '^[[:space:]]+exit 1$'
+
+    # The token: one env entry, in the job's first (checkout) step, used only there, never echoed.
+    range=$(awk '/^      - name:/{n++; if (n==1) s=NR; else if (n==2) e=NR} END{print s, (e ? e : NR+1)}' "$cur")
+    cs=${range% *}
+    ce=${range#* }
+    tokl=$(grep -nE 'github\.token|secrets\.' "$cur" | cut -d: -f1)
+    if [ "$(printf '%s\n' "$tokl" | grep -c .)" = 1 ] && [ "$tokl" -gt "$cs" ] && [ "$tokl" -lt "$ce" ] && sed -n "${tokl}p" "$cur" | grep -Eq '^[[:space:]]+JOB_TOKEN: \$\{\{ github\.token \}\}[[:space:]]*$'; then
+        ok "github.token appears exactly once, as JOB_TOKEN in the checkout step [$job]"
+    else
+        bad "github.token appears exactly once, as JOB_TOKEN in the checkout step [$job] (lines: $tokl; step $cs-$ce)"
+    fi
+    outside=$(grep -n 'JOB_TOKEN' "$cur" | cut -d: -f1 | awk -v s="$cs" -v e="$ce" '$1<=s || $1>=e')
+    [ -z "$outside" ] && ok "JOB_TOKEN used only in the checkout step [$job]" || bad "JOB_TOKEN used only in the checkout step [$job] (lines: $outside)"
+    check "no echo of the token or the auth header [$job]" lacks '(^|[^a-z])echo[^|]*(JOB_TOKEN|\$auth|GIT_CONFIG_VALUE)'
+done
+cur=$wf
 
 # ${{ }} may stand only as the value of an env entry (KEY: ${{ expr }}), with an expression from
 # the allowed list; never in run: text, never an untrusted PR field.
@@ -120,20 +172,6 @@ if [ -n "$conc_l" ] && [ -n "$jobs_l" ] && [ "$conc_l" -lt "$jobs_l" ]; then
 else
     bad "concurrency is top level, before jobs: (lines: concurrency ${conc_l:-none}, jobs ${jobs_l:-none})"
 fi
-
-# The token: one env entry, in the checkout step, used only there, never echoed.
-range=$(awk '/^      - name:/{n++; if (n==1) s=NR; else if (n==2) e=NR} END{print s, (e ? e : NR+1)}' "$wf")
-cs=${range% *}
-ce=${range#* }
-tokl=$(grep -nE 'github\.token|secrets\.' "$wf" | cut -d: -f1)
-if [ "$(printf '%s\n' "$tokl" | grep -c .)" = 1 ] && [ "$tokl" -gt "$cs" ] && [ "$tokl" -lt "$ce" ] && sed -n "${tokl}p" "$wf" | grep -Eq '^[[:space:]]+JOB_TOKEN: \$\{\{ github\.token \}\}[[:space:]]*$'; then
-    ok "github.token appears exactly once, as JOB_TOKEN in the checkout step"
-else
-    bad "github.token appears exactly once, as JOB_TOKEN in the checkout step (lines: $tokl; step $cs-$ce)"
-fi
-outside=$(grep -n 'JOB_TOKEN' "$wf" | cut -d: -f1 | awk -v s="$cs" -v e="$ce" '$1<=s || $1>=e')
-[ -z "$outside" ] && ok "JOB_TOKEN used only in the checkout step" || bad "JOB_TOKEN used only in the checkout step (lines: $outside)"
-check "no echo of the token or the auth header" lacks '(^|[^a-z])echo[^|]*(JOB_TOKEN|\$auth|GIT_CONFIG_VALUE)'
 
 [ "$failed" = 0 ] && echo "test-gitea-workflow: all checks passed" || echo "test-gitea-workflow: FAILED"
 exit "$failed"
