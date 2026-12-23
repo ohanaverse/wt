@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-install-skills — `make install-skills` installs wt-repo-cleanup only for agents on PATH.
+# test-install-skills — `make install-skills` installs the wt skills (wt-repo-cleanup, wt-manage-slot-profiles) only for agents on PATH.
 #
 # Runs the target in a scratch HOME with a scratch PATH that holds only fake agent commands and
 # symlinks to the few tools the recipe needs (sh, cp, rm, mkdir), so it never touches the real
@@ -29,14 +29,14 @@ for t in sh cp rm mkdir; do
     ln -s "$p" "$tools/$t"
 done
 
-skill_src="$root/.claude/skills/wt-repo-cleanup/SKILL.md"
+skills="wt-repo-cleanup wt-manage-slot-profiles"
 
-# skill_path AGENT HOME -> where install-skill-AGENT puts the skill.
+# skill_path AGENT HOME SKILL -> where install-skill-AGENT puts SKILL.
 skill_path() {
     case $1 in
-        claude) echo "$2/.claude/skills/wt-repo-cleanup/SKILL.md" ;;
-        pi) echo "$2/.agents/skills/wt-repo-cleanup/SKILL.md" ;;
-        codex) echo "$2/.codex/skills/wt-repo-cleanup/SKILL.md" ;;
+        claude) echo "$2/.claude/skills/$3/SKILL.md" ;;
+        pi) echo "$2/.agents/skills/$3/SKILL.md" ;;
+        codex) echo "$2/.codex/skills/$3/SKILL.md" ;;
     esac
 }
 
@@ -60,15 +60,19 @@ check_case() {
     [ "$rc" = 0 ] || fail "$name: make install-skills exited $rc: $out"
     local installed="" skipped="" want_dirs=""
     for a in claude pi codex; do
-        local f; f=$(skill_path "$a" "$home")
+        local sk
         case " $expect " in
             *" $a "*)
-                cmp -s "$skill_src" "$f" || fail "$name: $a should have the skill copied to $f"
+                for sk in $skills; do
+                    cmp -s "$root/.claude/skills/$sk/SKILL.md" "$(skill_path "$a" "$home" "$sk")" || fail "$name: $a should have $sk copied to $(skill_path "$a" "$home" "$sk")"
+                done
                 installed="$installed $a"
                 case $a in claude) want_dirs="$want_dirs ./.claude" ;; pi) want_dirs="$want_dirs ./.agents" ;; codex) want_dirs="$want_dirs ./.codex" ;; esac
                 ;;
             *)
-                [ ! -e "$f" ] || fail "$name: $a is not on PATH but got the skill"
+                for sk in $skills; do
+                    [ ! -e "$(skill_path "$a" "$home" "$sk")" ] || fail "$name: $a is not on PATH but got $sk"
+                done
                 case "$out" in *"skipped $a: not on PATH"*) ;; *) fail "$name: no 'skipped $a' line in: $out" ;; esac
                 skipped="$skipped $a"
                 ;;
@@ -100,7 +104,9 @@ home="$scratch/all/home"
 mkdir -p "$home/.claude/skills/other"; : > "$home/.claude/skills/other/SKILL.md"
 out=$(cd "$root" && HOME="$home" PATH="$tools" "$make_bin" uninstall-skills 2>&1) || fail "uninstall-skills exited non-zero: $out"
 for a in claude pi codex; do
-    [ ! -e "$(dirname "$(skill_path "$a" "$home")")" ] || fail "uninstall-skills left the $a skill"
+    for sk in $skills; do
+        [ ! -e "$(dirname "$(skill_path "$a" "$home" "$sk")")" ] || fail "uninstall-skills left the $a $sk skill"
+    done
 done
 [ -e "$home/.claude/skills/other/SKILL.md" ] || fail "uninstall-skills removed an unrelated skill"
 

@@ -918,3 +918,19 @@ routes.
   that slot fails at ollama until the model is pulled.
 - Claude Code assumes a 200K context window for an id it does not know. A
   profile can set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in its `env`.
+
+## Keeping slot profiles current
+
+Slot profiles (`~/.config/wt-model/slot-profiles.toml` on the model host) go stale: a model leaves the registry, a profile stops being launched, a better model appears. The project skill `wt-manage-slot-profiles` (`.claude/skills/wt-manage-slot-profiles/` in this repository) walks through it in Claude Code: it refreshes the scores when stale, offers to remove unused profiles, proposes better models per profile and confirms every write. Ask Claude to "manage my slot profiles" from a checkout of this repository.
+
+The skill needs the model host: the writes are `wt-model profile slots` commands, which run there (a session's `wt profile slots add|set|rm|repoint` only points to them). The commands it runs, which you can also run yourself:
+
+```bash
+wt profile slots usage                       # launches per profile over 1/7/30 days, last launch, comment
+wt profile slots candidates [--near <model-id>]   # registry models ranked by score and price
+wt-model profile slots set <name> --slot <slot>=<model-id>   # on the host
+wt-model profile slots rm <name>                             # on the host
+wt smoke                                     # prove a changed profile's models answer
+```
+
+Each write keeps a backup in `~/.config/wt-model/backups/` (the newest 20) and is validated before it replaces the file; `wt-model profile list` shows the result on the host and `wt profile list` the served copy on a session. Candidate scores are only as current as the scores file the model server reads (see [wt-scores.md](../wt-scores.md)): refresh it with the scorer that writes it (for modeltiers, `modeltiers run`). Full reference for the commands: [Managing the file](#managing-the-file).

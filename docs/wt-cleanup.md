@@ -891,3 +891,15 @@ the rules are narrower than for a local branch:
   (reason `not_checked`, "the pull-request state of another remote's branch
   is not checked"; it is not a gh failure, so the header's gh line never names
   it), never proven by git's proofs alone.
+
+## Notes for scripts and agents
+
+- **A branch can read as new right after a repack.** An old branch whose reflog has expired reads as new (younger than `--min-age`) for 10 minutes after anything rewrites `packed-refs` (a clone, `git gc`, a fetch that prunes a packed ref); re-run later or with `--no-fetch`.
+- **A fetch that needs a passphrase fails at once.** On `--json`, `--plain` and a pipe the fetch never prompts, so a remote that would ask for a passphrase or password fails immediately; the header names the failed fetch and the rows are judged as of the last fetch. Load the key into `ssh-agent`, or fetch by hand, and run the command again.
+- **An unknown or unrecognised forge.** A repository whose `origin` is not on GitHub or Gitea, or one wt does not recognise as either (an ssh host alias, an `insteadOf` short form, GitHub Enterprise, a Gitea server that does not answer), counts as having no pull requests, so no PR state floors its rows.
+
+### Letting an agent drive it
+
+The `wt-repo-cleanup` skill runs this same cleanup in Claude Code, Pi or Codex (ask your agent to run `wt-repo-cleanup`; how a host invokes a skill by name differs). It reads `wt worktrees --json` (which fetches every remote first), asks you per item whether to keep, move (`wt rescue`) or discard it, offers `wt restore-root` when the main checkout sits off the default branch, and applies each decision through `wt remove` with only the approval flags you gave for that item. It never switches the root on its own. It needs a `wt` that knows the `worktrees` subcommand (`wt worktrees --help` prints the list's own help; an older `wt` prints the launcher's help); the PR lookup that proves an origin branch merged uses `gh` for a github.com origin and the server's REST API for a Gitea or Forgejo one (a git credential, or `WT_GITEA_TOKEN` with `WT_GITEA_URL`, see above), and when the lookup cannot answer the row is floored at less sure instead of proven.
+
+The skill lives in this repository (`.claude/skills/wt-repo-cleanup/`) and is installed globally from it: `install.sh` (for each agent found on `PATH`, and again on a re-run) or, in a checkout, `make install-all` / `make install-skills` / `make install-skill-claude|pi|codex` ([deployment.md](deployment.md#install-the-wt-client-without-the-repo)). These write to the default config dirs (`~/.claude`, `~/.agents`, `~/.codex`): they do not follow `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, so an agent that relocates its config will not see the skill until you copy it there by hand.

@@ -22,7 +22,7 @@ macOS is the main platform (LaunchAgents, local MLX backends); the client instal
 
 ## Install
 
-**A session machine (the client only):** `wt`, `wt-session`, the `*-wt` shims and the `wt-repo-cleanup` skill for each of claude, pi and codex found on `PATH`, built from source with no checkout:
+**A session machine (the client only):** `wt`, `wt-session`, the `*-wt` shims and the `wt-repo-cleanup` and `wt-manage-slot-profiles` skills for each of claude, pi and codex found on `PATH`, built from source with no checkout:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ohanaverse/wt/HEAD/install.sh | bash
@@ -34,7 +34,7 @@ Flags, pinning a ref, and where the source and Go toolchain go: [docs/deployment
 
 ```bash
 make install      # build bin/wt-session, bin/wt (the same binary) and bin/wt-model; copy them and the shims to ~/.local/bin
-make install-all  # make install, then the wt-repo-cleanup skill for each of claude, pi and codex on PATH
+make install-all  # make install, then the wt skills (wt-repo-cleanup, wt-manage-slot-profiles) for each of claude, pi and codex on PATH
 make install-client [PREFIX=DIR] [AGENTS="A B"]   # the client only, like install.sh
 make help         # every target
 ```
@@ -74,6 +74,8 @@ Launchers install a `block-main-commit` pre-commit hook in the repository they r
 | Which file each part owns | [docs/configuration.md](docs/configuration.md) |
 | Per-agent notes, profiles and slot profiles | [docs/wt-agents/](docs/wt-agents/README.md) |
 | Updating | [docs/wt-update.md](docs/wt-update.md) |
+| A walk through launching: shims, pickers, model pins, launch history | [docs/wt-launch-guide.md](docs/wt-launch-guide.md) |
+| How wt compares with worktrunk (research snapshot) | [docs/worktrunk-comparison.md](docs/worktrunk-comparison.md) |
 | The CLI and TUI style guide | [docs/style-guide.md](docs/style-guide.md) |
 | Code-level notes | [docs/internals/](docs/internals/packages.md), [CLAUDE.md](CLAUDE.md) |
 | JSON and TOML contracts | [docs/contracts/](docs/contracts/) |

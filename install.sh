@@ -1,5 +1,5 @@
 #!/bin/bash
-# install.sh — put the wt client (wt, wt-session, the *-wt shims and the wt-repo-cleanup skill) on
+# install.sh — put the wt client (wt, wt-session, the *-wt shims and the wt-repo-cleanup and wt-manage-slot-profiles skills) on
 # this machine from a ref of ohanaverse/wt. No checkout, no prompts, macOS or Linux.
 #
 #   curl -fsSL https://raw.githubusercontent.com/ohanaverse/wt/HEAD/install.sh | bash
@@ -24,7 +24,7 @@ usage() {
     cat <<'EOF'
 Usage: install.sh [--ref REF] [--prefix DIR] [--src DIR] [--agents "A B"] [--help]
 
-Installs the wt client: wt, wt-session, the *-wt shims, and the wt-repo-cleanup skill for each
+Installs the wt client: wt, wt-session, the *-wt shims, and the wt-repo-cleanup and wt-manage-slot-profiles skills for each
 agent found on PATH. Never wt-model, LiteLLM, llmbench or modeltiers. Never prompts.
 
   --ref REF       git ref to install: a branch, tag or commit sha        (LOCAL_AI_REF, default HEAD)
@@ -327,7 +327,7 @@ report() {
     fi
     printf 'Installed the wt client (%s/%s) from %s:\n' "$OS" "$ARCH" "$LOCAL_AI_REF"
     printf '  commands:  wt, wt-session and the *-wt shims in %s\n' "$LOCAL_AI_PREFIX"
-    printf '  skill:     wt-repo-cleanup for each of "%s" found on PATH (see the make output above)\n' "$LOCAL_AI_AGENTS"
+    printf '  skills:    wt-repo-cleanup and wt-manage-slot-profiles for each of "%s" found on PATH (see the make output above)\n' "$LOCAL_AI_AGENTS"
     printf '  source:    %s (replaced on each run)\n' "$LOCAL_AI_SRC"
     case ":$PATH:" in
         (*":$LOCAL_AI_PREFIX:"*) ;;

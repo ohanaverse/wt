@@ -117,10 +117,11 @@ uninstall: ## Remove the installed wt, wt-session, wt-model and *-wt shims from 
 	rm -f $(BINDIR)/*-wt $(BINDIR)/wt-session $(BINDIR)/wt $(BINDIR)/wt-model
 	@echo "Uninstalled wt scripts from $(BINDIR)"
 
-# wt-repo-cleanup is the one skill meant to run in any repo, so it is installed globally for
-# each agent host. The other wt-* skills are repo-local. Each install replaces the old
-# repo-cleanup copy (from the retired standalone repo) and any earlier wt-repo-cleanup.
-SKILL_SRC := .claude/skills/wt-repo-cleanup/SKILL.md
+# wt-repo-cleanup and wt-manage-slot-profiles are the skills meant to run outside a wt checkout
+# (cleanup in any repo, slot profiles on the model host), so they are installed globally for each
+# agent host. The other wt-* skills are repo-local. Each install replaces the old repo-cleanup
+# copy (from the retired standalone repo) and any earlier copy of an installed skill.
+SKILLS := wt-repo-cleanup wt-manage-slot-profiles
 
 # PREFIX is where `install-client` puts the binaries; AGENTS the skill hosts. Both are read from
 # the command line only: a PREFIX or AGENTS exported in the environment (common names) must not
@@ -132,25 +133,34 @@ ifneq ($(origin AGENTS),command line)
 AGENTS := claude pi codex
 endif
 
-install-skill-claude: ## Install wt-repo-cleanup for Claude Code (~/.claude/skills)
-	@rm -rf $(HOME)/.claude/skills/repo-cleanup $(HOME)/.claude/skills/wt-repo-cleanup
-	@mkdir -p $(HOME)/.claude/skills/wt-repo-cleanup
-	@cp $(SKILL_SRC) $(HOME)/.claude/skills/wt-repo-cleanup/SKILL.md
-	@echo "installed wt-repo-cleanup -> $(HOME)/.claude/skills/wt-repo-cleanup"
+install-skill-claude: ## Install the wt skills ($(SKILLS)) for Claude Code (.claude/skills)
+	@rm -rf $(HOME)/.claude/skills/repo-cleanup
+	@for s in $(SKILLS); do \
+		rm -rf $(HOME)/.claude/skills/$$s || exit 1; \
+		mkdir -p $(HOME)/.claude/skills/$$s || exit 1; \
+		cp .claude/skills/$$s/SKILL.md $(HOME)/.claude/skills/$$s/SKILL.md || exit 1; \
+		echo "installed $$s -> $(HOME)/.claude/skills/$$s"; \
+	done
 
-install-skill-pi: ## Install wt-repo-cleanup for Pi (~/.agents/skills)
-	@rm -rf $(HOME)/.agents/skills/repo-cleanup $(HOME)/.agents/skills/wt-repo-cleanup
-	@mkdir -p $(HOME)/.agents/skills/wt-repo-cleanup
-	@cp $(SKILL_SRC) $(HOME)/.agents/skills/wt-repo-cleanup/SKILL.md
-	@echo "installed wt-repo-cleanup -> $(HOME)/.agents/skills/wt-repo-cleanup"
+install-skill-pi: ## Install the wt skills ($(SKILLS)) for Pi (.agents/skills)
+	@rm -rf $(HOME)/.agents/skills/repo-cleanup
+	@for s in $(SKILLS); do \
+		rm -rf $(HOME)/.agents/skills/$$s || exit 1; \
+		mkdir -p $(HOME)/.agents/skills/$$s || exit 1; \
+		cp .claude/skills/$$s/SKILL.md $(HOME)/.agents/skills/$$s/SKILL.md || exit 1; \
+		echo "installed $$s -> $(HOME)/.agents/skills/$$s"; \
+	done
 
-install-skill-codex: ## Install wt-repo-cleanup for Codex (~/.codex/skills)
-	@rm -rf $(HOME)/.codex/skills/repo-cleanup $(HOME)/.codex/skills/wt-repo-cleanup
-	@mkdir -p $(HOME)/.codex/skills/wt-repo-cleanup
-	@cp $(SKILL_SRC) $(HOME)/.codex/skills/wt-repo-cleanup/SKILL.md
-	@echo "installed wt-repo-cleanup -> $(HOME)/.codex/skills/wt-repo-cleanup"
+install-skill-codex: ## Install the wt skills ($(SKILLS)) for Codex (.codex/skills)
+	@rm -rf $(HOME)/.codex/skills/repo-cleanup
+	@for s in $(SKILLS); do \
+		rm -rf $(HOME)/.codex/skills/$$s || exit 1; \
+		mkdir -p $(HOME)/.codex/skills/$$s || exit 1; \
+		cp .claude/skills/$$s/SKILL.md $(HOME)/.codex/skills/$$s/SKILL.md || exit 1; \
+		echo "installed $$s -> $(HOME)/.codex/skills/$$s"; \
+	done
 
-install-skills: ## Install wt-repo-cleanup for each of AGENTS (default claude, pi and codex) found on PATH
+install-skills: ## Install the wt skills for each of AGENTS (default claude, pi and codex) found on PATH
 	@installed=""; skipped=""; \
 	for a in $(AGENTS); do \
 		if command -v $$a > /dev/null 2>&1; then \
@@ -164,22 +174,22 @@ install-skills: ## Install wt-repo-cleanup for each of AGENTS (default claude, p
 
 # One command for the whole machine: the binaries, then the skill for each agent whose command is
 # on PATH (the test wt itself uses to launch an agent). An absent agent is skipped, not an error.
-install-all: install ## Install everything: make install, then the wt-repo-cleanup skill for each of claude, pi, codex on PATH
+install-all: install ## Install everything: make install, then the wt skills for each of claude, pi, codex on PATH
 	@$(MAKE) --no-print-directory install-skills
 	@echo "next: this installs no model server. On a machine that serves models, run 'wt-model setup' (Setup tab: choose local, then a); a session machine uses 'wt config' (Mode tab)."
 
-uninstall-skill-claude: ## Remove wt-repo-cleanup from Claude Code
-	@rm -rf $(HOME)/.claude/skills/wt-repo-cleanup
+uninstall-skill-claude: ## Remove the wt skills from Claude Code
+	@for s in $(SKILLS); do rm -rf $(HOME)/.claude/skills/$$s; done
 
-uninstall-skill-pi: ## Remove wt-repo-cleanup from Pi
-	@rm -rf $(HOME)/.agents/skills/wt-repo-cleanup
+uninstall-skill-pi: ## Remove the wt skills from Pi
+	@for s in $(SKILLS); do rm -rf $(HOME)/.agents/skills/$$s; done
 
-uninstall-skill-codex: ## Remove wt-repo-cleanup from Codex
-	@rm -rf $(HOME)/.codex/skills/wt-repo-cleanup
+uninstall-skill-codex: ## Remove the wt skills from Codex
+	@for s in $(SKILLS); do rm -rf $(HOME)/.codex/skills/$$s; done
 
 # Removal ignores PATH: an agent uninstalled since the install still has its copy to clean up.
-uninstall-skills: uninstall-skill-claude uninstall-skill-pi uninstall-skill-codex ## Remove wt-repo-cleanup from claude, pi and codex, whether or not they are on PATH
-	@echo "removed wt-repo-cleanup from claude, pi and codex"
+uninstall-skills: uninstall-skill-claude uninstall-skill-pi uninstall-skill-codex ## Remove the wt skills from claude, pi and codex, whether or not they are on PATH
+	@echo "removed $(SKILLS) from claude, pi and codex"
 
 SHELL_SCRIPTS := \
 	scripts/lib/update-common.sh \

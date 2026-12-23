@@ -118,7 +118,7 @@ make_tarball() {
     local out=$1 marker=$2 gover=${3:-} stage
     stage=$(mktemp -d "$scratch/stage.XXXXXX") || exit 1
     local t="$stage/wt-HEAD"
-    mkdir -p "$t/bin" "$t/.claude/skills/wt-repo-cleanup"
+    mkdir -p "$t/bin" "$t/.claude/skills/wt-repo-cleanup" "$t/.claude/skills/wt-manage-slot-profiles"
     cp "$root/Makefile" "$t/Makefile"
     cp "$root/go.mod" "$t/go.mod"
     if [ -n "$gover" ]; then
@@ -126,6 +126,7 @@ make_tarball() {
     fi
     cp "$root"/bin/*-wt "$t/bin/"
     cp "$root/.claude/skills/wt-repo-cleanup/SKILL.md" "$t/.claude/skills/wt-repo-cleanup/SKILL.md"
+    cp "$root/.claude/skills/wt-manage-slot-profiles/SKILL.md" "$t/.claude/skills/wt-manage-slot-profiles/SKILL.md"
     echo "$marker" > "$t/$marker"
     "$real_tar" -czf "$out" -C "$stage" wt-HEAD
 }
@@ -206,11 +207,12 @@ make_gobase "$scratch/gobase-two" good 1.26.0
 make_gobase "$scratch/gobase-three" good 1.26.7
 
 skill_src="$root/.claude/skills/wt-repo-cleanup/SKILL.md"
+# skill_path AGENT HOME [SKILL] -> where the install puts SKILL (default wt-repo-cleanup).
 skill_path() {
     case $1 in
-        claude) echo "$2/.claude/skills/wt-repo-cleanup/SKILL.md" ;;
-        pi) echo "$2/.agents/skills/wt-repo-cleanup/SKILL.md" ;;
-        codex) echo "$2/.codex/skills/wt-repo-cleanup/SKILL.md" ;;
+        claude) echo "$2/.claude/skills/${3:-wt-repo-cleanup}/SKILL.md" ;;
+        pi) echo "$2/.agents/skills/${3:-wt-repo-cleanup}/SKILL.md" ;;
+        codex) echo "$2/.codex/skills/${3:-wt-repo-cleanup}/SKILL.md" ;;
     esac
 }
 
@@ -255,6 +257,7 @@ for f in wt wt-session $shims; do
 done
 [ ! -e "$p/wt-model" ] || fail "happy: wt-model was installed"
 cmp -s "$skill_src" "$(skill_path claude "$d/home")" || fail "happy: claude skill missing"
+cmp -s "$root/.claude/skills/wt-manage-slot-profiles/SKILL.md" "$(skill_path claude "$d/home" wt-manage-slot-profiles)" || fail "happy: claude wt-manage-slot-profiles skill missing"
 [ -e "$(skill_path codex "$d/home")" ] && fail "happy: codex is not on PATH but got the skill"
 [ -f "$d/home/.local/share/local-ai-setup/Makefile" ] || fail "happy: source tree missing at the default LOCAL_AI_SRC"
 [ -f "$d/home/.local/share/local-ai-setup/marker-a" ] || fail "happy: source tree is not the fixture"

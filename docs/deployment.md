@@ -28,11 +28,11 @@ Each flag has a variable; a flag overrides its variable and a variable overrides
 | `--ref REF` | `LOCAL_AI_REF` | `HEAD` | branch, tag or commit sha to install |
 | `--prefix DIR` | `LOCAL_AI_PREFIX` | `~/.local/bin` | where `wt`, `wt-session` and the `*-wt` shims go |
 | `--src DIR` | `LOCAL_AI_SRC` | `~/.local/share/local-ai-setup` | where the source tree is kept |
-| `--agents "A B"` | `LOCAL_AI_AGENTS` | `claude pi codex` | agents to install the `wt-repo-cleanup` skill for (`claude`, `pi`, `codex`); only those found on `PATH` get it |
+| `--agents "A B"` | `LOCAL_AI_AGENTS` | `claude pi codex` | agents to install the `wt-repo-cleanup` and `wt-manage-slot-profiles` skills for (`claude`, `pi`, `codex`); only those found on `PATH` get it |
 
 `LOCAL_AI_TARBALL_URL` replaces the download URL (for tests; `file://` works) and `LOCAL_AI_GO_BASE` the Go download base (default `https://dl.google.com/go`).
 
-**What it installs.** The client only: `wt`, `wt-session`, the `*-wt` shims and the `wt-repo-cleanup` skill for each of claude, pi and codex found on `PATH`. It never installs `wt-model`, LiteLLM or any model backend. The same install from a checkout is `make install-client [PREFIX=DIR] [AGENTS="A B"]`.
+**What it installs.** The client only: `wt`, `wt-session`, the `*-wt` shims and the `wt-repo-cleanup` and `wt-manage-slot-profiles` skills for each of claude, pi and codex found on `PATH`. It never installs `wt-model`, LiteLLM or any model backend. The same install from a checkout is `make install-client [PREFIX=DIR] [AGENTS="A B"]`.
 
 **Re-running upgrades in place.** Run the same command again: it replaces the source tree and rebuilds. `HEAD` follows the default branch, so for an unattended or repeatable install pin `LOCAL_AI_REF` (or `--ref`) to a commit. `wt update` does the same for you ([wt-update.md](wt-update.md)).
 
