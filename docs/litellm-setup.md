@@ -109,6 +109,16 @@ Save as `~/Library/LaunchAgents/local.litellm.proxy.plist`. The Label **must** b
         <string>REPLACE</string>
         <key>UI_PASSWORD</key>
         <string>REPLACE</string>
+        <key>MAX_BASE64_LENGTH_FOR_LOGGING</key>
+        <string>10000000</string>
+        <key>MAX_BASE64_LENGTH_STDOUT_LOG</key>
+        <string>10000000</string>
+        <key>MAX_EXCEPTION_MESSAGE_LENGTH</key>
+        <string>10000000</string>
+        <key>MAX_STRING_LENGTH_PROMPT_IN_DB</key>
+        <string>10000000</string>
+        <key>MAX_STRING_LENGTH_STDOUT_LOG</key>
+        <string>10000000</string>
     </dict>
     <key>SoftResourceLimits</key>
     <dict>
@@ -140,12 +150,13 @@ Save as `~/Library/LaunchAgents/local.litellm.proxy.plist`. The Label **must** b
 | `LITELLM_SALT_KEY` | Encrypts provider keys stored in the database (section 6) | Yes once the database holds encrypted data; set it from the start |
 | `OPENROUTER_API_KEY` | A provider key. A config reference `os.environ/OPENROUTER_API_KEY` is resolved by the **proxy's** process, which gets only this dict, not your shell. Add one key per provider your routes name | Only for OpenRouter routes |
 | `UI_USERNAME` / `UI_PASSWORD` | Login for the Admin UI at `/ui` | Optional |
+| `MAX_BASE64_LENGTH_FOR_LOGGING`, `MAX_BASE64_LENGTH_STDOUT_LOG`, `MAX_EXCEPTION_MESSAGE_LENGTH`, `MAX_STRING_LENGTH_PROMPT_IN_DB`, `MAX_STRING_LENGTH_STDOUT_LOG` | Size limits LiteLLM applies to logged and stored text. The sample plist sets each to `10000000`, which raises the limit so long prompts, base64 payloads and exception messages are logged and stored whole (a larger database and larger logs); drop a key to keep LiteLLM's own default. `MAX_STRING_LENGTH_PROMPT_IN_DB` truncates long `content`/`reasoning_content` before the database write. The purposes of the other four (base64 and string length in logs, exception message length) are inferred from the key names; check LiteLLM's own documentation before relying on them | Optional |
 
 wt reads only the **string** values of `EnvironmentVariables` (to check that an `os.environ/NAME` reference is set, and `DATABASE_URL`). With `WT_LITELLM_RESTART_CMD` set, or an unreadable or binary plist, wt falls back to its own environment instead. `WT_LITELLM_PLIST` points wt at a plist elsewhere.
 
 **For a Claude subscription model, keep `ANTHROPIC_*` credentials out of this dict.** Such a model is a **keyless** `anthropic/<id>` row: the client's own claude.ai login, forwarded by wt-model's gateway, is its credential. If the proxy had `ANTHROPIC_API_KEY` (or another Anthropic credential or base-url variable) in its environment, any holder of the wt token could spend that key, or the login would go elsewhere, so `wt-model litellm sync` leaves every subscription model unrouted and `wt-model serve` keeps its subscription passthrough off, each with one warning naming the variable (never its value). The full list: [wt-model-server.md](wt-model-server.md#what-keeps-it-off).
 
-With `general_settings.store_prompts_in_spend_logs` on, the proxy stores every prompt in its spend log: never paste a token or key into a prompt.
+With `general_settings.store_prompts_in_spend_logs` on, the proxy stores every prompt in its spend log (whole, with `MAX_STRING_LENGTH_PROMPT_IN_DB` raised as in the sample plist): never paste a token or key into a prompt.
 
 ### 6. Generate the keys; file mode
 

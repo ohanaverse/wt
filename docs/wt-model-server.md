@@ -86,6 +86,86 @@ Running `wt-model serve` yourself, as the rest of this page describes, stays
 the alternative: a server started by hand on the chosen port is refused by
 `wt-model setup`, not adopted, so use one route or the other per port.
 
+### A hand-written LaunchAgent
+
+`wt-model serve` is a foreground process; a LaunchAgent runs it at login. The
+usual way is `wt-model setup` (choose `local`), which writes a plist of this
+shape (plus a `managed by wt` marker comment), the token file and the
+machine's `[model-server]` table for you and loads the agent. The hand-written
+file below is the alternative. It has the shape of the file `wt-model setup`
+writes for `local` mode (`local.wt-model.serve`, token
+`~/.config/wt-model/server.token`); the tab recognises a plist with that label
+only when it carries the marker comment, and otherwise reports it as not
+managed and never overwrites it, so a hand-made plist is yours to maintain. Use a token file (mode `0600`) that sessions also name
+(`token_file` under `[model-server]`, [deployment](deployment.md)); a remote
+server's token is a separate file:
+
+```bash
+mkdir -p ~/.config/wt-model
+umask 077; head -c 32 /dev/urandom | base64 > ~/.config/wt-model/server.token
+```
+
+(The same command as [The token file](#the-token-file).) Save as `~/Library/LaunchAgents/local.wt-model.serve.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>local.wt-model.serve</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/user_name/.local/bin/wt-model</string>
+        <string>serve</string>
+        <string>--listen</string>
+        <string>127.0.0.1:8787</string>
+        <string>--token-file</string>
+        <string>/Users/user_name/.config/wt-model/server.token</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Users/user_name/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/user_name/.wt-model.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/user_name/.wt-model.err.log</string>
+</dict>
+</plist>
+```
+
+`PATH` must include wherever `ollama`, `omlx`, `mtplx`, `rec` and `sushi`
+live, or wt-model cannot start local models. Load it with
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.wt-model.serve.plist`.
+After `wt-model litellm set` or a token change, `wt-model restart` restarts
+it, as one `launchctl kickstart -k` of the loaded job: it does not re-read the
+plist (`--reload` is refused for a plist wt did not write), so after editing
+the file yourself run `launchctl bootout` and `launchctl bootstrap` on it. Do not run a second, hand-started `wt-model` on the same port:
+`KeepAlive` would loop on the bind failure. Named client tokens
+(`wt-model token add NAME`) need no plist change: `wt-model serve` reads
+`~/.config/wt-model/tokens` whether or not the plist names `--token-dir`
+([Named client tokens](#named-client-tokens)); the host-only `host` token and
+demoting the plist's `--token-file` token (`wt-model token demote-default`)
+are in the same section.
+
+This plist carries no "managed by wt" marker, so wt's local-mode setup treats
+it as hand-written: it never overwrites it and offers the native or remote
+mode instead — remove it yourself (after
+`launchctl bootout gui/$(id -u)/local.wt-model.serve`) if you want wt to write
+and manage one. The LiteLLM key rotate is the one plan that can go on with the
+file as written: it leaves the wt-model serve plist untouched and restarts the
+server with `launchctl kickstart -k` (the rotate still reloads LiteLLM and
+re-pairs wt-model with the new key), provided the server is loaded and the
+plist's `--listen` and `--token-file` match what the rotate would store; an
+unloaded server, or a plist wt cannot read back as arguments or that names
+another listen or token file, still refuses ([LiteLLM setup](litellm-setup.md)).
+
 ## Where it runs
 
 The server runs on the machine that owns the models. Three setups use it the
