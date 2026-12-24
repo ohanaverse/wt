@@ -801,3 +801,28 @@ func TestSetupTabMenuSaysTheProbeWasNotRun(t *testing.T) {
 		t.Errorf("probed read without a binary: reasons %q, want the missing binary named", reasons)
 	}
 }
+
+// TestMenuOffersBindLoopbackOnlyForAPlistWithoutHost pins that the k menu
+// offers the --host fix, and the status block warns, exactly when Observe
+// flagged the plist. Why: an exposed proxy must be visible and fixable from the
+// tab, and a bound one must not be nagged.
+func TestMenuOffersBindLoopbackOnlyForAPlistWithoutHost(t *testing.T) {
+	var st modelsetup.State
+	st.LiteLLMPlist = modelsetup.LiteLLMPlistState{Path: "/h/p.plist", Present: true, HasMasterKey: true, NoHost: true}
+	has := func(s modelsetup.State) bool {
+		opts, _ := setupLiteLLMMenu(s, false)
+		for _, o := range opts {
+			if o.action == modelsetup.LiteLLMBindLoopback {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(st) || len(plistHostLines(st, "/h")) != 1 {
+		t.Errorf("no offer or warning for a plist without --host")
+	}
+	st.LiteLLMPlist.NoHost = false
+	if has(st) || len(plistHostLines(st, "/h")) != 0 {
+		t.Errorf("offer or warning for a plist that names --host")
+	}
+}

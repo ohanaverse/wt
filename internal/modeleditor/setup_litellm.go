@@ -58,6 +58,9 @@ func setupLiteLLMMenu(s modelsetup.State, probeSkipped bool) (opts []menuOption,
 	default:
 		opts = append(opts, menuOption{modelsetup.LiteLLMRotateKey, "generate a new key"})
 	}
+	if p.Present && p.NoHost && !p.ShellWrapped && !p.Binary && p.Err == "" {
+		opts = append(opts, menuOption{modelsetup.LiteLLMBindLoopback, "bind LiteLLM to 127.0.0.1 (add --host)"})
+	}
 	if p.Present {
 		return opts, reasons
 	}
@@ -215,6 +218,17 @@ func plistModeLines(st modelsetup.State, home string) []editorkit.Line {
 	}
 	return []editorkit.Line{{Label: "", Text: fmt.Sprintf("warning: plist mode %04o is readable by others: tighten to 0600 (chmod 600 %s)",
 		p.Mode.Perm(), editorkit.HomePath(p.Path, st.Host.Home, home)), Tone: editorkit.ToneWarn}}
+}
+
+// plistHostLines is the status block's warning for a wt LiteLLM plist with no
+// --host: LiteLLM then listens on every interface. The fix is the k menu.
+func plistHostLines(st modelsetup.State, home string) []editorkit.Line {
+	p := st.LiteLLMPlist
+	if !p.Present || !p.NoHost {
+		return nil
+	}
+	return []editorkit.Line{{Label: "", Text: fmt.Sprintf("warning: %s has no --host, so LiteLLM listens on every network interface: press k and choose \"bind LiteLLM to 127.0.0.1\"",
+		editorkit.HomePath(p.Path, st.Host.Home, home)), Tone: editorkit.ToneWarn}}
 }
 
 // updateSetupResult takes keys while the result screen shows: up and down

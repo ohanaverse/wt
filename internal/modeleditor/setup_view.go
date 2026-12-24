@@ -274,6 +274,7 @@ func setupStatusLines(st modelsetup.State, home string, restartKey bool) []edito
 	lines = append(lines, litellmLines(st)...)
 	lines = append(lines, gatewayLine(st.Gateway, st.Resolution.Mode))
 	lines = append(lines, plistModeLines(st, home)...)
+	lines = append(lines, plistHostLines(st, home)...)
 	if env, ok := modeview.EnvLine(st.State); ok {
 		lines = append(lines, env)
 	}

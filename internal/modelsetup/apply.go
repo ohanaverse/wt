@@ -55,6 +55,8 @@ type Result = modelmode.Result
 // how far the LiteLLM change got, for Result.Recovery.
 type applyRun struct {
 	newKey           Secret
+	hostEdit         bool   // a bind-loopback plan's backup step began
+	hostEdited       bool   // its argument edit wrote the plist
 	rotating         bool   // a rotation's backup step began
 	backup           string // the rotation's backup of the plist
 	plist            string // the LiteLLM plist a create or rotate step wrote
@@ -173,6 +175,8 @@ func stepLabel(s Step) string {
 		return "back up the LiteLLM plist"
 	case StepMasterKey:
 		return "replace the LiteLLM master key"
+	case StepHostArg:
+		return "bind the LiteLLM plist to 127.0.0.1"
 	case StepChmod:
 		return "tighten the LiteLLM plist's mode"
 	case StepKickstartLiteLLM:
@@ -250,9 +254,32 @@ func applyStep(ctx context.Context, env Env, p Plan, s Step, r *Result, run *app
 	case StepLiteLLMPlist:
 		return applyLiteLLMPlist(ctx, env, p, s, run)
 	case StepBackup:
-		run.rotating, run.plist = true, s.Path
+		if s.Action == ActionHostArg {
+			run.hostEdit, run.plist = true, s.Path
+		} else {
+			run.rotating, run.plist = true, s.Path
+		}
 		if s.Value == "" {
 			return errors.New("the backup step names no backup directory; nothing was changed")
+		}
+		if s.Action == ActionHostArg {
+			data, err := env.FS.ReadFile(s.Path)
+			if err != nil {
+				return fmt.Errorf("read %s: %w; nothing was changed", s.Path, err)
+			}
+			if _, err := AddHostArg(data); err != nil {
+				return fmt.Errorf("edit %s: %w; nothing was changed", s.Path, err)
+			}
+			dst, tightened, err := env.FS.Backup(s.Path, s.Value)
+			if tightened {
+				r.Notes = append(r.Notes, "the backup directory "+s.Value+" was readable by others and was set to mode 0700")
+			}
+			if err != nil {
+				return fmt.Errorf("back up %s: %w", s.Path, err)
+			}
+			run.backup = dst
+			r.Notes = append(r.Notes, "the old LiteLLM plist is kept at "+dst+" (it holds the master key)")
+			return nil
 		}
 		// Everything that would refuse the key edit is found before the
 		// backup, so a refused rotation leaves no copy of the old key.
@@ -271,6 +298,8 @@ func applyStep(ctx context.Context, env Env, p Plan, s Step, r *Result, run *app
 		return nil
 	case StepMasterKey:
 		return applyMasterKey(env, s, run)
+	case StepHostArg:
+		return applyHostArg(env, s, run)
 	case StepChmod:
 		return env.FS.Chmod(s.Path, 0o600)
 	case StepKickstartLiteLLM:
@@ -952,6 +981,24 @@ func (run *applyRun) recovery(env Env, p Plan, failed *Step, cause error) string
 	}
 	restartWt := "`launchctl kickstart -k " + domain + "/" + env.ServeLabel() + "`"
 	switch {
+	case run.hostEdit && !run.hostEdited:
+		if run.backup != "" {
+			return run.plistOrNone() + " is unchanged (the backup " + run.backup + " is not needed)"
+		}
+		return run.plistOrNone() + " was not changed; no backup was kept"
+	case run.hostEdit && !run.litellmReady && run.litellmRestarted:
+		home, _ := env.Host.Home()
+		return "the plist " + run.plist + " now has --host " + liteLLMHost + " and LiteLLM was restarted, but it did not answer (see " +
+			filepath.Join(home, ".litellm.err.log") + "); to undo the edit, put the old plist back with `cp -p " + run.backup + " " + run.plist + "`, then reload it"
+	case run.hostEdit && !run.litellmReady:
+		state := "LiteLLM still runs without it"
+		unload := "`launchctl bootout " + domain + "/" + litellm.ProxyLabel + "` (skip it if the job is already gone), then "
+		if run.litellmUnloaded {
+			state = "LiteLLM was unloaded and not loaded again"
+			unload = ""
+		}
+		return "the plist " + run.plist + " now has --host " + liteLLMHost + " but " + state + ": run " + unload + "`launchctl bootstrap " + domain + " " + run.plist +
+			"` and check LiteLLM's log; to undo the edit, put the old plist back with `cp -p " + run.backup + " " + run.plist + "`"
 	case run.rotating && !run.edited:
 		if run.backup != "" {
 			return run.plistOrNone() + " and wt-model's pair are unchanged (the backup " + run.backup + " is not needed)"
@@ -1006,4 +1053,37 @@ func (run *applyRun) plistOrNone() string {
 		return "the LiteLLM plist"
 	}
 	return "the plist " + run.plist
+}
+
+// applyHostArg adds --host 127.0.0.1 to the plist's program arguments by a
+// strict text edit of the file as it is now (the backup step looked at it
+// first), written atomically at the file's own mode, then reads it back.
+func applyHostArg(env Env, s Step, run *applyRun) error {
+	if run.backup == "" {
+		return errors.New("no backup of the plist was made first; nothing was changed")
+	}
+	info, err := env.FS.Stat(s.Path)
+	if err != nil {
+		return fmt.Errorf("look at %s: %w", s.Path, err)
+	}
+	data, err := env.FS.ReadFile(s.Path)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", s.Path, err)
+	}
+	out, err := AddHostArg(data)
+	if err != nil {
+		return fmt.Errorf("edit %s: %w; nothing was changed", s.Path, err)
+	}
+	if err := env.FS.WriteAtomic(s.Path, out, info.Mode().Perm()); err != nil {
+		return fmt.Errorf("write %s: %w", s.Path, err)
+	}
+	run.hostEdited = true
+	back, err := env.FS.ReadFile(s.Path)
+	if err != nil {
+		return fmt.Errorf("read %s back: %w", s.Path, err)
+	}
+	if sc, err := scanArgs(back); err != nil || !hasHostArg(sc.args) {
+		return fmt.Errorf("%s does not read back with --host", s.Path)
+	}
+	return nil
 }

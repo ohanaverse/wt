@@ -231,7 +231,7 @@ To reload after an edit to a plist already loaded, `launchctl bootout gui/$(id -
 
 Without `--host`, LiteLLM listens on `0.0.0.0`: every network the machine joins can reach the API and the Admin UI, protected only by the master key and the UI password. Nothing in wt needs that. A session on another machine reaches `wt-model serve`, and `wt-model` calls LiteLLM on loopback, so `--host 127.0.0.1` leaves remote sessions working. Only a client that dials port 4000 directly from another machine or VM loses access.
 
-The plist `wt-model setup` creates has `--host 127.0.0.1`. It never edits the arguments of an existing plist, including one an earlier build created, so add the flag to such a plist yourself:
+The plist `wt-model setup` creates has `--host 127.0.0.1`. For an existing wt-labelled plist with no `--host` (one an earlier build created) the Setup tab shows `warning: ... has no --host, so LiteLLM listens on every network interface` and the `k` menu offers `bind LiteLLM to 127.0.0.1 (add --host)`: a plan you confirm that backs the plist up to `~/.config/wt-model/backups/`, appends `--host 127.0.0.1` to its program arguments (every other byte and the file mode stay), and reloads LiteLLM (about 15 seconds down). Setup edits no other argument and never one on its own. To do the same by hand:
 
 ```bash
 P=~/Library/LaunchAgents/local.litellm.proxy.plist
@@ -307,11 +307,12 @@ wt-model litellm list        # the model ids currently routed (live state: run i
 
 The Setup tab of `wt-model setup` ([wt-model-server.md](wt-model-server.md#wt-model-setup)) sets up the `wt-model` side. For LiteLLM it checks that the proxy is reachable, its database connected, the pair's key accepted and routes in sync, and says what to fix. It also warns when the plist is readable by group or others, and offers two LiteLLM actions in local mode: `k` (the key menu) and `t` (tighten). Both change nothing until you confirm a plan that lists every step.
 
-`k` opens a menu of up to three options, each offered only when it can work; a line under the menu says why an option is missing:
+`k` opens a menu of up to four options, each offered only when it can work; a line under the menu says why an option is missing:
 
 - **use the plist's key**: offered when the plist has a `LITELLM_MASTER_KEY`. It sets wt-model's pair to that key; it never edits the plist.
 - **generate a new key**: offered when the plist is an XML plist that has a `LITELLM_MASTER_KEY`, and not when it has `DATABASE_URL` but no `LITELLM_SALT_KEY` (section 6).
 - **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments (with `--host 127.0.0.1`), `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
+- **bind LiteLLM to 127.0.0.1 (add --host)**: offered when the plist is labelled `local.litellm.proxy`, has program arguments and none names `--host`. It backs the plist up, appends `--host 127.0.0.1` to `ProgramArguments` by a strict text edit (every other byte stays), reloads LiteLLM (`launchctl bootout`, then `bootstrap`) and waits for it. It never touches the pair or the master key, and the backup holds the plist's keys: remove it once LiteLLM answers.
 
 `t` tightens a plist that is looser than 0600 to 0600 with one `chmod`, and changes nothing else.
 
@@ -326,6 +327,7 @@ The Setup tab of `wt-model setup` ([wt-model-server.md](wt-model-server.md#wt-mo
 | something listens on port 4000 (create) | names the pid; stop it, or keep it and enter its master key instead |
 | a binary property list (rotate) | run `plutil -convert xml1 <plist>`, then check again |
 | an unreadable plist, or no `LITELLM_MASTER_KEY` (rotate) | fix the plist as sections 5 and 6 describe |
+| a plist that already names `--host`, a binary plist, no program arguments, or a shell wrapper such as `sh -c` (bind) | add `--host 127.0.0.1` to the litellm command by hand (a binary plist: `plutil -convert xml1 <plist>` first) |
 | `DATABASE_URL` but no `LITELLM_SALT_KEY` (rotate) | set `LITELLM_SALT_KEY` to the current master key's value first, or confirm the database holds no stored credentials (section 6) |
 
 The tab never installs LiteLLM, Postgres, Redis or Prisma, never touches the salt key, `DATABASE_URL`, provider keys or the UI login of an existing plist, and never replaces an existing plist.

@@ -165,6 +165,15 @@ type LiteLLMPlistState struct {
 	HasSaltKey, HasDatabaseURL bool
 	Binary                     bool
 	Err                        string
+	// NoHost says the plist is wt's LiteLLM job (its Label is
+	// litellm.ProxyLabel), has program arguments, and none of them is --host:
+	// LiteLLM then listens on every interface (an earlier build created such
+	// plists, and setup never edits arguments except on request). Only a
+	// plist that read cleanly can set it.
+	NoHost bool
+	// ShellWrapped says the program arguments run a shell with -c: an added
+	// --host would be the shell's parameter, so setup does not offer the edit.
+	ShellWrapped bool
 	// JobChecked says launchd was asked about the plist's job (only when a
 	// plist is present and launchd is available); JobLoaded is its answer.
 	// A rotation restarts the job with kickstart, which fails when the job
@@ -345,6 +354,10 @@ func Observe(ctx context.Context, env Env, opts ObserveOptions) State {
 		}
 	} else {
 		st.LiteLLMPlist.Present, st.LiteLLMPlist.Port, st.LiteLLMPlist.Mode = true, info.Port, info.Mode
+		st.LiteLLMPlist.ShellWrapped = wrapsInShell(info.ProgramArguments)
+		st.LiteLLMPlist.NoHost = info.Label == litellm.ProxyLabel && len(info.ProgramArguments) > 0 && !hasHostArg(info.ProgramArguments) &&
+			// a shell command line that names --host is already bound
+			!(st.LiteLLMPlist.ShellWrapped && strings.Contains(strings.Join(info.ProgramArguments, " "), "--host"))
 		for _, n := range info.EnvNames {
 			switch n {
 			case "LITELLM_MASTER_KEY":

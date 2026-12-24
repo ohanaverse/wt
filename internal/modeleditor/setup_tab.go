@@ -446,7 +446,7 @@ func (m *model) applySetupObserved(msg setupObservedMsg) tea.Cmd {
 		return nil
 	}
 	s, want := st.state, st.planWant
-	if want.LiteLLM != modelsetup.LiteLLMTighten && modelmode.ConfigMode(s.State) == modelmode.ModeRemote {
+	if want.LiteLLM != modelsetup.LiteLLMTighten && want.LiteLLM != modelsetup.LiteLLMBindLoopback && modelmode.ConfigMode(s.State) == modelmode.ModeRemote {
 		// G1: this plan replaces remote's stored url and token.
 		st.queue = append(st.queue, promptReplaceRemote)
 	}

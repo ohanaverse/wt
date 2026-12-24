@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -362,4 +363,193 @@ func checkLiteLLMSpec(s LiteLLMSpec) error {
 		return &RefusalError{Reasons: reasons}
 	}
 	return nil
+}
+
+// hasHostArg reports whether args names LiteLLM's bind address: --host as its
+// own argument or as --host=VALUE.
+func hasHostArg(args []string) bool {
+	for _, a := range args {
+		if a == "--host" || strings.HasPrefix(a, "--host=") {
+			return true
+		}
+	}
+	return false
+}
+
+// argsScan is what scanArgs learns of the root dict's ProgramArguments array:
+// its strings, and where the new arguments go (the byte offset right after the
+// last <string> element) with the whitespace that precedes each element.
+type argsScan struct {
+	args   []string
+	insert int
+	indent string
+	found  int
+}
+
+// scanArgs walks the document with an XML decoder to the root dict's
+// ProgramArguments array. Only an array of plain <string> elements counts.
+func scanArgs(data []byte) (argsScan, error) {
+	var sc argsScan
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return sc, errNotWellFormed
+		}
+		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "dict" {
+			break
+		}
+	}
+	for {
+		var key string
+		for {
+			tok, err := dec.Token()
+			if err != nil {
+				return sc, errNotWellFormed
+			}
+			if _, ok := tok.(xml.EndElement); ok {
+				return sc, nil
+			}
+			if se, ok := tok.(xml.StartElement); ok {
+				if se.Name.Local != "key" {
+					return sc, errors.New("dict entry does not start with a key")
+				}
+				if err := dec.DecodeElement(&key, &se); err != nil {
+					return sc, errNotWellFormed
+				}
+				break
+			}
+		}
+		var val xml.StartElement
+		for {
+			tok, err := dec.Token()
+			if err != nil {
+				return sc, errNotWellFormed
+			}
+			if t, ok := tok.(xml.StartElement); ok {
+				val = t
+				break
+			}
+		}
+		if key != "ProgramArguments" || val.Name.Local != "array" {
+			if err := dec.Skip(); err != nil {
+				return sc, errNotWellFormed
+			}
+			continue
+		}
+		sc.found++
+		if sc.found > 1 {
+			return sc, errors.New("ProgramArguments appears more than once")
+		}
+		sc.indent = "\n\t\t"
+		lastWS := ""
+		for {
+			tok, err := dec.Token()
+			if err != nil {
+				return sc, errNotWellFormed
+			}
+			switch t := tok.(type) {
+			case xml.CharData:
+				if len(bytes.TrimSpace(t)) != 0 {
+					return sc, errors.New("ProgramArguments holds text outside its strings")
+				}
+				lastWS = string(t)
+			case xml.StartElement:
+				if t.Name.Local != "string" {
+					return sc, errors.New("ProgramArguments holds an element that is not a plain <string>")
+				}
+				var v string
+				if err := dec.DecodeElement(&v, &t); err != nil {
+					return sc, errNotWellFormed
+				}
+				sc.args = append(sc.args, v)
+				sc.insert = int(dec.InputOffset())
+				if lastWS != "" {
+					sc.indent = lastWS
+				}
+			case xml.Comment, xml.ProcInst, xml.Directive:
+				return sc, errors.New("ProgramArguments holds a comment wt does not edit around")
+			case xml.EndElement:
+				goto next
+			}
+		}
+	next:
+	}
+}
+
+// wrapsInShell reports whether the arguments run a shell with -c: a --host
+// appended there becomes a positional parameter of the shell, not a litellm
+// flag, so the edit would succeed and change nothing about the bind address.
+func wrapsInShell(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch filepath.Base(args[0]) {
+	case "sh", "bash", "zsh", "dash", "ksh":
+	default:
+		return false
+	}
+	for _, a := range args[1:] {
+		if a == "-c" || (strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "c")) {
+			return true
+		}
+	}
+	return false
+}
+
+// AddHostArg returns plist with "--host", "127.0.0.1" appended to the root
+// dict's ProgramArguments by a strict text edit: every byte outside the
+// insertion is kept, so the keys, the other arguments and the formatting stay.
+// A binary plist, a missing or empty array, an array of anything but plain
+// strings, or a plist that already names --host is an error. The result is
+// re-read and must hold the old arguments plus the two new ones and the same
+// environment, or nothing is returned. No error carries a value.
+func AddHostArg(plist []byte) ([]byte, error) {
+	if bytes.HasPrefix(plist, []byte("bplist")) {
+		return nil, errors.New("binary plist is not supported")
+	}
+	sc, err := scanArgs(plist)
+	if err != nil {
+		return nil, fmt.Errorf("read plist: %w", err)
+	}
+	switch {
+	case sc.found == 0 || len(sc.args) == 0:
+		return nil, errors.New("the plist has no ProgramArguments to add --host to")
+	case hasHostArg(sc.args):
+		return nil, errors.New("the plist already names --host")
+	case wrapsInShell(sc.args):
+		return nil, errors.New("the plist starts LiteLLM through a shell, so an added --host would not reach it; add --host to the litellm command by hand")
+	}
+	before, err := scanEnv(plist)
+	if err != nil {
+		return nil, fmt.Errorf("read plist: %w", err)
+	}
+	ins := sc.indent + "<string>--host</string>" + sc.indent + "<string>" + liteLLMHost + "</string>"
+	out := make([]byte, 0, len(plist)+len(ins))
+	out = append(out, plist[:sc.insert]...)
+	out = append(out, ins...)
+	out = append(out, plist[sc.insert:]...)
+	after, err := scanArgs(out)
+	if err != nil {
+		return nil, errors.New("the edited plist does not parse")
+	}
+	want := append(append([]string{}, sc.args...), "--host", liteLLMHost)
+	if len(after.args) != len(want) {
+		return nil, errors.New("the edited plist does not carry the new arguments")
+	}
+	for i := range want {
+		if after.args[i] != want[i] {
+			return nil, errors.New("the edited plist does not carry the new arguments")
+		}
+	}
+	env, err := scanEnv(out)
+	if err != nil || len(env.vars) != len(before.vars) {
+		return nil, errors.New("the edit changed the environment variables")
+	}
+	for k, v := range before.vars {
+		if env.vars[k] != v {
+			return nil, errors.New("the edit changed an environment variable")
+		}
+	}
+	return out, nil
 }

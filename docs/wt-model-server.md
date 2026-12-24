@@ -1131,8 +1131,10 @@ server elsewhere (remote)", the mirror of the Mode tab's local pointer note.
   LiteLLM LaunchAgent, each as a plan you
   confirm: `k` opens the master-key menu (use the key the plist already has,
   generate a new one, which rotates `LITELLM_MASTER_KEY` with a backup under
-  `~/.config/wt-model/backups/`, or create the LiteLLM agent when it has no
-  plist), and `t` tightens a LiteLLM plist looser than 0600 to 0600 and
+  `~/.config/wt-model/backups/`, create the LiteLLM agent when it has no
+  plist, or, when a wt-labelled plist has no `--host` argument (the status
+  block then warns that LiteLLM listens on every interface), add
+  `--host 127.0.0.1` to it with the same backup and a LiteLLM reload), and `t` tightens a LiteLLM plist looser than 0600 to 0600 and
   changes nothing else. A plan that restarts or unloads a running LiteLLM or
   wt-model (`launchctl kickstart -k`, `bootout`) says so: requests in flight
   are cut at once, unlike `wt-model litellm restart`, which lets them finish.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -66,6 +67,11 @@ const (
 	// LiteLLMTighten changes only the LiteLLM plist's mode, to 0600, and
 	// only when it is looser; the plan is that one chmod step.
 	LiteLLMTighten LiteLLMAction = "tighten"
+	// LiteLLMBindLoopback adds `--host 127.0.0.1` to the program arguments of
+	// an existing LiteLLM plist that names no --host (LiteLLM then listens on
+	// every interface), backs the plist up first and reloads LiteLLM. Nothing
+	// else in the plist changes; the wt-model pair is not touched.
+	LiteLLMBindLoopback LiteLLMAction = "bind-loopback"
 )
 
 // StepKind is what one step does. It is modelmode.StepKind.
@@ -92,6 +98,9 @@ const (
 	StepMasterKey        StepKind = "master-key"
 	StepChmod            StepKind = "chmod"
 	StepKickstartLiteLLM StepKind = "kickstart-litellm"
+	// StepHostArg adds --host 127.0.0.1 to the existing plist's arguments
+	// (LiteLLMBindLoopback), after a StepBackup carrying ActionHostArg.
+	StepHostArg StepKind = "host-arg"
 
 	// StepRotateToken replaces the token file in a service (rotate) plan.
 	StepRotateToken StepKind = "rotate-token"
@@ -125,6 +134,9 @@ const (
 	// ActionWaitLiteLLM marks a wait step that waits for LiteLLM (its
 	// /health/liveliness under Step.Value) rather than wt-model.
 	ActionWaitLiteLLM StepAction = "wait-litellm"
+	// ActionHostArg marks the backup step of a bind-loopback plan: it checks
+	// that the argument edit applies instead of the key edit.
+	ActionHostArg StepAction = "host-arg"
 	// ActionWaitNewServer marks a wait step of a service plan: it waits for
 	// a new wt-model process (not the one that was running before the
 	// restart) to answer.
@@ -283,6 +295,11 @@ func buildPlan(st State, want Desired) (Plan, error) {
 		// as before.
 		if want.LiteLLM == LiteLLMTighten {
 			return planTightenLiteLLM(st, want)
+		}
+		// The bind plan edits one argument of the plist and reloads LiteLLM;
+		// it touches neither the pair nor wt-model's agent.
+		if want.LiteLLM == LiteLLMBindLoopback {
+			return planBindLoopback(st, want)
 		}
 		p, err = planLocal(st, want)
 		if err != nil {
@@ -908,4 +925,94 @@ func planTightenLiteLLM(st State, want Desired) (Plan, error) {
 	}
 	return Plan{Plan: modelmode.Plan{Want: want.Desired, Steps: []Step{{Kind: StepChmod, Path: lp.Path,
 		Detail: fmt.Sprintf("set %s to mode 0600 (it is %04o, readable by others); nothing else changes", lp.Path, lp.Mode.Perm())}}}, Admin: want.AdminWant}, nil
+}
+
+// planBindLoopback plans adding `--host 127.0.0.1` to the existing LiteLLM
+// plist: a backup, the argument edit, then (when the job is loaded) a reload of
+// LiteLLM and a wait for it to answer. Everything else in the file, and
+// wt-model's pair, stay as they are.
+func planBindLoopback(st State, want Desired) (Plan, error) {
+	lp := st.LiteLLMPlist
+	path := orNone(lp.Path)
+	var reasons []string
+	switch {
+	case !lp.Present:
+		reasons = append(reasons, reason("there is no LiteLLM plist at "+path+" to add --host to", "create one, or set up LiteLLM as "+litellmSetupPage+" describes"))
+	case lp.Binary:
+		reasons = append(reasons, reason(path+" is a binary property list, which wt does not edit",
+			"convert it with `plutil -convert xml1 "+path+"`, then check again ("+litellmSetupPage+")"))
+	case lp.Err != "":
+		reasons = append(reasons, reason(path+" cannot be read as an XML plist", "fix it as "+litellmSetupPage+" describes, then check again"))
+	case !lp.NoHost:
+		reasons = append(reasons, reason(path+" already names --host (or is not wt's LiteLLM plist)", "nothing to do"))
+	case lp.ShellWrapped:
+		reasons = append(reasons, reason(path+" starts LiteLLM through a shell, so an added --host would not reach it",
+			"add --host 127.0.0.1 to the litellm command by hand ("+litellmSetupPage+")"))
+	}
+	// The backup directory derives from the config home; BackupDir("") would be
+	// a path relative to the working directory (planLocal refuses this for the
+	// other LiteLLM plans before any step runs).
+	if st.Host.Home == "" || st.Host.ConfigHome == "" {
+		reasons = append(reasons, reason("the home directory is not known", "set HOME"))
+	}
+	if len(reasons) > 0 {
+		return Plan{}, &RefusalError{Reasons: reasons}
+	}
+	dir := BackupDir(st.Host.ConfigHome)
+	steps := []Step{
+		{Kind: StepBackup, Action: ActionHostArg, Path: lp.Path, Value: dir, Detail: "check that the argument edit applies to " + lp.Path + ", then back it up to " + dir + "/" +
+			filepath.Base(lp.Path) + ".bak-<date>-<time> (a 0700 directory, outside LaunchAgents so launchd never loads the copy; its mode without group or other bits; it holds the master key)"},
+		{Kind: StepHostArg, Path: lp.Path, Detail: "add --host " + liteLLMHost + " to the program arguments of " + lp.Path + ", keeping every other byte of the file and its mode"},
+	}
+	notes := []string{"never changed in " + lp.Path + ": the master key, DATABASE_URL, provider keys, the UI login and wt-model's LiteLLM pair"}
+	if lp.JobChecked && !lp.JobLoaded {
+		notes = append(notes, "the LiteLLM job "+litellm.ProxyLabel+" is not loaded: nothing is reloaded; the edited plist applies when it is loaded")
+	} else {
+		url := liteLLMURL(st, LiteLLMBindLoopback)
+		steps = append(steps,
+			Step{Kind: StepKickstartLiteLLM, Path: lp.Path,
+				Detail: "restart LiteLLM so it listens on " + liteLLMHost + " only: unload it (launchctl bootout gui/" + strconv.Itoa(st.Tools.UID) + "/" + litellm.ProxyLabel +
+					") and load the edited plist (launchctl bootstrap gui/" + strconv.Itoa(st.Tools.UID) + " " + lp.Path + "); a kickstart -k would restart the definition launchd already holds, without --host"},
+			Step{Kind: StepWait, Action: ActionWaitLiteLLM, Value: url,
+				Detail: "wait for LiteLLM to answer at " + url + "/health/liveliness"})
+		notes = append(notes, "LiteLLM is down for the reload; afterwards only this machine can reach port "+strconv.Itoa(liteLLMPort(st))+
+			" (a client that dials it directly from another machine or VM loses access); the listener is IPv4 only, so a client that resolves localhost to ::1 needs `wt-model litellm set --url http://127.0.0.1:"+strconv.Itoa(liteLLMPort(st))+" ...`")
+	}
+	if n := pairNotLoopbackNote(st); n != "" {
+		notes = append(notes, n)
+	}
+	p := Plan{Plan: modelmode.Plan{Want: want.Desired, Steps: steps, Notes: notes}, Admin: want.AdminWant}
+	p.restartNote()
+	p.labelNotes(st.Agent)
+	return p, nil
+}
+
+// pairNotLoopbackNote is the note for a wt-model pair whose url does not name
+// this machine's loopback: once LiteLLM listens on 127.0.0.1 only, wt-model
+// cannot reach it there (a LAN address or host name), and the plan's own wait
+// dials localhost, so it would pass. "" when the url is unset, unreadable (the
+// shown placeholder for a url with credentials) or loopback.
+func pairNotLoopbackNote(st State) string {
+	raw := st.Pair.URL
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || h == "127.0.0.1" || strings.HasPrefix(h, "127.") {
+		return ""
+	}
+	return "wt-model's LiteLLM pair url " + raw + " does not name 127.0.0.1 or localhost: once LiteLLM listens on 127.0.0.1 only, wt-model can no longer reach it there, " +
+		"and the wait below dials localhost, so it cannot tell; point the pair at it first with `wt-model litellm set --url http://127.0.0.1:" + strconv.Itoa(liteLLMPort(st)) + " ...`"
+}
+
+// liteLLMPort is the port the plist's --port names, else the default.
+func liteLLMPort(st State) int {
+	if st.LiteLLMPlist.Port != 0 {
+		return st.LiteLLMPlist.Port
+	}
+	return DefaultLiteLLMPort
 }
