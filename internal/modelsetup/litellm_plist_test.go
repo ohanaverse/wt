@@ -146,7 +146,8 @@ func TestReplaceMasterKeyEscapesTheValue(t *testing.T) {
 
 // TestRenderLiteLLMPlistMatchesTheGolden pins the exact bytes of the minimal
 // LiteLLM LaunchAgent, built from obviously fake keys, so a change to it is a
-// deliberate one. Run with UPDATE_GOLDEN=1 to regenerate.
+// deliberate one. Run with UPDATE_GOLDEN=1 to regenerate. The golden's
+// --host 127.0.0.1 matters: without it LiteLLM listens on every interface.
 func TestRenderLiteLLMPlistMatchesTheGolden(t *testing.T) {
 	got := RenderLiteLLMPlist(litellmTestSpec())
 	if !bytes.Equal(got, RenderLiteLLMPlist(litellmTestSpec())) {

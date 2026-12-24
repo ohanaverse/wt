@@ -231,7 +231,7 @@ To reload after an edit to a plist already loaded, `launchctl bootout gui/$(id -
 
 Without `--host`, LiteLLM listens on `0.0.0.0`: every network the machine joins can reach the API and the Admin UI, protected only by the master key and the UI password. Nothing in wt needs that. A session on another machine reaches `wt-model serve`, and `wt-model` calls LiteLLM on loopback, so `--host 127.0.0.1` leaves remote sessions working. Only a client that dials port 4000 directly from another machine or VM loses access.
 
-The plist `wt-model setup` creates has no `--host`, so add it afterwards. For a plist already loaded:
+The plist `wt-model setup` creates has `--host 127.0.0.1`. It never edits the arguments of an existing plist, including one an earlier build created, so add the flag to such a plist yourself:
 
 ```bash
 P=~/Library/LaunchAgents/local.litellm.proxy.plist
@@ -311,7 +311,7 @@ The Setup tab of `wt-model setup` ([wt-model-server.md](wt-model-server.md#wt-mo
 
 - **use the plist's key**: offered when the plist has a `LITELLM_MASTER_KEY`. It sets wt-model's pair to that key; it never edits the plist.
 - **generate a new key**: offered when the plist is an XML plist that has a `LITELLM_MASTER_KEY`, and not when it has `DATABASE_URL` but no `LITELLM_SALT_KEY` (section 6).
-- **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments, `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It also has no `--host`, so the proxy listens on every interface until you add it ([Loopback only](#loopback-only)). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
+- **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments (with `--host 127.0.0.1`), `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
 
 `t` tightens a plist that is looser than 0600 to 0600 with one `chmod`, and changes nothing else.
 

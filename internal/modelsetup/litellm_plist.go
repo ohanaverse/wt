@@ -74,7 +74,7 @@ func RenderLiteLLMPlist(s LiteLLMSpec) []byte {
 	str("\t", litellm.ProxyLabel)
 	key("\t", "ProgramArguments")
 	b.WriteString("\t<array>\n")
-	for _, a := range []string{s.Binary, "--config", s.ConfigPath, "--port", strconv.Itoa(s.Port)} {
+	for _, a := range []string{s.Binary, "--config", s.ConfigPath, "--port", strconv.Itoa(s.Port), "--host", liteLLMHost} {
 		str("\t\t", a)
 	}
 	b.WriteString("\t</array>\n")
@@ -95,6 +95,11 @@ func RenderLiteLLMPlist(s LiteLLMSpec) []byte {
 	b.WriteString("\t</dict>\n</dict>\n</plist>\n")
 	return []byte(b.String())
 }
+
+// liteLLMHost is the --host of the plist wt creates. LiteLLM's own default is
+// 0.0.0.0, which offers the API and Admin UI to every network the machine
+// joins; wt-model and sessions only ever reach the proxy over loopback.
+const liteLLMHost = "127.0.0.1"
 
 const masterKeyName = "LITELLM_MASTER_KEY"
 

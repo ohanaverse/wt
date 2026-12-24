@@ -12,6 +12,8 @@
 		<string>/Users/user_name/.config/litellm/config.yaml</string>
 		<string>--port</string>
 		<string>4000</string>
+		<string>--host</string>
+		<string>127.0.0.1</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
