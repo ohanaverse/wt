@@ -20,7 +20,7 @@ brew install postgresql@16 && brew services start postgresql@16  # 2. the databa
 mkdir -p ~/.config/litellm && echo "model_list: []" > ~/.config/litellm/config.yaml   # 4. seed config
 # 5-6. write the plist from section 5 (keys from section 6), chmod 600, then:
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.litellm.proxy.plist
-wt-model litellm set --url http://localhost:4000 --api-key <master key>   # 10. link wt-model
+wt-model litellm set --url http://127.0.0.1:4000 --api-key <master key>   # 10. link wt-model
 ```
 
 `wt-model setup` can write a minimal plist for you once steps 1 and 4 are done ([What `wt-model setup` does for LiteLLM](#what-wt-model-setup-does-for-litellm)).
@@ -242,7 +242,7 @@ for i in {1..30}; do launchctl bootstrap gui/$(id -u) $P && break; sleep 2; done
 lsof -nP -iTCP:4000 -sTCP:LISTEN     # expect 127.0.0.1:4000, not *:4000
 ```
 
-Run the `PlistBuddy` line once: it appends, so a second run adds the flag again. The listener is IPv4 only: a client that resolves `localhost` to `::1` and does not retry IPv4 fails, and the fix is `wt-model litellm set --url http://127.0.0.1:4000 …`. If the `bootstrap` loop ends after 60 seconds with an error, the proxy is unloaded: read the last error (`plutil -lint $P`) and bootstrap again.
+Run the `PlistBuddy` line once: it appends, so a second run adds the flag again. The listener is IPv4 only: a client that resolves `localhost` to `::1` and does not retry IPv4 fails, so name it as `127.0.0.1`. The create plan and the bind plan do (create stores and waits on `http://127.0.0.1:<port>`; bind waits on it and leaves a stored pair alone, so an existing pair that says `localhost` stays until `wt-model litellm set --url http://127.0.0.1:4000 …`). A rotation or key reuse names `127.0.0.1` when the plist's own `--host` is `127.0.0.1`, and `localhost` otherwise (an old plist listens everywhere). If the `bootstrap` loop ends after 60 seconds with an error, the proxy is unloaded: read the last error (`plutil -lint $P`) and bootstrap again.
 
 **Ollama has no authentication**, so check it too: `lsof -nP -iTCP:11434 -sTCP:LISTEN` should show `127.0.0.1:11434`. `*:11434` means the app's "Expose Ollama to the network" setting is on (or `OLLAMA_HOST=0.0.0.0` is set): turn it off unless another machine calls Ollama directly. A `:cloud` model reaches Ollama's servers from the Ollama process, not from LiteLLM, so a prompt stays on the machine only when the model it resolves to is a local one.
 
@@ -282,7 +282,7 @@ To upgrade, reinstall with the same pins (`uv tool install --force --python 3.11
 `wt-model serve` forwards inference to LiteLLM with its own copy of the master key (the "pair"), kept apart from the plist: nothing in wt reads `LITELLM_MASTER_KEY` from the plist at serve time, so the two agree only because they are kept in step. `wt-model setup` does it when it links or rotates the key; otherwise you do.
 
 ```bash
-wt-model litellm set --url http://localhost:4000 --api-key <master key>
+wt-model litellm set --url http://127.0.0.1:4000 --api-key <master key>
 wt-model litellm status      # url and masked key; the key is never printed
 ```
 
@@ -311,7 +311,7 @@ The Setup tab of `wt-model setup` ([wt-model-server.md](wt-model-server.md#wt-mo
 
 - **use the plist's key**: offered when the plist has a `LITELLM_MASTER_KEY`. It sets wt-model's pair to that key; it never edits the plist.
 - **generate a new key**: offered when the plist is an XML plist that has a `LITELLM_MASTER_KEY`, and not when it has `DATABASE_URL` but no `LITELLM_SALT_KEY` (section 6).
-- **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments (with `--host 127.0.0.1`), `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
+- **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments (with `--host 127.0.0.1`), `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key and to the url `http://127.0.0.1:<port>`. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
 - **bind LiteLLM to 127.0.0.1 (add --host)**: offered when the plist is labelled `local.litellm.proxy`, has program arguments and none names `--host`. It backs the plist up, appends `--host 127.0.0.1` to `ProgramArguments` by a strict text edit (every other byte stays), reloads LiteLLM (`launchctl bootout`, then `bootstrap`) and waits for it. It never touches the pair or the master key, and the backup holds the plist's keys: remove it once LiteLLM answers.
 
 `t` tightens a plist that is looser than 0600 to 0600 with one `chmod`, and changes nothing else.

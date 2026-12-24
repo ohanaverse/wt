@@ -977,7 +977,7 @@ func (run *applyRun) recovery(env Env, p Plan, failed *Step, cause error) string
 	domain := "gui/" + strconv.Itoa(env.Host.UID())
 	url := run.pairURL
 	if url == "" {
-		url = "http://localhost:" + strconv.Itoa(DefaultLiteLLMPort)
+		url = "http://" + liteLLMHost + ":" + strconv.Itoa(DefaultLiteLLMPort)
 	}
 	restartWt := "`launchctl kickstart -k " + domain + "/" + env.ServeLabel() + "`"
 	switch {

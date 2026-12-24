@@ -49,7 +49,7 @@ func apEnv(t *testing.T) *fakeEnv {
 func (f *fakeEnv) mutations() []string {
 	var out []string
 	for _, c := range f.calls {
-		for _, p := range []string{"FS.WriteAtomic", "FS.WriteNew", "FS.Chmod", "FS.Remove", "Launchd.", "Config.Update", "Config.SetPair", "LiteLLM.PlistVar", "Host.RandRead", "Net.Ping", "Net.Get http://localhost:4000"} {
+		for _, p := range []string{"FS.WriteAtomic", "FS.WriteNew", "FS.Chmod", "FS.Remove", "Launchd.", "Config.Update", "Config.SetPair", "LiteLLM.PlistVar", "Host.RandRead", "Net.Ping", "Net.Get http://localhost:4000", "Net.Get http://127.0.0.1:4000"} {
 			if strings.HasPrefix(c, p) {
 				out = append(out, c)
 				break
@@ -579,6 +579,8 @@ func liteLLMUp(f *fakeEnv, pid int) {
 	f.getReplies = map[string]getReply{
 		"http://localhost:4000/health/liveliness": {status: 200},
 		"http://localhost:4000/v1/models":         {status: 200},
+		"http://127.0.0.1:4000/health/liveliness": {status: 200},
+		"http://127.0.0.1:4000/v1/models":         {status: 200},
 	}
 	if pid != 0 {
 		f.litellmPID = pid
@@ -811,7 +813,7 @@ func TestApplyCreateWritesThePlistLoadsItAndPairsTheSameKey(t *testing.T) {
 	if master == "sk-"+salt {
 		t.Errorf("master and salt keys are the same bytes")
 	}
-	if f.pair.APIKey != master || f.pair.URL != "http://localhost:4000" {
+	if f.pair.APIKey != master || f.pair.URL != "http://127.0.0.1:4000" {
 		t.Errorf("pair does not hold the plist's new key")
 	}
 	if _, ok := vars["DATABASE_URL"]; ok {
@@ -824,9 +826,9 @@ func TestApplyCreateWritesThePlistLoadsItAndPairsTheSameKey(t *testing.T) {
 		"Host.RandRead 32", "Host.RandRead 32",
 		"FS.WriteNew " + plLiteLLM + " 0600",
 		"Launchd.Bootstrap " + plLiteLLM,
-		"Net.Get http://localhost:4000/health/liveliness bearer=false",
+		"Net.Get http://127.0.0.1:4000/health/liveliness bearer=false",
 		"Launchd.Print local.litellm.proxy",
-		"Net.Get http://localhost:4000/v1/models bearer=true",
+		"Net.Get http://127.0.0.1:4000/v1/models bearer=true",
 		"Config.SetPair url=true key=true",
 	}
 	got := f.mutations()
@@ -907,7 +909,7 @@ func TestApplyCreateRefusesAnAnswerFromAnotherProcess(t *testing.T) {
 	// LiteLLM answers but rejects the new key.
 	f = apEnv(t)
 	liteLLMUp(f, 77)
-	f.getReplies["http://localhost:4000/v1/models"] = getReply{status: 401}
+	f.getReplies["http://127.0.0.1:4000/v1/models"] = getReply{status: 401}
 	r, _ = apply(t, f, p)
 	if r.Failed == nil || r.Failed.Kind != StepWait || f.called("Config.SetPair") || !strings.Contains(r.Err.Error(), "rejected the new master key") {
 		t.Errorf("rejected key: Failed = %+v, Err = %v", r.Failed, r.Err)

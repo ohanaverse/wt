@@ -376,6 +376,39 @@ func hasHostArg(args []string) bool {
 	return false
 }
 
+// hostArgIsLoopback reports whether the arguments bind LiteLLM to exactly
+// 127.0.0.1 (--host 127.0.0.1 or --host=127.0.0.1): an IPv4-only listener that
+// a client resolving localhost to ::1 first cannot reach.
+func hostArgIsLoopback(args []string) bool {
+	for i, a := range args {
+		switch {
+		case a == "--host" && i+1 < len(args):
+			return args[i+1] == liteLLMHost
+		case strings.HasPrefix(a, "--host="):
+			return strings.TrimPrefix(a, "--host=") == liteLLMHost
+		}
+	}
+	return false
+}
+
+// shellHostIsLoopback reports whether a shell command line (the joined program
+// arguments of a plist that starts LiteLLM through `sh -c`) binds --host to
+// 127.0.0.1. It is a word match, not a shell parse: a quote around the value
+// is trimmed, and a --host inside a variable or a nested script is not seen.
+func shellHostIsLoopback(args []string) bool {
+	words := strings.Fields(strings.Join(args, " "))
+	trim := func(w string) string { return strings.Trim(w, "'\"") }
+	for i, w := range words {
+		switch {
+		case w == "--host" && i+1 < len(words):
+			return trim(words[i+1]) == liteLLMHost
+		case strings.HasPrefix(w, "--host="):
+			return trim(strings.TrimPrefix(w, "--host=")) == liteLLMHost
+		}
+	}
+	return false
+}
+
 // argsScan is what scanArgs learns of the root dict's ProgramArguments array:
 // its strings, and where the new arguments go (the byte offset right after the
 // last <string> element) with the whitespace that precedes each element.

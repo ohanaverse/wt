@@ -762,12 +762,23 @@ func orNone(s string) string {
 
 // liteLLMURL is the url wt-model's pair names for LiteLLM: the port a create
 // plan writes (DefaultLiteLLMPort), else the plist's --port, else the default.
+// The host is 127.0.0.1 where the plan makes the listener loopback-only (a
+// create, which writes --host, and a bind-loopback edit, which adds it): that
+// listener is IPv4 only, so a client resolving localhost to ::1 first is
+// refused. Any other plan names 127.0.0.1 when the plist's own --host is
+// 127.0.0.1 (a plist wt created earlier: a rotation must not turn the pair
+// back into localhost), and localhost otherwise (an old plist listens
+// everywhere, or --host is the user's), where localhost works.
 func liteLLMURL(st State, a LiteLLMAction) string {
 	port := st.LiteLLMPlist.Port
 	if a == LiteLLMCreate || port == 0 {
 		port = DefaultLiteLLMPort
 	}
-	return "http://localhost:" + strconv.Itoa(port)
+	host := "localhost"
+	if a == LiteLLMCreate || a == LiteLLMBindLoopback || st.LiteLLMPlist.HostLoopback {
+		host = liteLLMHost
+	}
+	return "http://" + host + ":" + strconv.Itoa(port)
 }
 
 // pairWhere says where the pair is written, for a step's text.
@@ -976,7 +987,7 @@ func planBindLoopback(st State, want Desired) (Plan, error) {
 			Step{Kind: StepWait, Action: ActionWaitLiteLLM, Value: url,
 				Detail: "wait for LiteLLM to answer at " + url + "/health/liveliness"})
 		notes = append(notes, "LiteLLM is down for the reload; afterwards only this machine can reach port "+strconv.Itoa(liteLLMPort(st))+
-			" (a client that dials it directly from another machine or VM loses access); the listener is IPv4 only, so a client that resolves localhost to ::1 needs `wt-model litellm set --url http://127.0.0.1:"+strconv.Itoa(liteLLMPort(st))+" ...`")
+			" (a client that dials it directly from another machine or VM loses access); the listener is IPv4 only, so a client that resolves localhost to ::1 needs a pair url of `http://127.0.0.1:"+strconv.Itoa(liteLLMPort(st))+"` (this plan leaves the pair alone: `wt-model litellm set --url http://127.0.0.1:"+strconv.Itoa(liteLLMPort(st))+" ...`)")
 	}
 	if n := pairNotLoopbackNote(st); n != "" {
 		notes = append(notes, n)
@@ -990,7 +1001,8 @@ func planBindLoopback(st State, want Desired) (Plan, error) {
 // pairNotLoopbackNote is the note for a wt-model pair whose url does not name
 // this machine's loopback: once LiteLLM listens on 127.0.0.1 only, wt-model
 // cannot reach it there (a LAN address or host name), and the plan's own wait
-// dials localhost, so it would pass. "" when the url is unset, unreadable (the
+// dials 127.0.0.1, so it would pass. A localhost url gets its own note: the wait
+// does not prove the pair works. "" when the url is unset, unreadable (the
 // shown placeholder for a url with credentials) or loopback.
 func pairNotLoopbackNote(st State) string {
 	raw := st.Pair.URL
@@ -1002,11 +1014,15 @@ func pairNotLoopbackNote(st State) string {
 		return ""
 	}
 	h := strings.ToLower(u.Hostname())
-	if h == "localhost" || h == "127.0.0.1" || strings.HasPrefix(h, "127.") {
+	if h == "localhost" {
+		return "wt-model's LiteLLM pair url " + raw + " still says localhost, and the wait below dials 127.0.0.1: a green wait does not prove wt-model reaches LiteLLM; " +
+			"a client that resolves localhost to ::1 needs the pair at `wt-model litellm set --url http://127.0.0.1:" + strconv.Itoa(liteLLMPort(st)) + " ...`"
+	}
+	if h == "127.0.0.1" || strings.HasPrefix(h, "127.") {
 		return ""
 	}
 	return "wt-model's LiteLLM pair url " + raw + " does not name 127.0.0.1 or localhost: once LiteLLM listens on 127.0.0.1 only, wt-model can no longer reach it there, " +
-		"and the wait below dials localhost, so it cannot tell; point the pair at it first with `wt-model litellm set --url http://127.0.0.1:" + strconv.Itoa(liteLLMPort(st)) + " ...`"
+		"and the wait below dials 127.0.0.1, so it cannot tell; point the pair at it first with `wt-model litellm set --url http://127.0.0.1:" + strconv.Itoa(liteLLMPort(st)) + " ...`"
 }
 
 // liteLLMPort is the port the plist's --port names, else the default.

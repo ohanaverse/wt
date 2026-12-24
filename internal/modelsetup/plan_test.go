@@ -598,10 +598,10 @@ func TestBuildPlanCreateOnlyWhenAbsent(t *testing.T) {
 	if s := p.Steps[2]; s.Path != plLiteLLM {
 		t.Errorf("LiteLLM bootstrap = %+v", s)
 	}
-	if s := p.Steps[3]; s.Action != ActionWaitLiteLLM || s.Value != "http://localhost:4000" {
+	if s := p.Steps[3]; s.Action != ActionWaitLiteLLM || s.Value != "http://127.0.0.1:4000" {
 		t.Errorf("LiteLLM wait = %+v", s)
 	}
-	if s, _ := stepOf(p, StepPair); s.Action != ActionPairKeyNew || s.Value != "http://localhost:4000" {
+	if s, _ := stepOf(p, StepPair); s.Action != ActionPairKeyNew || s.Value != "http://127.0.0.1:4000" {
 		t.Errorf("pair step = %+v", s)
 	}
 	text := p.Format()

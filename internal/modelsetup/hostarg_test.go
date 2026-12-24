@@ -198,3 +198,87 @@ func TestObserveShellWrappedPlist(t *testing.T) {
 		}
 	}
 }
+
+// TestLiteLLMURLNamesLoopbackWhereWtBindsIt pins which host a plan's LiteLLM
+// url carries: 127.0.0.1 for a create and a bind-loopback edit (the listener
+// is IPv4 only, so localhost may resolve to ::1 and be refused), localhost for
+// the plans that act on a plist wt did not bind, and the plist's own port.
+// Why: the pair and the wait step must dial an address the listener answers.
+func TestLiteLLMURLNamesLoopbackWhereWtBindsIt(t *testing.T) {
+	st := State{}
+	st.LiteLLMPlist.Port = 4111
+	for a, want := range map[LiteLLMAction]string{
+		LiteLLMCreate:         "http://127.0.0.1:4000",
+		LiteLLMBindLoopback:   "http://127.0.0.1:4111",
+		LiteLLMRotateKey:      "http://localhost:4111",
+		LiteLLMUseExistingKey: "http://localhost:4111",
+	} {
+		if got := liteLLMURL(st, a); got != want {
+			t.Errorf("liteLLMURL(%q) = %q, want %q", a, got, want)
+		}
+	}
+	if got := liteLLMURL(State{}, LiteLLMBindLoopback); got != "http://127.0.0.1:4000" {
+		t.Errorf("no plist port: %q", got)
+	}
+}
+
+// TestLiteLLMURLFollowsThePlistsLoopbackHost pins that a rotation or key reuse
+// on a plist whose own --host is 127.0.0.1 names 127.0.0.1 in the pair and the
+// wait, and that --host= and a non-loopback host are read correctly. Why: a
+// plist wt created earlier is IPv4 only, so a rotation that rewrote the pair
+// as localhost would bring back the unreachable-listener problem (#14).
+func TestLiteLLMURLFollowsThePlistsLoopbackHost(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"litellm", "--host", "127.0.0.1"}, true},
+		{[]string{"litellm", "--host=127.0.0.1"}, true},
+		{[]string{"litellm", "--host", "0.0.0.0"}, false},
+		{[]string{"litellm", "--host"}, false},
+		{[]string{"litellm", "--port", "4000"}, false},
+	} {
+		if got := hostArgIsLoopback(c.args); got != c.want {
+			t.Errorf("hostArgIsLoopback(%v) = %v, want %v", c.args, got, c.want)
+		}
+	}
+	st := State{}
+	st.LiteLLMPlist.Port, st.LiteLLMPlist.HostLoopback = 4111, true
+	for _, a := range []LiteLLMAction{LiteLLMRotateKey, LiteLLMUseExistingKey} {
+		if got := liteLLMURL(st, a); got != "http://127.0.0.1:4111" {
+			t.Errorf("liteLLMURL(%q) = %q, want the loopback url", a, got)
+		}
+	}
+}
+
+// TestBindPlanNotesLocalhostPair pins that a bind-loopback plan whose stored
+// pair url says localhost carries a note that the wait dials 127.0.0.1. Why:
+// the wait would pass while a ::1-first client still cannot reach LiteLLM.
+func TestBindPlanNotesLocalhostPair(t *testing.T) {
+	st := bindState()
+	st.Pair.URL = "http://localhost:4000"
+	if n := pairNotLoopbackNote(st); !strings.Contains(n, "still says localhost") {
+		t.Fatalf("localhost pair note = %q", n)
+	}
+	st.Pair.URL = "http://127.0.0.1:4000"
+	if n := pairNotLoopbackNote(st); n != "" {
+		t.Fatalf("loopback pair note = %q, want none", n)
+	}
+}
+
+// TestShellHostIsLoopback pins the word match on a shell-wrapped plist's
+// command line. Why: rotation must follow a `--host 127.0.0.1` inside `sh -c`
+// the way it follows a literal argument, and must not match another host.
+func TestShellHostIsLoopback(t *testing.T) {
+	for cmd, want := range map[string]bool{
+		"litellm --port 4000 --host 127.0.0.1": true,
+		"litellm --host=127.0.0.1 --port 4000": true,
+		`litellm --host "127.0.0.1"`:           true,
+		"litellm --host 0.0.0.0":               false,
+		"litellm --port 4000":                  false,
+	} {
+		if got := shellHostIsLoopback([]string{"/bin/sh", "-c", cmd}); got != want {
+			t.Errorf("%q: got %v, want %v", cmd, got, want)
+		}
+	}
+}

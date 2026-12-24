@@ -175,7 +175,9 @@ func pieceShown(raw, got, baseline string) string {
 // tighten, create, rotate, native, remote), or in Apply's result, recovery
 // or progress; (b) no request is made to it: Observe makes no Net.Get at
 // all, and Apply's only requests go to the url the plan derived itself
-// (http://localhost:<port>); (c) the LiteLLM checks read as not made, with
+// (http://127.0.0.1:<port> for a create or a bind-loopback, which make the
+// listener loopback-only, and for a plist whose own --host is 127.0.0.1;
+// http://localhost:<port> for the other plans); (c) the LiteLLM checks read as not made, with
 // the fixed sentence; and a plan that writes the pair writes that clean url,
 // never the '@' one.
 func TestNoPieceOfAnAtPairURLReachesAnyOutput(t *testing.T) {
@@ -208,12 +210,12 @@ func TestNoPieceOfAnAtPairURLReachesAnyOutput(t *testing.T) {
 		}
 		for name, f := range envs {
 			for _, c := range f.calls {
-				if strings.HasPrefix(c, "Net.Get ") && !strings.HasPrefix(c, "Net.Get http://localhost:4000/") {
+				if strings.HasPrefix(c, "Net.Get ") && !strings.HasPrefix(c, "Net.Get http://localhost:4000/") && !strings.HasPrefix(c, "Net.Get http://127.0.0.1:4000/") {
 					t.Errorf("%s %q: a request not to the derived url: %q", name, raw, c)
 				}
 			}
-			if f.called("Config.SetPair url=true") && f.pair.URL != "http://localhost:4000" {
-				t.Errorf("%s %q: the pair was written with url %q, want the derived http://localhost:4000", name, raw, f.pair.URL)
+			if f.called("Config.SetPair url=true") && f.pair.URL != "http://localhost:4000" && !(name == "create" && f.pair.URL == "http://127.0.0.1:4000") {
+				t.Errorf("%s %q: the pair was written with url %q, want the derived http://localhost:4000 (http://127.0.0.1:4000 for create)", name, raw, f.pair.URL)
 			}
 		}
 	}
