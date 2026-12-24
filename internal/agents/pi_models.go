@@ -22,6 +22,10 @@ type piModelsFile struct {
 // re-encoded from this struct. Only the block wt owns (`litellm`) is encoded
 // from it: syncGateway writes every other block back as the raw JSON it read.
 //
+// The `litellm` block is wt-owned: it is re-marshaled from this struct on every
+// sync, so a field a user hand-adds to it is dropped on the next rewrite. A
+// block wt does not own is preserved verbatim, so custom fields belong there.
+//
 // WTOwned marks a block wt itself created: the direct-route sync before the
 // model server set it on the non-ollama provider blocks it wrote (never on
 // the local `ollama` block, which predates the marker). The gateway sync
