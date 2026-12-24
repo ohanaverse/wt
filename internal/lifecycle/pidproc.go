@@ -13,7 +13,17 @@ import (
 
 // pidProcess is a pidfile-tracked background process: wt spawns it, records its
 // pid where llmbench also records it, and keeps the log.
-type pidProcess struct{ name, pidfile, logfile string }
+type pidProcess struct {
+	name, pidfile, logfile string
+	// watch is how long spawn watches for the child to exit at once; zero
+	// means defaultSpawnWatch. A test whose child dies on purpose sets a long
+	// one (the child's exit ends the wait early, so it costs nothing) so a
+	// loaded runner that starts the child late still sees it die in the window.
+	watch time.Duration
+}
+
+// defaultSpawnWatch is how long spawn watches a new child for an immediate exit.
+const defaultSpawnWatch = 200 * time.Millisecond
 
 // spawned is a live child started by pidProcess.spawn.
 type spawned struct {
@@ -26,7 +36,7 @@ type spawned struct {
 // spawn starts bin with args detached in its own session (it survives the
 // terminal closing), stdout/stderr appended to the log, pid written to the
 // pidfile. It returns an error (with a log tail) if the process exits within
-// 200ms.
+// the watch window (200ms by default).
 func (p pidProcess) spawn(bin string, args []string) (*spawned, error) {
 	log, err := os.OpenFile(p.logfile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
@@ -49,6 +59,10 @@ func (p pidProcess) spawn(bin string, args []string) (*spawned, error) {
 		sp.kill()
 		return nil, err
 	}
+	watch := p.watch
+	if watch == 0 {
+		watch = defaultSpawnWatch
+	}
 	select {
 	case <-sp.done:
 		msg := fmt.Sprintf("%s exited immediately (%v)", p.name, sp.waitErr)
@@ -57,7 +71,7 @@ func (p pidProcess) spawn(bin string, args []string) (*spawned, error) {
 		}
 		_ = os.Remove(p.pidfile)
 		return nil, fmt.Errorf("%s", msg)
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(watch):
 	}
 	return sp, nil
 }

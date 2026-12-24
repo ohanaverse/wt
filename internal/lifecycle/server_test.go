@@ -202,6 +202,17 @@ func mtplxEnv(t *testing.T, mode string, delayMS int) (*env, *config.Config, int
 	return e, provCfg("mtplx", "http://"+addr+"/v1"), port, argvFile
 }
 
+// watchLong gives family's spawn a long immediate-exit window. A child that
+// dies on purpose ends the wait the moment it exits, so this costs nothing, and
+// a loaded runner that starts the child late still sees it die inside the
+// window (the default 200 ms let a late-starting child through to the slower
+// "exited during model load" path).
+func watchLong(e *env, family string) {
+	p := e.serverProc[family]
+	p.watch = 5 * time.Second
+	e.serverProc[family] = p
+}
+
 func pidGone(pid int) bool {
 	for i := 0; i < 40; i++ {
 		if err := syscall.Kill(pid, 0); err != nil {
@@ -278,6 +289,7 @@ func TestMtplxProcessDiesDuringLoad(t *testing.T) {
 	}
 
 	e2, cfg2, _, _ := mtplxEnv(t, "die-now", 0)
+	watchLong(e2, "mtplx")
 	err = processServer{"mtplx"}.start(context.Background(), e2, cfg2, Target{ProviderID: "mtplx", ModelName: "Org/Model"}, func(Stage) {})
 	if err == nil || !strings.Contains(err.Error(), "exited immediately") {
 		t.Errorf("die-now: err = %v, want 'exited immediately'", err)
@@ -514,6 +526,7 @@ func TestMtplxFailedStartShowsWholeLogLines(t *testing.T) {
 // carries the line-start tail too.
 func TestSpawnExitedImmediatelyShowsWholeLogLines(t *testing.T) {
 	e, cfg, _, _ := mtplxEnv(t, "die-now", 0)
+	watchLong(e, "mtplx")
 	if err := os.WriteFile(e.serverProc["mtplx"].logfile, []byte(strings.Repeat("x", 600)+" sustained MTP runtime\nfatal: out of memory\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -97,7 +97,7 @@ func chatHandler() http.Handler {
 // warming stage — there is no process to start.
 func TestOllamaStartWarmsModel(t *testing.T) {
 	srv := newChatServer(t)
-	e := testEnv()
+	e := patientEnv()
 	var stages []Stage
 	err := ollamaBackend{}.start(context.Background(), e, provCfg("ollama", srv.URL), Target{ProviderID: "ollama", ModelName: "gemma4:9b"}, func(s Stage) { stages = append(stages, s) })
 	if err != nil {
@@ -139,7 +139,7 @@ func TestOllamaIsMultiTenant(t *testing.T) {
 func TestOmlxAlreadyUpSkipsStartAndLoadsBasename(t *testing.T) {
 	fp := &fakePool{loaded: map[string]bool{"Qwen3.8-27B-4bit": false}}
 	url := fp.serve(t)
-	e := testEnv()
+	e := patientEnv()
 	var ran [][]string
 	e.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		ran = append(ran, append([]string{name}, args...))
@@ -165,7 +165,7 @@ func TestOmlxAlreadyUpSkipsStartAndLoadsBasename(t *testing.T) {
 func TestOmlxStartsDaemonWhenDown(t *testing.T) {
 	addr := freeAddr(t)
 	fp := &fakePool{loaded: map[string]bool{"Qwen-4bit": false}}
-	e := testEnv()
+	e := patientEnv()
 	e.lookPath = func(string) (string, error) { return "/bin/omlx", nil }
 	var ran []string
 	e.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
@@ -287,7 +287,7 @@ func keyedProvCfg(baseURL, secretRef string) *config.Config {
 func TestOmlxStartSendsRegistryKey(t *testing.T) {
 	srv := newKeyedOmlx(t, "sk-omlx")
 	t.Setenv("WT_TEST_OMLX_KEY", "sk-omlx")
-	e := testEnv()
+	e := patientEnv()
 	e.lookPath = func(string) (string, error) { return "/bin/omlx", nil }
 	e.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		t.Errorf("ran %s %v: the daemon is up", name, args)
@@ -351,7 +351,7 @@ func TestOmlxStartWithWrongKeySaysTheKeyWasRefused(t *testing.T) {
 // key, so their callers have nothing to ask wt for.
 func TestWarmLoadsAModelIntoARunningOmlx(t *testing.T) {
 	srv := newKeyedOmlx(t, "sk-omlx")
-	e := testEnv()
+	e := patientEnv()
 	e.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		t.Errorf("ran %s %v: warm starts nothing", name, args)
 		return nil, nil
@@ -366,4 +366,17 @@ func TestWarmLoadsAModelIntoARunningOmlx(t *testing.T) {
 	if err := warm(context.Background(), e, provCfg("mtplx", srv.URL), "mtplx", "m"); !errors.As(err, &ue) {
 		t.Errorf("warm mtplx: err = %v, want *UnsupportedError", err)
 	}
+}
+
+// patientEnv is a testEnv for a test that asserts a start or warmup SUCCEEDS
+// through a live fake server: a success returns at once, so long warmup,
+// port-up and load budgets cost nothing, while testEnv's 300 ms ones were
+// exceeded on a loaded runner (each wait is an absolute deadline over the whole
+// attempt, scheduling included). A test that waits a budget out keeps testEnv.
+func patientEnv() *env {
+	e := testEnv()
+	e.warmupTimeout = 5 * time.Second
+	e.portUpTimeout = 5 * time.Second
+	e.loadTimeout = 5 * time.Second
+	return e
 }

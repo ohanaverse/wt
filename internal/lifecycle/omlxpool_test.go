@@ -226,9 +226,13 @@ func (f *fakePool) isLoaded(id string) bool {
 func poolEnv(t *testing.T, snap localmodels.Snapshot) (*env, *[]string) {
 	t.Helper()
 	e := testEnv()
-	// A load or warmup that succeeds finishes at once, so a long budget costs nothing, and testEnv's
-	// 300 ms failed on a loaded runner. A test that waits the budget out sets a short one itself.
+	// A load, warmup, unload POST or port-up wait that succeeds finishes at once, so a long budget
+	// costs nothing, and testEnv's 300 ms failed on a loaded runner (a first health probe that slips
+	// leaves portUpTimeout as the only wait, "omlx did not come up"). A test that waits a budget out
+	// sets a short one itself (omlxUnloadTimeout stays testEnv's: those tests assert on it).
 	e.warmupTimeout = 5 * time.Second
+	e.portUpTimeout = 5 * time.Second
+	e.loadTimeout = 5 * time.Second
 	e.inventory = func(*config.Config) localmodels.Snapshot { return snap }
 	e.lookPath = func(string) (string, error) { return "/bin/omlx", nil }
 	e.run = func(ctx context.Context, name string, args ...string) ([]byte, error) {

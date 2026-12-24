@@ -29,13 +29,14 @@ var sushiSpawn = []string{"serve", "--port", "{port}", "--host", "127.0.0.1", "-
 // chat with chatStatus, and records each chat POST in the returned chat-log
 // path (absent until the first POST). The spec is sushi's (http-get /health
 // readiness, no stop command, sushi's spawn argv) with warmupSeconds as its
-// budget; 0 means the fixture's 2 s. describe is stubbed so a start writes
+// budget; 0 means the fixture's 5 s (a success returns at once, and 2 s was
+// short of a loaded runner's first answer). describe is stubbed so a start writes
 // its .wt record without reading the real process table. It returns the env,
 // the cfg, the port, the argv file and the chat log.
 func sushiEnv(t *testing.T, pack string, chatStatus, warmupSeconds int) (*env, *config.Config, int, string, string) {
 	t.Helper()
 	if warmupSeconds == 0 {
-		warmupSeconds = 2
+		warmupSeconds = 5
 	}
 	dir := t.TempDir()
 	argvFile := filepath.Join(dir, "argv")

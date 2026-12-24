@@ -315,7 +315,14 @@ func TestLooksLikeMemoryRefusal(t *testing.T) {
 func sushiWarmup(t *testing.T, status int, body string) (error, *env) {
 	t.Helper()
 	t.Setenv("LIFECYCLE_HELPER_CHAT_BODY", body)
-	e, cfg, _, _, _ := sushiEnv(t, "Org/Pack", status, 0)
+	// A 500 answers at once and the test asserts on that answer, so its budget is long (a 2 s one
+	// can be spent before a loaded runner's first response). Only a 503 retries for the whole
+	// budget and asserts nothing on timing, so it keeps a short one, still over the 3 s floor.
+	budget := 5
+	if status == 503 {
+		budget = 3
+	}
+	e, cfg, _, _, _ := sushiEnv(t, "Org/Pack", status, budget)
 	err := processServer{"sushix"}.start(context.Background(), e, cfg, Target{ProviderID: "sushix", ModelName: "Org/Pack"}, func(Stage) {})
 	return err, e
 }
