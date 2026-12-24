@@ -92,6 +92,8 @@ Save as `~/Library/LaunchAgents/local.litellm.proxy.plist`. The Label **must** b
         <string>/Users/user_name/.config/litellm/config.yaml</string>
         <string>--port</string>
         <string>4000</string>
+        <string>--host</string>
+        <string>127.0.0.1</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
@@ -140,7 +142,7 @@ Save as `~/Library/LaunchAgents/local.litellm.proxy.plist`. The Label **must** b
 | Key | What it is | Required? |
 |---|---|---|
 | `Label` | The launchd job name; wt kickstarts `gui/<uid>/local.litellm.proxy` | Yes, exactly this |
-| `ProgramArguments` | The `litellm` binary, `--config <absolute config.yaml>`, `--port 4000` | Yes; 4000 is the port wt assumes |
+| `ProgramArguments` | The `litellm` binary, `--config <absolute config.yaml>`, `--port 4000`, `--host 127.0.0.1` | Yes for the binary, `--config` and `--port` (4000 is the port wt assumes); `--host` is optional but strongly recommended ([Loopback only](#loopback-only)) |
 | `RunAtLoad` / `KeepAlive` | Start at login; relaunch when it exits (this is how a restart comes back) | Yes for `wt-model litellm restart` to work |
 | `StandardOutPath` / `StandardErrorPath` | Log files. Lines carry only `HH:MM:SS`, no date | Recommended |
 | `SoftResourceLimits.NumberOfFiles` | Open-file limit; launchd's default is low for a proxy holding many connections | Recommended |
@@ -149,7 +151,8 @@ Save as `~/Library/LaunchAgents/local.litellm.proxy.plist`. The Label **must** b
 | `LITELLM_MASTER_KEY` | Admin key and the bearer token for the API; must start with `sk-` | Yes |
 | `LITELLM_SALT_KEY` | Encrypts provider keys stored in the database (section 6) | Yes once the database holds encrypted data; set it from the start |
 | `OPENROUTER_API_KEY` | A provider key. A config reference `os.environ/OPENROUTER_API_KEY` is resolved by the **proxy's** process, which gets only this dict, not your shell. Add one key per provider your routes name | Only for OpenRouter routes |
-| `UI_USERNAME` / `UI_PASSWORD` | Login for the Admin UI at `/ui` | Optional |
+| `UI_USERNAME` / `UI_PASSWORD` | First-sign-in login for the Admin UI at `/ui`; never leave it `admin`/`admin`, and remove it once you have an account ([Replace the environment UI login](#replace-the-environment-ui-login)). Leaving both unset does not remove the login: the UI then accepts the master key as the password for user `admin` | Optional |
+| `LITELLM_LOCAL_MODEL_COST_MAP` | `True` makes LiteLLM use the price and capability list bundled with the installed version and skip its download of `model_prices_and_context_window.json` from GitHub ([The model cost map](#the-model-cost-map)) | Optional |
 | `MAX_BASE64_LENGTH_FOR_LOGGING`, `MAX_BASE64_LENGTH_STDOUT_LOG`, `MAX_EXCEPTION_MESSAGE_LENGTH`, `MAX_STRING_LENGTH_PROMPT_IN_DB`, `MAX_STRING_LENGTH_STDOUT_LOG` | Size limits LiteLLM applies to logged and stored text. The sample plist sets each to `10000000`, which raises the limit so long prompts, base64 payloads and exception messages are logged and stored whole (a larger database and larger logs); drop a key to keep LiteLLM's own default. `MAX_STRING_LENGTH_PROMPT_IN_DB` truncates long `content`/`reasoning_content` before the database write. The purposes of the other four (base64 and string length in logs, exception message length) are inferred from the key names; check LiteLLM's own documentation before relying on them | Optional |
 
 wt reads only the **string** values of `EnvironmentVariables` (to check that an `os.environ/NAME` reference is set, and `DATABASE_URL`). With `WT_LITELLM_RESTART_CMD` set, or an unreadable or binary plist, wt falls back to its own environment instead. `WT_LITELLM_PLIST` points wt at a plist elsewhere.
@@ -157,6 +160,33 @@ wt reads only the **string** values of `EnvironmentVariables` (to check that an 
 **For a Claude subscription model, keep `ANTHROPIC_*` credentials out of this dict.** Such a model is a **keyless** `anthropic/<id>` row: the client's own claude.ai login, forwarded by wt-model's gateway, is its credential. If the proxy had `ANTHROPIC_API_KEY` (or another Anthropic credential or base-url variable) in its environment, any holder of the wt token could spend that key, or the login would go elsewhere, so `wt-model litellm sync` leaves every subscription model unrouted and `wt-model serve` keeps its subscription passthrough off, each with one warning naming the variable (never its value). The full list: [wt-model-server.md](wt-model-server.md#what-keeps-it-off).
 
 With `general_settings.store_prompts_in_spend_logs` on, the proxy stores every prompt in its spend log (whole, with `MAX_STRING_LENGTH_PROMPT_IN_DB` raised as in the sample plist): never paste a token or key into a prompt.
+
+#### The model cost map
+
+LiteLLM keeps a list of known models (prices, context windows, capability flags). A copy ships inside the package; by default the proxy also tries to download the latest from GitHub when it starts, and falls back to the bundled copy if that fails. The download carries no prompt data but is an outbound connection that happens even when you route only local models. Set `LITELLM_LOCAL_MODEL_COST_MAP` to `True` in the plist's `EnvironmentVariables` to skip it.
+
+What the list adds to wt's rows, read from `GET /model/info` on one proxy (an illustrative example, not a promise about yours: run it on yours):
+
+| Route | Listed in the map? | Effect of the setting |
+|---|---|---|
+| `ollama_chat/<name>` (local) and `ollama_chat/<name>:cloud` | No: the proxy returned only the four per-token prices wt wrote (`pricing_overrides`) and the provider name; capability and token-limit fields were empty | None |
+| keyless `anthropic/<id>` (Claude subscription) | Yes: prices, context window and about twenty capability flags come from the map (`pricing_overrides` is empty) | A model newer than the installed LiteLLM loses them until you upgrade LiteLLM |
+| `openrouter/<vendor>/<model>` hand-written rows | Yes: token limits | Same as above |
+
+wt writes explicit per-token prices on every row it manages (a `0` when the registry has none), and the registry's own `context_window` is what wt uses, so a setup that routes only local Ollama models loses nothing. This was measured on one proxy build; repeat it after a LiteLLM upgrade. Whether the proxy fetched the map before the setting was not checked. With it set, sampling the proxy's sockets with `lsof` for 90 seconds after a start showed no connection to GitHub, but did show one short connection to an OpenRouter address (on a config with `openrouter/` routes) before any client request; its cause was not identified, so the setting does not make startup offline. Sampling can miss a very short connection.
+
+To apply it to a plist that is already loaded:
+
+```bash
+/usr/libexec/PlistBuddy -c "Add :EnvironmentVariables:LITELLM_LOCAL_MODEL_COST_MAP string True" \
+  ~/Library/LaunchAgents/local.litellm.proxy.plist
+plutil -lint ~/Library/LaunchAgents/local.litellm.proxy.plist
+launchctl bootout gui/$(id -u)/local.litellm.proxy
+# bootout returns before the old job has gone; retry for up to a minute (early errors are expected)
+for i in {1..30}; do launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.litellm.proxy.plist && break; sleep 2; done
+```
+
+A restart alone does not re-read the plist (section 7). `wt-model setup`'s LiteLLM actions never replace an existing plist and the key rotation keeps every other byte, so the key survives them.
 
 ### 6. Generate the keys; file mode
 
@@ -184,7 +214,7 @@ plutil -lint ~/Library/LaunchAgents/local.litellm.proxy.plist   # syntax check; 
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.litellm.proxy.plist
 ```
 
-To reload after an edit to a plist already loaded, `launchctl bootout gui/$(id -u)/local.litellm.proxy` first, then `bootstrap` again. (Editing `config.yaml` needs only a restart, section 9.)
+To reload after an edit to a plist already loaded, `launchctl bootout gui/$(id -u)/local.litellm.proxy` first, then `bootstrap` again. `bootout` returns while the proxy is still shutting down, and a `bootstrap` in that window fails with `Bootstrap failed: 5: Input/output error`, leaving the proxy unloaded: wait a few seconds and run it again. (Editing `config.yaml` needs only a restart, section 9.)
 
 ### 8. Ports, logs, overrides
 
@@ -197,6 +227,44 @@ To reload after an edit to a plist already loaded, `launchctl bootout gui/$(id -
 | Plist wt reads | `~/Library/LaunchAgents/local.litellm.proxy.plist`; override `WT_LITELLM_PLIST` |
 | Restart command | `WT_LITELLM_RESTART_CMD` |
 
+#### Loopback only
+
+Without `--host`, LiteLLM listens on `0.0.0.0`: every network the machine joins can reach the API and the Admin UI, protected only by the master key and the UI password. Nothing in wt needs that. A session on another machine reaches `wt-model serve`, and `wt-model` calls LiteLLM on loopback, so `--host 127.0.0.1` leaves remote sessions working. Only a client that dials port 4000 directly from another machine or VM loses access.
+
+The plist `wt-model setup` creates has no `--host`, so add it afterwards. For a plist already loaded:
+
+```bash
+P=~/Library/LaunchAgents/local.litellm.proxy.plist
+/usr/libexec/PlistBuddy -c "Add :ProgramArguments: string --host" -c "Add :ProgramArguments: string 127.0.0.1" $P
+launchctl bootout gui/$(id -u)/local.litellm.proxy
+# bootout returns before the old job has gone; retry for up to a minute (early errors are expected)
+for i in {1..30}; do launchctl bootstrap gui/$(id -u) $P && break; sleep 2; done
+lsof -nP -iTCP:4000 -sTCP:LISTEN     # expect 127.0.0.1:4000, not *:4000
+```
+
+Run the `PlistBuddy` line once: it appends, so a second run adds the flag again. The listener is IPv4 only: a client that resolves `localhost` to `::1` and does not retry IPv4 fails, and the fix is `wt-model litellm set --url http://127.0.0.1:4000 …`. If the `bootstrap` loop ends after 60 seconds with an error, the proxy is unloaded: read the last error (`plutil -lint $P`) and bootstrap again.
+
+**Ollama has no authentication**, so check it too: `lsof -nP -iTCP:11434 -sTCP:LISTEN` should show `127.0.0.1:11434`. `*:11434` means the app's "Expose Ollama to the network" setting is on (or `OLLAMA_HOST=0.0.0.0` is set): turn it off unless another machine calls Ollama directly. A `:cloud` model reaches Ollama's servers from the Ollama process, not from LiteLLM, so a prompt stays on the machine only when the model it resolves to is a local one.
+
+#### Replace the environment UI login
+
+`UI_USERNAME`/`UI_PASSWORD` are a shared cleartext admin credential in the plist, meant for first sign-in ([LiteLLM: Admin UI](https://docs.litellm.ai/docs/proxy/ui)). It needs `DATABASE_URL`. Once you have your own account, turn it off. **Do the steps in order: disabling it before an account has a password locks you out of the UI.**
+
+1. Sign in at `/ui` with the environment login. **Internal Users → + Invite User**, your email, role `proxy_admin`. Open the invitation link and set a password.
+2. Sign out and sign in with the new account. **The username is the full email address** (matched ignoring case), not the user id.
+3. Under `general_settings` in `config.yaml` add `disable_env_credential_login: true`. wt's own writes leave it in place.
+4. Delete `UI_USERNAME` and `UI_PASSWORD` from the plist and reload it (section 7).
+
+```bash
+P=~/Library/LaunchAgents/local.litellm.proxy.plist
+/usr/libexec/PlistBuddy -c "Delete :EnvironmentVariables:UI_USERNAME" -c "Delete :EnvironmentVariables:UI_PASSWORD" $P
+launchctl bootout gui/$(id -u)/local.litellm.proxy
+# bootout returns before the old job has gone; retry for up to a minute (early errors are expected)
+for i in {1..30}; do launchctl bootstrap gui/$(id -u) $P && break; sleep 2; done
+```
+
+The UI then rejects the environment login and the master key (401). The master key still works as an API bearer token, so `wt-model` is unaffected. **If you lose the password,** remove the `config.yaml` line, restore the two variables and reload.
+
 ### 9. Restart and upgrade
 
 ```bash
@@ -204,6 +272,8 @@ wt-model litellm restart
 ```
 
 This sends the proxy one SIGTERM and waits for it to finish a request in flight (up to 3 minutes), then launchd starts it again; wt then waits up to 30 s for the proxy to answer when a LiteLLM url is configured. If the job is not running, wt runs the forced `launchctl kickstart -k gui/$(id -u)/local.litellm.proxy`. Prefer `wt-model litellm restart` over a bare `kickstart -k` whenever an agent might be mid-request ([LiteLLM proxy lifecycle](wt-agents/README.md#litellm-proxy-lifecycle)).
+
+`wt-model restart` restarts only the `local.wt-model.serve` agent ([wt-restart.md](wt-restart.md)); it never touches LiteLLM. Restart LiteLLM with `wt-model litellm restart`, and reload it (section 7) after a plist edit.
 
 To upgrade, reinstall with the same pins (`uv tool install --force --python 3.11 'litellm[proxy,extra-proxy]'`), regenerate the Prisma client (section 3), then `wt-model litellm restart`.
 
@@ -241,7 +311,7 @@ The Setup tab of `wt-model setup` ([wt-model-server.md](wt-model-server.md#wt-mo
 
 - **use the plist's key**: offered when the plist has a `LITELLM_MASTER_KEY`. It sets wt-model's pair to that key; it never edits the plist.
 - **generate a new key**: offered when the plist is an XML plist that has a `LITELLM_MASTER_KEY`, and not when it has `DATABASE_URL` but no `LITELLM_SALT_KEY` (section 6).
-- **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments, `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
+- **create the LiteLLM agent**: offered only when no plist exists **and** a `litellm` binary is found (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin` or `PATH`) **and** LiteLLM's `config.yaml` exists **and** nothing listens on port 4000. The minimal plist it writes (mode 0600, label `local.litellm.proxy`) holds the program arguments, `RunAtLoad`/`KeepAlive`, the two log paths and `PATH`, `LITELLM_MASTER_KEY` and `LITELLM_SALT_KEY`, both newly generated. It leaves out `DATABASE_URL`, `SoftResourceLimits.NumberOfFiles`, the UI login and provider keys: add them as sections 5 and 6 describe (spend tracking and the Admin UI need `DATABASE_URL`). It also has no `--host`, so the proxy listens on every interface until you add it ([Loopback only](#loopback-only)). It then loads the agent, waits for LiteLLM, checks that the new job is what listens on port 4000 and that it accepts the new key, and sets wt-model's pair to the same key. Keep a copy of the plist: the generated salt key must never change once LiteLLM stores credentials with it.
 
 `t` tightens a plist that is looser than 0600 to 0600 with one `chmod`, and changes nothing else.
 
