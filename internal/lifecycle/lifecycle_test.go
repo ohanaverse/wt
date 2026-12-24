@@ -340,6 +340,7 @@ func TestStartRefusesWhenListenerStalls(t *testing.T) {
 
 	var calls []string
 	e := fakeEnv(localmodels.Snapshot{Providers: map[string]localmodels.Status{"omlx": localmodels.StatusPartial}}, true, &calls)
+	e.prebindTimeout = 200 * time.Millisecond // shorter than the 400 ms stall: the probe must time out, not read the late answer
 	cfg := provCfg("omlx", stall.URL)
 
 	err := start(context.Background(), e, cfg, Target{ProviderID: "omlx", ModelName: "b"}, Options{})
@@ -930,6 +931,7 @@ func TestStartIsANoOpOnlyWhenTheSushiPackIsLoaded(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, e, cfg, port, argvFile, _ := realSushiEnv(t, tc.loaded)
+			e.prebindTimeout = 200 * time.Millisecond // this test waits the budget out on a held port
 			cfg.Models = []config.Model{{ID: "sushi/qwen3.8-flash-next", ProviderID: "sushi", ModelName: sushiPack}}
 			srv := serveAt(t, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/v1/models" {

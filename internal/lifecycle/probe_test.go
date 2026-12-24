@@ -37,7 +37,11 @@ func testEnv() *env {
 	e.omlxUnloadTimeout = 200 * time.Millisecond
 	e.stopGrace = 100 * time.Millisecond
 	e.portUpTimeout = 300 * time.Millisecond
-	e.prebindTimeout = 200 * time.Millisecond
+	// Long: a probe that answers returns at once, so the budget costs nothing,
+	// but 200 ms was exceeded on a loaded runner (liveServed read the timeout as
+	// "unknown" and failed tests that expected a known answer). A test that waits
+	// the budget out sets a short one itself.
+	e.prebindTimeout = 5 * time.Second
 	e.ollamaUnloadTimeout = 20 * time.Millisecond
 	return e
 }

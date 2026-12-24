@@ -325,6 +325,7 @@ func TestSushiPackCheckSkipsAnEmptyList(t *testing.T) {
 // the pack in that server, where it used to fail with *PortBusyError.
 func TestSushiStartReusesTheServerWtStarted(t *testing.T) {
 	e, cfg, port, argvFile, chatLog := sushiEnv(t, "Org/Pack", 200, 0)
+	e.prebindTimeout = 200 * time.Millisecond // this test waits the budget out on a held port
 	target := Target{ProviderID: "sushix", ModelName: "Org/Pack"}
 	if err := (processServer{"sushix"}).start(context.Background(), e, cfg, target, func(Stage) {}); err != nil {
 		t.Fatalf("first start: %v", err)

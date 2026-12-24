@@ -289,6 +289,7 @@ func TestMtplxProcessDiesDuringLoad(t *testing.T) {
 // *PortBusyError and nothing spawned (wt never kills unknown processes).
 func TestMtplxMissingBinaryAndPortBusy(t *testing.T) {
 	e, cfg, _, argvFile := mtplxEnv(t, "serve", 0)
+	e.prebindTimeout = 200 * time.Millisecond // this test waits the budget out on a held port
 	e.lookPath = func(string) (string, error) { return "", errors.New("nope") }
 	var bm *BinaryMissingError
 	if err := (processServer{"mtplx"}).start(context.Background(), e, cfg, Target{ProviderID: "mtplx", ModelName: "m"}, func(Stage) {}); !errors.As(err, &bm) {

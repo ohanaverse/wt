@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/localmodels"
@@ -98,6 +99,7 @@ func TestStartDoesNotWarnForMtplx(t *testing.T) {
 // pidfile is created and nothing is signalled.
 func TestStartAgainstAnIdleForeignSushiIsPortBusy(t *testing.T) {
 	e, cfg, port, argvFile, _ := sushiEnv(t, "Org/Pack", 200, 0)
+	e.prebindTimeout = 200 * time.Millisecond // this test waits the budget out on a held port
 	if pidfile, record := filesLeftFor(e, "sushix"); pidfile || record {
 		t.Fatalf("precondition: pidfile = %v, record = %v, want neither", pidfile, record)
 	}
