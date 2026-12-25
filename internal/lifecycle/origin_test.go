@@ -236,3 +236,96 @@ func TestMtplxStartRefusesABaseURLWithNoPortItCannotServe(t *testing.T) {
 		})
 	}
 }
+
+// failingTransport answers every request with err, so a test can hand
+// liveServed any connect failure without a real socket.
+type failingTransport struct{ err error }
+
+func (f failingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// TestLiveServedTellsNothingListeningFromCouldNotAsk pins that only a refused
+// or reset connection reads as "nothing listens" (known, empty), and that any
+// other probe failure (no free local port or descriptor, an unreachable
+// network) is unknown. Why: liveServed's empty known answer lets a start
+// proceed without asking; under port exhaustion it used to say "nothing
+// listens" about a server that was still serving a model, so a start could
+// replace it unasked.
+func TestLiveServedTellsNothingListeningFromCouldNotAsk(t *testing.T) {
+	dial := func(errno syscall.Errno) error {
+		return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", errno)}
+	}
+	for name, tc := range map[string]struct {
+		err       error
+		wantKnown bool
+	}{
+		"refused":          {dial(syscall.ECONNREFUSED), true},
+		"reset":            {dial(syscall.ECONNRESET), true},
+		"no local port":    {dial(syscall.EADDRNOTAVAIL), false},
+		"no descriptor":    {dial(syscall.EMFILE), false},
+		"network down":     {dial(syscall.ENETUNREACH), false},
+		"unrelated errors": {errors.New("boom"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := testEnv()
+			e.probeClient = &http.Client{Timeout: 5 * time.Second, Transport: failingTransport{tc.err}}
+			ids, known := e.liveServed(context.Background(), provCfg("mtplx", "http://127.0.0.1:18003/v1"), "mtplx")
+			if known != tc.wantKnown || len(ids) != 0 {
+				t.Errorf("liveServed = %v, known %v; want no ids, known %v", ids, known, tc.wantKnown)
+			}
+		})
+	}
+}
+
+// cancellingTransport cancels the start's context while a probe is in flight
+// and fails the probe with that cancel, as a Ctrl+C or `wt job --cancel` does.
+type cancellingTransport struct{ cancel context.CancelFunc }
+
+func (c cancellingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	c.cancel()
+	return nil, context.Canceled
+}
+
+// TestStartCancelledDuringTheOccupancyProbeReportsTheCancel pins that a start
+// cancelled while it re-probes the server returns the cancel. Why: that probe
+// is neither refused nor timed out, so it reads as unknown occupancy, and a
+// cancelled start would come back asking to confirm a replace.
+func TestStartCancelledDuringTheOccupancyProbeReportsTheCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := testEnv()
+	e.probeClient = &http.Client{Timeout: 5 * time.Second, Transport: cancellingTransport{cancel}}
+	e.inventory = func(*config.Config) localmodels.Snapshot {
+		return localmodels.Snapshot{Down: map[string]bool{"mtplx": true}}
+	}
+	target := Target{ProviderID: "mtplx", ModelName: "Org/Model", ModelID: "mtplx/Org--Model"}
+
+	err := start(ctx, e, provCfg("mtplx", "http://127.0.0.1:18003/v1"), target, Options{Others: OthersAnswer{Decided: true}})
+	if !errors.Is(err, context.Canceled) || RestartStillOwed(err) {
+		t.Errorf("start = %v, want context.Canceled and no refusal", err)
+	}
+}
+
+// TestAStopThatCannotAskIsNotReportedStopped pins that the waits and checks of
+// a stop read a probe that could not ask (no free descriptor) as "not known to
+// be closed". Why: read as closed, a stop reports success and drops the
+// pidfile of a server that is still serving.
+func TestAStopThatCannotAskIsNotReportedStopped(t *testing.T) {
+	cause := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("socket", syscall.EMFILE)}
+	e := testEnv()
+	e.probeClient = &http.Client{Timeout: 5 * time.Second, Transport: failingTransport{cause}}
+
+	closed, err := e.portClosedWithin(context.Background(), "http://127.0.0.1:18003/v1/models", "", 30*time.Millisecond)
+	if closed || err != nil {
+		t.Errorf("portClosedWithin = %v, %v; want false, nil", closed, err)
+	}
+
+	spec, ok := processSpecFor("sushi")
+	if !ok {
+		t.Fatal("no sushi process spec")
+	}
+	err = e.stopByPid(context.Background(), provCfg("sushi", "http://127.0.0.1:18003/v1"), spec, "sushi")
+	var foreign *NotStartedByWtError
+	if !errors.Is(err, syscall.EMFILE) || errors.As(err, &foreign) {
+		t.Errorf("stopByPid with no pidfile = %v, want the probe's own error", err)
+	}
+}

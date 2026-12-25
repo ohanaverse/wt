@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -37,11 +38,19 @@ func (e *env) probe(ctx context.Context, url string, timeout time.Duration) (res
 // for a server that wants its key on every route. With key "" the request
 // carries no Authorization header, exactly as probe always sent it.
 func (e *env) probeKeyed(ctx context.Context, url, key string, timeout time.Duration) (responded, timedOut bool) {
+	responded, timedOut, _ = e.probeKeyedErr(ctx, url, key, timeout)
+	return responded, timedOut
+}
+
+// probeKeyedErr is probeKeyed that also returns the error of a probe that
+// neither answered nor timed out (nil for the other two outcomes), so a caller
+// that must tell "nothing listens" from "could not ask" can look at it.
+func (e *env) probeKeyedErr(ctx context.Context, url, key string, timeout time.Duration) (responded, timedOut bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return false, false
+		return false, false, err
 	}
 	if key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -50,12 +59,20 @@ func (e *env) probeKeyed(ctx context.Context, url, key string, timeout time.Dura
 	if err != nil {
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() || errors.Is(err, context.DeadlineExceeded) {
-			return false, true
+			return false, true, nil
 		}
-		return false, false
+		return false, false, err
 	}
 	_ = resp.Body.Close()
-	return true, false
+	return true, false, nil
+}
+
+// nothingListens reports whether a probe's error says no server holds the
+// port: the connection was refused or reset. Any other failure (no free local
+// port or descriptor, a malformed request, an unreachable network) says wt
+// could not ask, which is not the same as nobody answering.
+func nothingListens(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
 }
 
 func (e *env) sleep(ctx context.Context, d time.Duration) error {
@@ -88,7 +105,8 @@ func (e *env) waitPortOpen(ctx context.Context, url, key string, timeout time.Du
 
 // portClosedWithin polls url until it stops answering. A response — success or
 // error status — or a read timeout means something still holds the port; only
-// a connection-level failure means it closed. key goes with each probe when
+// a refused or reset connection means it closed (nothingListens): a probe that
+// could not ask proves nothing, and is polled again. key goes with each probe when
 // there is one ("" sends no header).
 func (e *env) portClosedWithin(ctx context.Context, url, key string, timeout time.Duration) (bool, error) {
 	deadline := time.Now().Add(timeout)
@@ -96,11 +114,11 @@ func (e *env) portClosedWithin(ctx context.Context, url, key string, timeout tim
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		responded, timedOut := e.probeKeyed(ctx, url, key, time.Second)
+		_, _, perr := e.probeKeyedErr(ctx, url, key, time.Second)
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if !responded && !timedOut {
+		if nothingListens(perr) {
 			return true, nil
 		}
 		if err := e.sleep(ctx, e.pollInterval); err != nil {
@@ -295,9 +313,11 @@ func trimTrailingPartialRune(s string) string {
 // liveServed asks a provider's server directly what it is serving,
 // and reports whether that answer can be trusted.
 //
-// known is false only when the server failed to give a usable answer — it
+// known is false when the server failed to give a usable answer — it
 // accepted the connection and stalled, or answered with a non-2xx or
-// undecodable body. A refused or reset connection is NOT unknown: it means
+// undecodable body — or when wt could not ask at all (an error that is
+// neither a timeout nor a refused or reset connection, such as running out of
+// local ports). A refused or reset connection is NOT unknown: it means
 // nothing is listening, so known is true with no ids, and an ordinary cold
 // start proceeds without a confirmation. Collapsing those two cases either
 // refuses every cold start or permits the silent replacement this exists to
@@ -311,7 +331,7 @@ func (e *env) liveServed(ctx context.Context, cfg *config.Config, family string)
 	if family != "omlx" {
 		key = localmodels.FamilyAPIKey(cfg, family)
 	}
-	responded, timedOut := e.probeKeyed(ctx, modelsURL, key, e.prebindTimeout)
+	responded, timedOut, perr := e.probeKeyedErr(ctx, modelsURL, key, e.prebindTimeout)
 	switch {
 	case responded:
 		// The same question the inventory asks, so the two agree: for omlx,
@@ -323,8 +343,14 @@ func (e *env) liveServed(ctx context.Context, cfg *config.Config, family string)
 		return ids, true
 	case timedOut:
 		return nil, false
-	default:
+	case nothingListens(perr):
 		// Connection refused/reset: definitively nothing listening.
 		return nil, true
+	default:
+		// The probe failed for a reason that says nothing about the server
+		// (no free local port or descriptor, a malformed request, an
+		// unreachable network): an empty answer here could let a start
+		// replace a model that is still serving, so it is unknown.
+		return nil, false
 	}
 }

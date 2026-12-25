@@ -392,10 +392,10 @@ func (e *env) forgetStopped(ctx context.Context, family string, id serverIdent) 
 // stopByPid stops family's server — a family whose spec has no stop command —
 // by signalling the process its pidfile names, and only once loadingServer has
 // verified it (this user's own, the spec's exact argv on the provider's port,
-// the recorded start time). No verified pid: a port that does not answer is
-// nothing to stop (nil, the pidfile untouched); one that answers is a server
-// wt did not start, or cannot identify, and is left to the user
-// (*NotStartedByWtError). A signalled server must also free its port.
+// the recorded start time). No verified pid: a port that refuses or resets is
+// nothing to stop (nil, the pidfile untouched); one that answers or stalls is a
+// server wt did not start, or cannot identify, and is left to the user
+// (*NotStartedByWtError); a probe that could not ask is an error. A signalled server must also free its port.
 func (e *env) stopByPid(ctx context.Context, cfg *config.Config, spec provider.ProcessSpec, family string) error {
 	_, models, port := serverEndpoint(cfg, family)
 	key := localmodels.FamilyAPIKey(cfg, family)
@@ -404,9 +404,12 @@ func (e *env) stopByPid(ctx context.Context, cfg *config.Config, spec provider.P
 		return l.Err
 	}
 	if l.PID == 0 {
-		responded, timedOut := e.probeKeyed(ctx, models, key, e.stopTimeout)
-		if !responded && !timedOut {
+		responded, timedOut, perr := e.probeKeyedErr(ctx, models, key, e.stopTimeout)
+		if nothingListens(perr) {
 			return nil
+		}
+		if !responded && !timedOut {
+			return fmt.Errorf("cannot tell whether %s is still listening on port %d: %w", spec.Binary, port, perr)
 		}
 		return &NotStartedByWtError{Provider: family, Port: port, Detail: l.Stray}
 	}

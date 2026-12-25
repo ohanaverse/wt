@@ -266,8 +266,8 @@ func (e *PortlessAddressError) Error() string {
 
 // OccupancyUnknownError means the provider's live state could not be
 // determined: its server accepted a connection but did not give a usable
-// answer, so starting could replace a model that is still running. Nothing was
-// touched.
+// answer, or wt could not ask it at all (liveServed), so starting could replace
+// a model that is still running. Nothing was touched.
 type OccupancyUnknownError struct{ ProviderID, Origin string }
 
 func (e *OccupancyUnknownError) Error() string {
@@ -448,7 +448,7 @@ func (e *env) resolveEvictions(ctx context.Context, cfg *config.Config, family s
 // returns *OccupiedError (touching nothing) when it would replace a running
 // model and opts.AllowReplace is false, returns *OccupancyUnknownError
 // (touching nothing) when its server accepted a connection but could not say
-// what it is serving, and otherwise stops the occupant of an Exclusive
+// what it is serving, or wt could not ask it, and otherwise stops the occupant of an Exclusive
 // provider (mtplx), if any, and runs the provider's start sequence. On a Pool
 // (omlx) a start loads beside the models already loaded: nothing is stopped,
 // omlx evicts what it must, and the routes of whatever it unloaded are removed
@@ -546,6 +546,11 @@ func start(ctx context.Context, e *env, cfg *config.Config, t Target, opts Optio
 		victims, unknown = e.resolveEvictions(ctx, cfg, family, t, snap)
 	}
 	if unknown && !opts.AllowReplace {
+		// A cancel during that probe reads as "could not ask": report the
+		// cancel, not an unknown occupancy that asks to confirm a replace.
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		origin := localmodels.FamilyOrigin(cfg, family)
 		return &OccupancyUnknownError{ProviderID: t.ProviderID, Origin: origin}
 	}
