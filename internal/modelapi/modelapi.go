@@ -41,6 +41,8 @@ const (
 type TokenGrants struct {
 	HeaderMode bool `json:"header_mode"`
 	Admin      bool `json:"admin"`
+	// LocalOnly restricts the token to local models.
+	LocalOnly bool `json:"local_only"`
 }
 
 // Ping is the reply to the server's liveness/version probe.
@@ -534,6 +536,12 @@ type Problem struct {
 	Others        []Resident `json:"others,omitempty"`
 	OthersUnknown []string   `json:"others_unknown,omitempty"`
 	Sessions      []string   `json:"sessions,omitempty"`
+	// LocalMessage and LocalStarted are the server's own notes for a
+	// local-only reader of a job and never travel: the fixed text to show in
+	// place of Message (empty: one chosen by Code), and the targets of an alias
+	// that had started before this failure.
+	LocalMessage string   `json:"-"`
+	LocalStarted []string `json:"-"`
 }
 
 // Resident is another model resident on the same backend.
@@ -601,6 +609,11 @@ const (
 	CodeSubscriptionInsecure   = "subscription_insecure"
 	CodeSubscriptionNoLogin    = "subscription_no_login"
 	CodeSubscriptionTokenScope = "subscription_token_scope"
+	// CodeLocalOnlyRefused: a local-only token sent the gateway something off
+	// its lists (a query, header, field, tool or content type): a 403 of type
+	// TypePermission naming it. A model the token may not use is not this but
+	// CodeUnknownModel, as if it did not exist.
+	CodeLocalOnlyRefused = "local_only_refused"
 )
 
 // Shared error wording and the OpenAI-style error types.
@@ -631,6 +644,9 @@ const (
 	// MsgSubscriptionTokenScope words the 403 for a valid token that may not
 	// use the header mode. Fixed text: no token name, no value.
 	MsgSubscriptionTokenScope = "this token may not use the subscription; ask the host for one made with --header-mode"
+	// MsgLocalOnlyRefused starts the wording of a local_only_refused 403; what
+	// was refused, in the client's own words and cut short, follows it.
+	MsgLocalOnlyRefused = "this token may use local models only, and the gateway does not accept "
 
 	TypeAuthentication = "authentication_error"
 	TypeAPI            = "api_error"
@@ -683,5 +699,5 @@ var ErrorCodes = []string{
 	CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable, CodeForbiddenScope,
 	CodeSpendNotConfigured, CodeSpendUnavailable,
 	CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin,
-	CodeSubscriptionTokenScope,
+	CodeSubscriptionTokenScope, CodeLocalOnlyRefused,
 }

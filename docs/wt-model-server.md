@@ -247,8 +247,7 @@ so a setup that needs the host to keep it while peers cannot send one has no
 switch for that. Per-client tokens are the answer to it: give each peer a
 named token without `header_mode` ([Named client tokens](#named-client-tokens)),
 and a peer's own token is refused in header mode whatever the host switch says.
-Until every peer holds one, the shared token still carries the grant, and the
-commands that make and hand out named tokens are still to come (#848, #844).
+Until every peer holds one, the shared token still carries the grant.
 A listener that serves peers with passthrough off stays an open design question. Identity headers
 a terminator may add (Tailscale Serve's `Tailscale-User-Login` and the like)
 are not read; they are also reported absent for tagged nodes, which VMs
@@ -326,7 +325,8 @@ a token directory (`--token-dir`, by default `~/.config/wt-model/tokens`,
 mode 0700, owned by the user serve runs as), so a peer can hold a token of
 its own. A file's name is the token's name (`^[a-z][a-z0-9-]{0,31}$`;
 `default` is reserved) and its content is one token, mode 0600, in the same
-form as the token file and at least 32 characters. A symlink, a file that is
+form as the token file and at least 32 characters. A file name ending in
+`.local` makes a [local-only token](#local-only-tokens). A symlink, a file that is
 not a regular file, a file owned by someone else or one with a loose mode is
 skipped, and so is a directory that is a symlink or that group or other can
 write to (the server then keeps only the token file, and says why on stderr).
@@ -347,7 +347,8 @@ grants off (`host` keeps its own; `default` keeps its own too, unless a valid
 unreadable index may hold its demotion); the server logs it and goes on. While
 the token directory itself cannot be read the server falls back to the token
 file alone and `default` has every grant again (a demotion lapses, so the
-token file stays a way in).
+token file stays a way in), except that a
+[local-only](#local-only-tokens) restriction the server has already seen stays.
 
 The name `host` is the host-only token: when `tokens/host` exists the host's own
 clients (session counts for `stop` and `restart`, the Setup tab's check, a local
@@ -373,7 +374,8 @@ a named client gets 401 from it.
 `wt stop` against the host and every existing install behave as before. Every
 other call, a plain `start` included, stays open to any valid token, because a peer must be able to start
 a model, hold a client session and read the catalog to work at all. That is
-exposure, not hidden: any valid token can still read `profiles` (which carries
+exposure, not hidden: any valid token that is not
+[local-only](#local-only-tokens) can still read all of `profiles` (which carries
 the host's profile env values), `spend` and `usage`, as it could before. A
 token without `admin` also cannot stop a model its own session started; the
 server stops an idle model after its grace.
@@ -387,6 +389,146 @@ them with whether the running server accepts each
 replaces one token's value with its grants kept and `token copy-to HOST --name
 NAME` sends it to a client. Writing a token file by hand still works (`umask 077`, same
 recipe as above, into the directory) and gives it no grants.
+
+#### Local-only tokens
+
+`wt-model token add NAME --local-only` makes a token that can use local models
+only. The server enforces it, so the client needs no change: its pickers list
+what the server lists, and `-M` with a cloud model fails as an unknown model.
+Every other token works as before.
+
+The token's file is `NAME.local`; its name everywhere else is `NAME`. **The
+file name alone is the restriction**, so no edit of `index.toml` lifts it, and
+an older `wt-model` refuses the token (401). It never has the header mode, may
+have `admin`, and an existing token is not converted: revoke it and add it
+again.
+
+- If `NAME` and `NAME.local` both exist, neither is accepted; `token revoke
+  NAME` removes both.
+- A value held by a `.local` file and by an unrestricted named token (`host`
+  included) is accepted for neither. A `.local` file with the token file's value makes
+  `default` local-only, without the header mode, until you remove that file or
+  run `wt-model token rotate`. For this even a `.local` file the server rejects
+  counts (a loose mode, a symlink, a bad name), as long as serve can read it.
+- That restriction on `default` lapses when the token directory is removed, or
+  cannot be listed when the server starts.
+- `host.local` and `default.local` are rejected. Delete such a file by hand.
+
+**What it may use**: a model whose registry `location` is `local`, a local
+model found on the host, and an alias whose targets are all local. An ollama
+cloud tag (`:cloud`, `-cloud`) is cloud whatever the row says. Anything else is
+answered as if it did not exist.
+
+On the control API:
+
+- `catalog`, `candidates`, `usage` and `spend` hold only those models. There is
+  no `pricing` object, and requests logged without a model are left out.
+- `profiles` holds only profiles that name no other model, in a slot or in a
+  value they set, rewritten without comments. An automatic profile must match
+  a local model, provider or location.
+- `start` and `stop` of another model are a 404 `unknown_model`. A start that
+  would stop a model the token may not use fails with `blocked`. `stop`, job
+  cancel and replacing a model still need `admin`. In `others.stop`, every id the
+  server offered is accepted; one that is spelled as a local model and cannot be
+  stopped with this token is ignored, as one that is not loaded is.
+- Jobs for other models are unknown jobs, and a start never shares a job with
+  an unrestricted token's. Jobs still run one at a time, so a job can wait
+  behind one the client cannot see.
+- A client session's other model names are dropped without an error.
+- Job errors are fixed texts. When one leaves the reason out it names the job,
+  and serve prints the reason on stderr: `wt-model: job ID, reason withheld
+  from a local-only token: "..."`.
+
+On the gateway, **whatever is not listed is refused**:
+
+- The paths are `POST /v1/messages`, `/v1/messages/count_tokens`,
+  `/v1/chat/completions` and `/v1/responses`, and `GET /v1/models` and
+  `/v1/models/{id}`. `/v1/completions`, `/v1/embeddings` and
+  `/v1/responses/{id}` are not served.
+- The body must be uncompressed JSON. Its fields, tool types and content types
+  are fixed lists taken from what the agents send, so **a new agent release can
+  be refused until wt adds its new field**. The 403 names the field.
+- Images and files must be inline: a URL or a file id is refused. A JSON schema
+  may not refer outside itself, or hold both a reference and an `$id`.
+- LiteLLM must hold a route for the model, and only routes `wt` would build for
+  it. Otherwise the answer is 404 `unknown_model`, also for a local model that
+  is not running or not routed (`wt-model litellm list`). A hand-edited
+  parameter on a `wt` route, a different `api_base` or a second deployment under
+  the same name has the same effect, and serve logs nothing. Run `wt-model
+  litellm sync`, or remove the extra deployment.
+- While a provider cannot list the models it has (ollama is stopped or does not
+  answer in time), a request under its name is a 503 instead, since wt cannot
+  tell a local model from one it must not serve. Only a routed model wt can
+  confirm without that list is still served: one the registry calls local, on a
+  provider other than ollama. Other providers' models work. `GET /v1/models` is
+  a 503 too when it would leave out a routed local model for that reason; when
+  nothing listens on the provider's port, it leaves that provider's models out.
+- **A model the agent asks for by itself** (for titles, subagents or background
+  tasks) must be local too, or that call is a 404. Give the agent a local model
+  for each, for example with a [slot
+  profile](wt-agents/slot-profiles.md). `agy` has no models with a local-only
+  token, because its only row is its own login.
+- LiteLLM's fallbacks do not run. Its error texts are replaced and most of its
+  response headers dropped, since both can name other models.
+- Headers that are not listed are dropped. Session ids are forwarded as a hash
+  of the token's name and the id.
+- A body may be 32 MiB and take 60 seconds to arrive (about 4.5 Mbit/s for the
+  largest). One token may have 128 MiB arriving at once, all local-only tokens
+  together 512 MiB. Bodies already being forwarded are not counted.
+
+**When every request is a 503.** Some LiteLLM settings could send a local
+model's request elsewhere, and while one is set no local-only request is
+served. Serve prints why on stderr, at most once a minute: `wt-model:
+local-only requests are refused: <reason>`. The settings are:
+
+- any wildcard route;
+- `router_settings.default_litellm_params`, whatever it holds;
+- `litellm_settings.model_alias_map` or `general_settings.completion_model` in
+  `config.yaml`;
+- a `config.yaml` wt cannot check: missing, unreadable, not identified, or with
+  a duplicate key, anchor, merge key, include or tag;
+- a proxy that runs on another config: its LaunchAgent plist names a `--config`
+  that is not the file wt checks (`WT_LITELLM_CONFIG`, by default
+  `~/.config/litellm/config.yaml`), or sets `CONFIG_FILE_PATH` or
+  `LITELLM_CONFIG_BUCKET_NAME`. wt sees these only when it can read the plist.
+  Otherwise it looks for the two variables in serve's own environment.
+
+`WT_LITELLM_CONFIG` counts only in the environment serve itself runs with, so an
+export in your shell does nothing for the LaunchAgent. Add it to
+`EnvironmentVariables` in serve's plist
+(`~/Library/LaunchAgents/local.wt-model.serve.plist`) and run
+`wt-model restart --reload` (a plain restart keeps the old environment). When
+`wt-model setup` writes that plist anew, add it again.
+
+**Limits.** The host is trusted with the following; wt does not check it:
+
+- a registry model marked `local` whose server forwards elsewhere;
+- that LiteLLM runs on the `config.yaml` wt checks, when the proxy's LaunchAgent
+  plist is missing, unreadable or names no `--config`, or when
+  `WT_LITELLM_RESTART_CMD` is set;
+- LiteLLM started with `--model`, and a `model_alias_map` or `completion_model`
+  set only in its database, or removed from `config.yaml` without a restart;
+- on the host's own LiteLLM key: `aliases`, `disable_fallbacks: false` in its
+  metadata, and `router_settings` (its team's too);
+- LiteLLM guardrails and callbacks that change the model, and a wildcard in its
+  database that matches a single model;
+- LiteLLM's `enable_json_schema_validation`: with it on, a client's schema
+  `pattern` can stall the proxy.
+
+And it does not cover everything:
+
+- A route changed outside serve (`litellm sync`, `cloud-sync`, `alias apply`, a
+  hand edit) can take 5 seconds to be seen.
+- omlx chooses what it unloads to make room, so a start can still push out a
+  model the token may not use.
+- `spend` and `usage` go by LiteLLM's route string, so a cloud model with the
+  same string as a local one is counted. So are requests logged without the
+  model that answered.
+- Live session counts by token name are visible, as to any token.
+- A client that switches to a local-only token can still show the profiles it
+  cached from the same server when a fetch fails. They give it no access.
+- The client machine's own logins and network, and what an agent's tools or a
+  web search tool configured in LiteLLM send out, are not restricted.
 
 #### The `host` token and demoting `default` (#853)
 
@@ -433,7 +575,8 @@ the host its own token and demote `default`:
   recorded and cannot be read; the host keeps working through `host`). With no
   `host` file `default` keeps both grants, as today.
 - **The ping reports it.** `GET /control/v1/ping` carries `token_grants`
-  (`header_mode`, `admin`): the grants of the token that made the request.
+  (`header_mode`, `admin`, `local_only`): the grants of the token that made the
+  request.
   `demote-default` and `token status` read it; a server that sends none is
   older than this build.
 
@@ -441,7 +584,8 @@ Three things to know before you demote:
 
 1. **A demotion lapses while the token directory cannot be read.** When the
    server gives up on the directory (after the 60 seconds described above) it
-   falls back to `default` alone, with full grants, so the host is never locked
+   falls back to `default` alone, with full grants (except that a local-only
+   restriction already seen stays), so the host is never locked
    out, and the demotion applies again once the directory reads. A symlinked,
    group- or world-writable or unreadable directory therefore restores
    `default`'s power meanwhile; `token status` prints the directory as
@@ -745,7 +889,10 @@ tls_key  = "~/.config/wt-model/tls/server.key"
   be read, the count is unknown, never "none": `wt-model stop` asks before
   stopping anything (`--yes` answers; no terminal: exit 3) and
   `wt-model alias rm` needs `--force-in-use`. A record whose server is not
-  running is one note and the command goes on, as before.
+  running is one note and the command goes on, as before. A host command whose
+  own token is [local-only](#local-only-tokens) gets the same unknown count,
+  because the server hides cloud models from it; `wt-model token add host`
+  gives the host a token of its own.
 - **Setup and the Mode tab.** While TLS is on (`tls_cert` set and the
   certificate within its dates), `wt-model setup`'s local plan and the Mode
   tab's local plan write `https://` on the loopback listen address
@@ -1368,11 +1515,12 @@ run 'wt-model model'; nothing was changed` and exits 1.
 
 ## Endpoints
 
-All control paths are under `/control/v1/` and answer JSON.
+All control paths are under `/control/v1/` and answer JSON. A local-only token
+gets fewer models from most of them ([Local-only tokens](#local-only-tokens)).
 
 | Method and path | Meaning |
 |---|---|
-| `GET /control/v1/ping` | Liveness and version: `api_major`, `schema`, `server`, and `subscription_passthrough: true` when the server accepts the gateway's header mode (`x-wt-model-token` beside the client's own claude.ai login; `[gateway] subscription_passthrough = true` in the wt-model home's `config.toml`, read once at `serve` start). The key is omitted when the mode is off, so an off server and an older one answer alike. `tls_off` is set only when TLS was configured and serve fell back to plain HTTP on the certificate's dates ([Native TLS](#native-tls)), holding the fixed reason (`certificate expired 2026-11-01`, `certificate not valid until <date>`): a date, never certificate bytes; it is omitted otherwise. `version` and `commit` name the server's build and are omitted for an unstamped build (and by an older server); `token_grants` (`{header_mode, admin}`) is the grants of the token that authenticated this ping, as the server holds them (a demoted `default` reports both false); an older server omits it. `epoch` is the compatibility epoch (`modelapi.ClientServerEpoch`, 1), always sent and read as 0 from an older server. Raise the epoch by one in any change that needs the client and the server updated together and does not already raise `api_major` or `schema`. A client refuses a server whose `api_major` or `schema` differs from its own: a newer `schema` needs a newer wt, an older one is a `wt-model` still running from before wt was updated (an update does not restart it: `wt-model restart` does), and the error says `restart wt-model`. |
+| `GET /control/v1/ping` | Liveness and version: `api_major`, `schema`, `server`, and `subscription_passthrough: true` when the server accepts the gateway's header mode (`x-wt-model-token` beside the client's own claude.ai login; `[gateway] subscription_passthrough = true` in the wt-model home's `config.toml`, read once at `serve` start). The key is omitted when the mode is off, so an off server and an older one answer alike. `tls_off` is set only when TLS was configured and serve fell back to plain HTTP on the certificate's dates ([Native TLS](#native-tls)), holding the fixed reason (`certificate expired 2026-11-01`, `certificate not valid until <date>`): a date, never certificate bytes; it is omitted otherwise. `version` and `commit` name the server's build and are omitted for an unstamped build (and by an older server); `token_grants` (`{header_mode, admin, local_only}`) is the grants of the token that authenticated this ping, as the server holds them (a demoted `default` reports `header_mode` and `admin` false; `local_only` is true for a token whose file ends in `.local`); an older server omits it. `epoch` is the compatibility epoch (`modelapi.ClientServerEpoch`, 1), always sent and read as 0 from an older server. Raise the epoch by one in any change that needs the client and the server updated together and does not already raise `api_major` or `schema`. A client refuses a server whose `api_major` or `schema` differs from its own: a newer `schema` needs a newer wt, an older one is a `wt-model` still running from before wt was updated (an update does not restart it: `wt-model restart` does), and the error says `restart wt-model`. |
 | `GET /control/v1/catalog` | Every model and every registry alias: state, action, identity and score, price, protocols, and how many live client sessions use it, with the catalog's `scores` status object. Slot-profile rows are not included. |
 | `GET /control/v1/resolve?model=ID` | One catalog row, or a 404 `unknown_model` naming why. |
 | `GET /control/v1/candidates` | The registry's models ranked for a slot, as `wt profile slots candidates --json` ranks them. Query: `open_only=BOOL`, `provider=a,b`, `near=ID`, `per_provider=N` (needs `near`, else 400 `bad_request`). Answers `{"scores", "stale_sources", "candidates"}`: `scores` is the same status object the catalog carries ([Catalog rows](#catalog-rows); a host with no scores file sends `{"problem": "no scores file"}`); `stale_sources` and `candidates` are always present. A candidate carries `id`, `provider`, `location`, `flags` (always a list) and, where they apply, `label` (the scorer's label), `score_display`, `confidence`, `score` (the raw sort number; absent when unscored), `rated`, `open_weights`, `context` (the registry's served window; absent when unknown), `output_per_million`, `subscription`, `subscription_period`. |
@@ -1390,7 +1538,9 @@ All control paths are under `/control/v1/` and answer JSON.
 | `/v1/*` | The gateway: an inference path is forwarded to LiteLLM, streaming, with the host's LiteLLM key; any other path is a 404 (below). |
 
 The gateway serves these paths only, matched on the path (the query is
-passed through untouched, so `/v1/messages?beta=true` is served):
+passed through untouched, so `/v1/messages?beta=true` is served). A local-only
+token gets [fewer of them](#local-only-tokens), and only the queries the agents
+send, which are not forwarded:
 
 | Path | Serves |
 |---|---|
@@ -1520,7 +1670,7 @@ path or method the control API does not route also answers this object, with
 | 401 | `unauthorized` | The token is missing or wrong |
 | 403 | `forbidden_scope` | `stop` or a job `cancel` from a valid named token without the `admin` grant ([Named client tokens](#named-client-tokens)); the message is fixed text with no name or value |
 | 404 | `not_found` | No such control endpoint |
-| 404 | `unknown_model` | `resolve` of an id nothing knows |
+| 404 | `unknown_model` | `resolve` of an id nothing knows. With a [local-only token](#local-only-tokens), also `resolve`, `start` or `stop` of a model it may not use, or an `others.stop` id that cannot be a local model |
 | 404 | `unknown_job` | A job id, polled or cancelled, the server does not hold: unknown, finished and dropped from the list, or the server restarted |
 | 405 | `method_not_allowed` | The path exists for other methods |
 | 410 | `unknown_session` | A heartbeat for a client session that is unknown or lapsed: register again |
@@ -1548,7 +1698,8 @@ constant `modelapi.StepStillFinishing`); it is not an error.
 
 **Gateway.** An error the gateway itself writes is OpenAI-style, because
 agents parse it: `{"error": {"message": "...", "type": "...", "code":
-"..."}}`. Whatever LiteLLM answers passes through untouched. The four 403s
+"..."}}`. Whatever LiteLLM answers passes through untouched, except to a
+[local-only token](#local-only-tokens) (below). The four `subscription_*` 403s
 answer only a request that carries the `x-wt-model-token` header (the header
 mode, which forwards the client's own claude.ai login; a request without the
 header is served by the token swap). Each message is fixed
@@ -1562,7 +1713,22 @@ text and never carries a header value.
 | 403 | `subscription_insecure` | `permission_error` | `a Claude login is accepted only from a loopback peer or over TLS` | The peer is neither loopback (`127.0.0.0/8`, `::1`, `::ffff:127.x`) nor a TLS connection to wt-model itself, or a forwarding header refuses: any `X-Forwarded-Proto` value or `Forwarded` `proto=` element that is not `https`, or, from a loopback peer, any `X-Forwarded-For`, `X-Real-IP` or `Forwarded` `for=` element naming a non-loopback client while no proto indicator says `https`. Forwarding headers are only ever read to refuse |
 | 403 | `subscription_no_login` | `permission_error` | `the Authorization header is not a Claude login (Bearer sk-ant-oat...)` | In the header mode, `Authorization` is present and is not one `Bearer sk-ant-oat…` value (an API key, any other string, two values). An absent `Authorization` is forwarded absent |
 | 404 | `not_found` | `invalid_request_error` | `path is not served by the gateway` | A path the gateway does not serve (checked after the token, both modes) |
-| 503 | `proxy_unavailable` | `api_error` | `model proxy is restarting` | LiteLLM cannot be reached; with `Retry-After: 5` |
+| 503 | `proxy_unavailable` | `api_error` | `model proxy is restarting` | LiteLLM cannot be reached; with `Retry-After: 5`. For a local-only token also when its routes, its settings or the models a provider has cannot be checked (serve's stderr says why) |
+
+These answer only a [local-only token](#local-only-tokens):
+
+| Status | Code | Type | Message | When |
+|---|---|---|---|---|
+| 400 | `bad_request` | `invalid_request_error` | what is wrong with the body | Not one JSON object, a key named twice, no `model`, more than 1,000,000 values or 200 levels |
+| 403 | `local_only_refused` | `permission_error` | `this token may use local models only, and the gateway does not accept <what>` | A body field, tool or content type, query, `Content-Type`, `Content-Encoding` or upgrade that is not listed; `<what>` names it |
+| 404 | `unknown_model` | `invalid_request_error` | `unknown model "<id>"` | A model the token may not use, one that does not exist, or a local one LiteLLM has no local route for |
+| 408, 413 | `bad_request` | `invalid_request_error` | `the request body took too long to arrive`, `the request body is too large` | Over 60 seconds, over 32 MiB |
+| 503 | `proxy_unavailable` | `api_error` | `too many request bodies are arriving at once; try again` | Over the limits on bodies arriving; with `Retry-After: 5` |
+
+An error from LiteLLM keeps its status and `Retry-After` and gets a fixed
+message (in the Anthropic shape on `/v1/messages`). A prompt that does not fit
+reads `prompt is too long: ...` with the code `context_length_exceeded`, which
+most agents look for.
 
 In the header mode the upstream request loses `x-wt-model-token` and
 `x-api-key`, keeps the client's `Authorization` (the login) and
@@ -1745,9 +1911,9 @@ No record at all (no server running) is silent: there is nothing to ask.
 
 ## Known limits
 
-- **The gateway cannot scope agent traffic per client.** One shared token
-  opens every inference path and every model LiteLLM routes. The gateway does
-  not tell clients apart or limit which models a client may call.
+- **The only model limit per client is local-only.** Any other token opens every
+  inference path and every model LiteLLM routes; there is no list of models per
+  client ([Local-only tokens](#local-only-tokens)).
 - **TLS encrypts the hop; it does not identify the client.** The shared
   token is still the only authenticator: with TLS on a LAN, any holder of it
   can send header-mode requests, forwarding whatever login they carry.

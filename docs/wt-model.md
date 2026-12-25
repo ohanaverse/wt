@@ -1163,7 +1163,7 @@ other than `on` or `off`, a `config.toml` that cannot be read or written.
 wt-model token status [--scan-transcripts]
 wt-model token rotate [--name NAME] [--dry-run] [--yes] [--no-restart] [--scan-transcripts]
 wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--name NAME] [--dry-run] [--yes] HOST
-wt-model token add NAME [--header-mode] [--admin] [--dry-run] [--yes]
+wt-model token add NAME [--header-mode] [--admin] [--local-only] [--dry-run] [--yes]
 wt-model token revoke NAME [--yes]
 wt-model token demote-default [--header-mode] [--admin] [--dry-run] [--yes]
 wt-model token restore-default [--dry-run] [--yes]
@@ -1218,7 +1218,8 @@ client copies on this machine
 
 - Named client tokens, after that block: `named tokens  none in DIR`, or one
   row per valid token with its name, fingerprint, grants (`header_mode`,
-  `admin`) and whether the running server accepts that value (one ping per
+  `admin`, and `local_only=yes` for a [local-only
+  token](wt-model-server.md#local-only-tokens)) and whether the running server accepts that value (one ping per
   token; `the server refuses it` means it has not read the directory yet, or
   runs under another home or an older build), then each rejected file with its
   reason (a loose mode, a symlink, a foreign owner, a short token, a duplicate
@@ -1232,7 +1233,9 @@ client copies on this machine
   `default` whose grants were demoted prints `the token file (demoted)` with its
   real grants, and a `server reports` row when the server's answer differs;
   `server is older than this build: it ignores the [default] table` says a
-  demotion is recorded that the running server does not apply.
+  demotion is recorded that the running server does not apply. When a `.local`
+  file holds the token file's value, `default` shows `local_only=yes`, the
+  file and the way out.
 - `readers of default`, printed only once a valid `host` token exists: what on
   this host still resolves to `default`, by kind and place, never a value:
   `config` (`[model-server] token_file` in `config.toml` names the token file,
@@ -1376,7 +1379,7 @@ local-agent and served-file rules.
 ### `add`
 
 ```text
-wt-model token add NAME [--header-mode] [--admin] [--dry-run] [--yes]
+wt-model token add NAME [--header-mode] [--admin] [--local-only] [--dry-run] [--yes]
 ```
 
 Make a named client token, so a peer holds one of its own with only the
@@ -1408,11 +1411,17 @@ value**: send it to the client with `copy-to HOST --name NAME`.
   is refused (403 `subscription_token_scope`) in the subscription header mode
   and (403 `forbidden_scope`) for `stop` and job cancel. `--header-mode` and
   `--admin` grant those two, and are the only ways to.
+- `--local-only` restricts the token to local models, whatever the client asks
+  for. The file is `tokens/NAME.local`; every other command takes `NAME`. It
+  goes with `--admin`, and is refused with `--header-mode` or the name `host`.
+  What it allows, and its limits:
+  [Local-only tokens](wt-model-server.md#local-only-tokens).
 - `--header-mode` on a server that listens beyond loopback (or whose listen
   address is unknown) asks first, because the holder can then send a Claude
   login through the gateway; `--yes` answers, and no terminal without it is
   exit 3 with nothing created.
-- It refuses, before writing anything: a name that is invalid or taken, a
+- It refuses, before writing anything: a name that is invalid or taken (in
+  either form: `add` does not convert a token, so revoke it first), a
   token directory that is a symlink or that group or other can write, and a
   malformed `index.toml` (rewriting it would drop other tokens' grants: repair
   it, or remove the entry by hand).
@@ -1447,19 +1456,32 @@ predates the catalog's `session_tokens`) gives the total instead and says any ma
 streaming when the token is revoked finishes: its next request is 401. A
 restart cuts it at once.
 
+When both `NAME` and `NAME.local` exist, `revoke` removes both. When `default`
+or another name holds the same value, that value stays accepted, and the
+question says as whom instead of promising a 401. With no `.local` file
+involved that is still exit 2, naming the other holder, since the revoke has not
+ended anyone's access: revoke or rotate that token too. **Revoking a `.local` token
+can then lift the restriction**: the plan says so on a `restriction` line, such
+as `default regains cloud models and the header mode`. Read it before you
+answer, or use `--yes`. If wt cannot check this it prints a `warning` line and
+still asks.
+
 `default` is refused (replace it with `rotate`), as is a name nothing holds,
 and so is `host` while `default` is demoted (it would leave no admin token:
 `restore-default` first) or while `index.toml` is malformed (whether `default`
-is demoted cannot be read: edit or delete its `[default]` table by hand). For
+is demoted cannot be read: edit or delete its `[default]` table by hand).
+Revoking `host` while `default` is local-only is not refused, but then neither
+has the header mode. For
 any other name a
 malformed `index.toml` is not rewritten: the file is removed, which revokes the
 token on its own, and the command says the index needs repair. Exit codes: `0`
-revoked and the server refuses the old value, or no answer could be had from a
-server (`not reachable` with the reason; a ping that failed other than by a 401
+revoked and the server refuses the old value, or another name holds a value
+that a `.local` file restricts or did until now (said), or no answer could be had from a server (`not reachable` with the reason; a ping that failed other than by a 401
 counts, so check `status` if it says anything but not running);
 `1` refused or could not remove; `2` removed but the server still accepted the
-old value at the deadline (it keeps its last tokens for up to 60 seconds when
-it cannot read the directory; `wt-model restart` ends it at once); `3`
+old value at the deadline (another name holds it, which the message names, or
+the server keeps its last tokens for up to 60 seconds when it cannot read the
+directory; `wt-model restart` ends that at once); `3`
 approval missing or declined.
 
 ### Runbook: peers with tokens of their own (#848)
@@ -1621,8 +1643,11 @@ seconds). The old value is not kept anywhere, so the report covers this run
 only. Refused with nothing written: `default` (rotate it without `--name`), an
 invalid name, a name with no token file (an index entry alone is a
 half-finished revoke: run `revoke`), a malformed `index.toml` (repair it
-first), `--no-restart` (nothing is restarted) and a token file the server
-would not read. Exit codes: `0` rotated and confirmed, or no answer could be
+first), `--no-restart` (nothing is restarted), a token file the server
+would not read, and a local-only token whose value `default` or another name
+also holds: replacing it would give that value cloud models again, so rotate
+the other holder first (the refusal names the command), or lift the
+restriction on purpose with `revoke`. A local-only token stays local-only. Exit codes: `0` rotated and confirmed, or no answer could be
 had from a server (said); `1` refused or could not write; `2` replaced but the
 server did not accept the new value, or still accepted the old one, at the
 deadline (or the command was interrupted): `wt-model restart`, then `wt-model
@@ -1641,8 +1666,8 @@ wt-model token copy-to [--ssh-config FILE] [--url URL] [--remote-wt PATH] [--nam
 `--name NAME` sends that **named** client token instead of the token file's:
 the plan shows its name, fingerprint and file, and the value is read once, at
 the plan, and that same value is sent. Without `--name`, while named tokens
-exist, the plan warns that the token file's token is header-mode and admin
-(the host's own), and the question names the shared default (`--yes` answers
+exist, the plan warns what the token file's token holds (header-mode and admin; admin
+and local models only when a `.local` file holds its value), and the question names the shared default (`--yes` answers
 both; no terminal without it is exit 3): a peer should usually be sent its own
 token. `default` is not a valid `--name` (omit the flag), `host` is refused
 (exit 1: the host token never leaves this host; give the peer a named token of

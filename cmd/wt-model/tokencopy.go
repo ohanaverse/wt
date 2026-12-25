@@ -81,9 +81,10 @@ func tokenCopyToCmd(h *host, rec servestate.Store) *cobra.Command {
 			"printed.\n\n" +
 			"With --name NAME it sends that named client token (see 'token add' and\n" +
 			"'token rotate --name') instead of the token file's, which is the shared\n" +
-			"token with every grant. Without --name, while named tokens exist, the\n" +
-			"plan warns that the token file's token is header-mode and admin and the\n" +
-			"question says so (--yes answers it): a peer should usually get its own.\n" +
+			"token. Without --name, while named tokens exist, the plan warns what the\n" +
+			"token file's token holds (header-mode and admin; admin, local models\n" +
+			"only, when a .local file holds its value) and the question says so\n" +
+			"(--yes answers it): a peer should usually get its own.\n" +
 			"--name host is refused: the host token never leaves this host.\n\n" +
 			"HOST must be [user@]host (letters, digits, '.', '_', '-', or a bracketed\n" +
 			"IPv6 host) and already be in known_hosts, unless a terminal can answer\n" +
@@ -186,6 +187,7 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 	tokenLabel := tokenfile.DefaultName
 	var token string
 	var warnDefault bool
+	defaultGrants := "header-mode and admin"
 	dir, serverIgnoresDir := h.tokenDirFor(ctx, rec)
 	if o.NameSet {
 		if dir == "" {
@@ -204,7 +206,11 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		if why := namedTokenProblem(info.Path, dir, o.Name); why != "" {
 			return exitcode.New(1, fmt.Errorf("token %q cannot be sent: %s", o.Name, why), false)
 		}
-		tokenPath, tokenLabel = filepath.Join(dir, o.Name), o.Name
+		tokenPath, _, err = tokenfile.NamedPath(dir, o.Name)
+		if err != nil {
+			return exitcode.New(1, err, false)
+		}
+		tokenLabel = o.Name
 	} else {
 		token, err = tokenfile.Load(info.Path)
 		if err != nil {
@@ -216,9 +222,11 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 			store, _ := tokenfile.LoadStore(info.Path, dir)
 			if store != nil {
 				for _, e := range store.Entries() {
-					if e.Name != tokenfile.DefaultName && !tokenfile.IsHost(e.Name) {
+					switch {
+					case e.Name == tokenfile.DefaultName:
+						defaultGrants = heldGrantsText(e)
+					case !tokenfile.IsHost(e.Name):
 						warnDefault = true
-						break
 					}
 				}
 			}
@@ -304,7 +312,7 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		fmt.Fprintln(out, "  warning      the running server's record names no token directory (--token-dir \"\" or an older build): it does not read named tokens, so the client would get 401 until the server is restarted with this build")
 	}
 	if warnDefault {
-		fmt.Fprintln(out, "  warning      this is the token file's token: header-mode and admin, the same as the host's own; named tokens exist, so send one of them with --name NAME unless this client must have every grant")
+		fmt.Fprintln(out, "  warning      this is the token file's token: "+defaultGrants+"; named tokens exist, so send one of them with --name NAME unless this client must have these grants")
 	}
 	if o.URL != "" {
 		fmt.Fprintf(out, "  url          %s\n", o.URL)
@@ -318,7 +326,7 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 	if !o.Yes {
 		question := "send the token to " + dest + " over ssh"
 		if warnDefault {
-			question = "send the shared default token (header-mode and admin) to " + dest + " over ssh, although named tokens exist"
+			question = "send the shared default token (" + defaultGrants + ") to " + dest + " over ssh, although named tokens exist"
 		}
 		ok, err := h.confirmChange(question)
 		if err != nil {
@@ -677,6 +685,24 @@ func newSessionLines(r io.Reader) *sessionLines {
 
 // Close stops the reader goroutine, once.
 func (l *sessionLines) Close() { l.once.Do(func() { close(l.stop) }) }
+
+// heldGrantsText says what e, the token file's entry, lets its holder do:
+// index.toml may have demoted it, and a .local file restricts it.
+func heldGrantsText(e tokenfile.Entry) string {
+	text := "no header-mode or admin"
+	switch {
+	case e.HeaderMode && e.Admin:
+		text = "header-mode and admin"
+	case e.HeaderMode:
+		text = "header-mode"
+	case e.Admin:
+		text = "admin"
+	}
+	if e.LocalOnly {
+		text += ", local models only"
+	}
+	return text
+}
 
 // namedTokenProblem is why the running server would not accept the named token
 // name from dir, "" when it would: the directory is not trusted (a symlink, or

@@ -72,7 +72,7 @@ type SlotAlias struct {
 
 // slotFileSchema is the on-disk shape.
 type slotFileSchema struct {
-	Profiles []SlotProfile `toml:"profile"`
+	Profiles []SlotProfile `toml:"profile,omitempty"`
 }
 
 // SlotStore is slot-profiles.toml as parsed, in file order.
@@ -104,6 +104,10 @@ func ParseSlots(data []byte) (SlotStore, error) {
 	}
 	return SlotStore{Profiles: fs.Profiles, Unknown: unknownSlotKeys(md.Undecoded())}, nil
 }
+
+// EncodeSlots is ps as slot-profiles.toml text that ParseSlots reads back: ""
+// for none.
+func EncodeSlots(ps []SlotProfile) (string, error) { return encodeTOML(slotFileSchema{Profiles: ps}) }
 
 // unknownSlotKeys turns the decoder's undecoded keys into SlotStore.Unknown.
 // The decoder names an unknown table and then every key under it, names a

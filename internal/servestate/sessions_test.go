@@ -459,3 +459,37 @@ func TestSessionsBrokenHostFileIsAnError(t *testing.T) {
 		t.Fatalf("catalog hits = %d, want 0 (no request with a broken host file)", n)
 	}
 }
+
+// TestSessionsWithALocalOnlyTokenAreUnknown checks that a host read made with
+// a token the server restricts to local models is an error, not a count, and
+// that a tokens/host file is the way out. It matters because the server hides
+// cloud rows from such a token, so `alias rm` would read a used alias as free.
+func TestSessionsWithALocalOnlyTokenAreUnknown(t *testing.T) {
+	srv, hits := fakeServer(t, "tok-secret-xyz")
+	r := rec(t, srv.Listener.Addr().String(), "tok-secret-xyz")
+	r.TokenDir = t.TempDir()
+	if err := os.WriteFile(filepath.Join(r.TokenDir, "laptop.local"), []byte("tok-secret-xyz\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Sessions(context.Background(), r)
+	var le *LocalOnlyTokenError
+	if !errors.As(err, &le) || got != nil {
+		t.Fatalf("Sessions = %v, %v, want nil and *LocalOnlyTokenError", got, err)
+	}
+	if strings.Contains(err.Error(), "tok-secret-xyz") {
+		t.Fatalf("error carries the token: %v", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("catalog hits = %d, want 0", n)
+	}
+	// The host token is never restricted, so its read counts.
+	host := strings.Repeat("h", tokenfile.MinLength)
+	if err := os.WriteFile(filepath.Join(r.TokenDir, tokenfile.HostName), []byte(host), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv2, _ := fakeServer(t, host)
+	r.Listen = srv2.Listener.Addr().String()
+	if _, err := Sessions(context.Background(), r); err != nil {
+		t.Fatalf("Sessions with a host token: %v", err)
+	}
+}

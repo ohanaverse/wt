@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,7 +123,11 @@ func badNameError(name string) error {
 }
 
 func grantsText(g tokenfile.Grants) string {
-	return fmt.Sprintf("header_mode=%s admin=%s", yesNo(g.HeaderMode), yesNo(g.Admin))
+	text := fmt.Sprintf("header_mode=%s admin=%s", yesNo(g.HeaderMode), yesNo(g.Admin))
+	if g.LocalOnly {
+		text += " local_only=yes"
+	}
+	return text
 }
 
 func yesNo(b bool) string {
@@ -133,7 +138,7 @@ func yesNo(b bool) string {
 }
 
 // tokenAddCmd is `wt-model token add NAME [--header-mode] [--admin]
-// [--dry-run] [--yes]`.
+// [--local-only] [--dry-run] [--yes]`.
 func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add NAME",
@@ -152,9 +157,13 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 			"--admin allows stop and job cancel. The name 'host' is the token only\n" +
 			"the host's own admin commands use: it always holds both grants (the\n" +
 			"beyond-loopback question applies), and --header-mode or --admin with it\n" +
-			"is refused. An existing token of that name is\n" +
-			"refused (revoke it first); so is a malformed index.toml, which a rewrite\n" +
-			"would damage. --dry-run prints what would be done and creates nothing.\n\n" +
+			"is refused. --local-only restricts the token to local models: the file is\n" +
+			"tokens/NAME.local, and the name alone carries the restriction, so no\n" +
+			"edit of index.toml lifts it. It goes with --admin, never with\n" +
+			"--header-mode or the name 'host'. An existing token of that name, in\n" +
+			"either form, is refused (revoke it first); so is a malformed index.toml,\n" +
+			"which a rewrite would damage. --dry-run prints what would be done and\n" +
+			"creates nothing.\n\n" +
 			"Exit codes:\n" +
 			"  0  added and the server accepts it, or the server is not running (said)\n" +
 			"     or --dry-run\n" +
@@ -164,7 +173,7 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 			"     under another wt-model home, is an older build, or was started with\n" +
 			"     --token-dir \"\"\n" +
 			"  3  approval missing or declined (--header-mode beyond loopback)",
-		Example: "  wt-model token add vm-build\n  wt-model token add ci --header-mode --yes\n  wt-model token add host",
+		Example: "  wt-model token add vm-build\n  wt-model token add ci --header-mode --yes\n  wt-model token add box --local-only\n  wt-model token add host",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dry, _ := cmd.Flags().GetBool("dry-run")
@@ -172,11 +181,13 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 			g := tokenfile.Grants{}
 			g.HeaderMode, _ = cmd.Flags().GetBool("header-mode")
 			g.Admin, _ = cmd.Flags().GetBool("admin")
+			g.LocalOnly, _ = cmd.Flags().GetBool("local-only")
 			return runTokenAdd(cmd.Context(), h, rec, cmd.OutOrStdout(), args[0], g, dry, yes)
 		},
 	}
 	cmd.Flags().Bool("header-mode", false, "Allow the subscription header mode (x-wt-model-token)")
 	cmd.Flags().Bool("admin", false, "Allow stop and job cancel")
+	cmd.Flags().Bool("local-only", false, "Restrict the token to local models (file NAME.local)")
 	cmd.Flags().Bool("dry-run", false, "Print what would be done and create nothing")
 	cmd.Flags().Bool("yes", false, "Answer the header-mode question for a server that listens beyond loopback")
 	return cmd
@@ -185,6 +196,12 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 func runTokenAdd(ctx context.Context, h *host, rec servestate.Store, out io.Writer, name string, g tokenfile.Grants, dry, yes bool) error {
 	if !tokenfile.ValidName(name) {
 		return exitcode.New(1, badNameError(name), false)
+	}
+	if g.LocalOnly && tokenfile.IsHost(name) {
+		return exitcode.New(1, errors.New(`the token "host" cannot be local-only: it is this machine's own credential, with every grant; drop --local-only; nothing was created`), false)
+	}
+	if g.LocalOnly && g.HeaderMode {
+		return exitcode.New(1, errors.New("a local-only token cannot have the header mode (it forwards a Claude login to a cloud model): drop --header-mode or --local-only; nothing was created"), false)
 	}
 	if tokenfile.IsHost(name) {
 		if g.HeaderMode || g.Admin {
@@ -277,22 +294,28 @@ func tokenRevokeCmd(h *host, rec servestate.Store) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "revoke NAME",
 		Short: "Remove a named client token and confirm the server refuses it",
-		Long: "Remove the index entry of the named token, then its file, and ask the\n" +
+		Long: "Remove the index entry of the named token, then its file (NAME, or\n" +
+			"NAME.local for a local-only token; both if both exist), and ask the\n" +
 			"running server until it refuses the old value (every 250 ms, at most\n" +
-			"3 seconds); no restart is needed. It asks first (--yes answers; with no\n" +
-			"terminal and no --yes: exit 3, nothing changed) and says how many client\n" +
-			"sessions registered under the token's name are live (a server that does\n" +
-			"not report names gives the total instead, any of which may be the\n" +
-			"token's). A request already streaming when the token is revoked\n" +
-			"finishes; the next request gets 401. 'default' is the token file: use\n" +
-			"'wt-model token rotate'. An interrupted revoke is finished by running it\n" +
-			"again. A malformed index.toml is not rewritten: the file is removed (that\n" +
-			"alone revokes the token) and the index is left for you to repair.\n\n" +
+			"3 seconds); no restart is needed. When default or another name holds\n" +
+			"the same value it stays accepted: the plan and question say as whom, and\n" +
+			"whether removing a .local file gives it cloud models back. It asks first\n" +
+			"(--yes answers; with no terminal and no --yes: exit 3, nothing changed)\n" +
+			"and says how many client sessions registered under the token's name are\n" +
+			"live (a server that does not report names gives the total instead, any of\n" +
+			"which may be the token's). A request already streaming when the token is\n" +
+			"revoked finishes; the next request gets 401. 'default' is the token file:\n" +
+			"use 'wt-model token rotate'. An interrupted revoke is finished by running\n" +
+			"it again. A malformed index.toml is not rewritten: the file is removed\n" +
+			"(that alone revokes the token) and the index is left for you to repair.\n\n" +
 			"Exit codes:\n" +
-			"  0  revoked and the server refuses it, or the server is not running (said)\n" +
+			"  0  revoked and the server refuses it; the server is not running (said);\n" +
+			"     or the value lives on under another name and is restricted to local\n" +
+			"     models, or was until now (said)\n" +
 			"  1  refused (default, an unknown name) or could not remove\n" +
 			"  2  removed but the running server still accepts the old value at the\n" +
-			"     deadline: 'wt-model restart' ends it at once\n" +
+			"     deadline: 'wt-model restart' ends it at once, unless default or\n" +
+			"     another name holds the same value (named)\n" +
 			"  3  approval missing or declined",
 		Example: "  wt-model token revoke vm-build",
 		Args:    cobra.ExactArgs(1),
@@ -336,6 +359,8 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	// The old value, for the poll once it is gone; held in this local only.
 	tok, rerr := tokenfile.ReadNamed(dir, name)
 	known := rerr == nil
+	// Both forms of one name: neither is read, and the store accepts neither.
+	both := errors.Is(rerr, tokenfile.ErrAmbiguous)
 	if !known && errors.Is(rerr, tokenfile.ErrNotFound) {
 		if has, _ := tokenfile.HasEntry(dir, name); has {
 			known = true // a half-finished revoke: only the index entry is left
@@ -348,10 +373,33 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 		return exitcode.New(1, fmt.Errorf("no token named %q in %s", name, dir), false)
 	}
 
+	// Before the question: a value this name shares may stay accepted, and
+	// removing a .local file may give it cloud models back.
+	after, aerr := tokenfile.AfterRemoving(st.Token.Path, dir, name)
 	fmt.Fprintf(out, "revoke token %s in %s\n", name, dir)
-	fmt.Fprintf(out, "  %s\n", revokeSessionsClause(st.Sessions, name))
+	question := "revoke token " + name + ": its holders get 401 on the next request"
+	// No survivor is, or was until now, restricted to local models.
+	unrestricted := !slices.ContainsFunc(after, func(s tokenfile.Survivor) bool { return s.Lifted || s.LocalOnly })
+	if len(after) == 0 {
+		fmt.Fprintf(out, "  %s\n", revokeSessionsClause(st.Sessions, name))
+	} else {
+		label := "restriction"
+		if unrestricted {
+			label = "shared"
+		}
+		var says []string
+		for _, s := range after {
+			text := survivorText(s)
+			says = append(says, text)
+			fmt.Fprintf(out, "  %-12s %s\n", label, text)
+		}
+		question = "revoke token " + name + ": " + strings.Join(says, "; ")
+	}
+	if aerr != nil {
+		fmt.Fprintf(out, "  warning      cannot check whether this lifts a local-only restriction: %s\n", modelping.Clean(scrubToken(aerr, tok).Error()))
+	}
 	if !yes {
-		ok, err := h.confirmChange("revoke token " + name + ": its holders get 401 on the next request")
+		ok, err := h.confirmChange(question)
 		if err != nil {
 			return cli.NoTerminalRefusal(err, "--yes", "nothing was revoked")
 		}
@@ -364,11 +412,42 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	if err != nil {
 		return exitcode.New(1, scrubToken(err, tok), false)
 	}
-	if res.Fingerprint != "" {
-		fmt.Fprintf(out, "  fingerprint  %s\n", res.Fingerprint)
+	if res.Fingerprint != "" && !both {
+		// The value read above, where there is one: a stray host.local is
+		// removed too and must not give the fingerprint.
+		fp := res.Fingerprint
+		if tok != "" {
+			fp = tokenfile.Fingerprint(tok)
+		}
+		fmt.Fprintf(out, "  fingerprint  %s\n", fp)
 	}
 	if res.IndexSkipped {
 		fmt.Fprintf(out, "  index        index.toml is malformed and was not rewritten: repair or remove its entry for %s by hand\n", name)
+	}
+	if both {
+		fmt.Fprintf(out, "  files        both %s and %s%s were removed\n", name, name, tokenfile.LocalSuffix)
+		if len(after) == 0 {
+			fmt.Fprintln(out, "  server       not asked (it accepts neither value of a name with both forms)")
+			return nil
+		}
+	}
+	if len(after) > 0 && (!unrestricted || tok == "") {
+		// No refusal to wait for: the value is another holder's too.
+		if tok != "" {
+			// Only to tell whether a server is there to accept anything.
+			if state, reason, _ := modelsetup.ProbeToken(ctx, env, st, tok); state == modelsetup.HoldsUnreachable {
+				fmt.Fprintf(out, "  server       not reachable (%s): nothing to confirm\n", reason)
+				return nil
+			}
+		}
+		for _, s := range after {
+			held := holderText(s.Holder)
+			if s.LocalOnly {
+				held += " (still local-only)"
+			}
+			fmt.Fprintf(out, "  server       still accepts that value, as %s\n", held)
+		}
+		return nil
 	}
 	if tok == "" {
 		fmt.Fprintln(out, "  server       not asked (the old value could not be read)")
@@ -382,9 +461,36 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	case pollInterrupted:
 		return exitcode.New(2, fmt.Errorf("interrupted: token %s was removed but the server was not confirmed to refuse it; run 'wt-model token status'", name), false)
 	default:
+		if len(after) > 0 {
+			// Nothing here is meant to keep the value: the revoke has not ended
+			// its holders' access.
+			return exitcode.New(2, fmt.Errorf("token %s was removed but the running server still accepts its value, as %s, which holds the same one; revoke or rotate that token too", name, holderText(after[0].Holder)), false)
+		}
 		return exitcode.New(2, fmt.Errorf("token %s was removed but the running server still accepted it after %s: it keeps its last tokens for up to 60 seconds when it cannot read the directory, and an older build ignores the directory; 'wt-model restart' ends it at once, then 'wt-model token status'", name, tokenPollDeadline), false)
 	}
 	return nil
+}
+
+// holderText names who a value authenticates as.
+func holderText(name string) string {
+	if name == tokenfile.DefaultName {
+		return name
+	}
+	return "token " + name
+}
+
+// survivorText is what a revoke does to a value that stays accepted.
+func survivorText(s tokenfile.Survivor) string {
+	who := holderText(s.Holder)
+	switch {
+	case s.Lifted && s.HeaderMode:
+		return who + " regains cloud models and the header mode: it holds the same value, which stays accepted"
+	case s.Lifted:
+		return who + " regains cloud models: it holds the same value, which stays accepted"
+	case s.LocalOnly:
+		return "the value stays accepted, as " + who + " (still local-only)"
+	}
+	return "the value stays accepted, as " + who
 }
 
 // revokeSessionsClause says which live client sessions a revoke or a rotate of
@@ -431,21 +537,41 @@ func namedTokenRows(ctx context.Context, env modelsetup.Env, st modelsetup.Servi
 			def = e
 		}
 	}
-	demoted := !def.HeaderMode || !def.Admin
+	// A local-only default has no header mode from its file name, which is not
+	// a demotion: only index.toml demotes.
+	demoted := !def.Admin || (!def.HeaderMode && !def.LocalOnly)
+	if def.LocalOnly {
+		if g, present, err := tokenfile.ReadDefaultGrants(dir); err == nil && present && (!g.HeaderMode || !g.Admin) {
+			demoted = true
+		}
+	}
 	fp := map[string]string{}
+	restriction := ""
 	for _, es := range store.Statuses() {
 		fp[es.Name] = es.Fingerprint
+		if es.Default {
+			restriction = es.Restriction
+		}
 	}
-	if len(named) == 0 && len(store.Statuses()) <= 1 && !demoted {
+	if len(named) == 0 && len(store.Statuses()) <= 1 && !demoted && !def.LocalOnly {
 		return degraded, append(rows, "named tokens  none in "+dir+" (default, the token file, is header-mode and admin)")
 	}
 	rows = append(rows, "named tokens  "+dir)
-	defGrants := tokenfile.Grants{HeaderMode: def.HeaderMode, Admin: def.Admin}
+	defGrants := tokenfile.Grants{HeaderMode: def.HeaderMode, Admin: def.Admin, LocalOnly: def.LocalOnly}
 	note := "the token file: always header-mode and admin"
 	if demoted {
 		note = "the token file (demoted)"
 		if degraded != "" {
 			note = "the token file (restricted while the index is unreadable)"
+		}
+	}
+	if def.LocalOnly {
+		if !demoted {
+			note = "the token file"
+		}
+		// restriction is empty only when the directory cannot be read.
+		if restriction != "" {
+			note += "; " + modelping.Clean(restriction)
 		}
 	}
 	rows = append(rows, fmt.Sprintf("  %-14s %s  %s  %s", tokenfile.DefaultName, fp[tokenfile.DefaultName], grantsText(defGrants), note))
@@ -483,13 +609,17 @@ func namedTokenRows(ctx context.Context, env modelsetup.Env, st modelsetup.Servi
 		default:
 			ans = "server not reachable: " + modelping.Clean(reason)
 		}
-		rows = append(rows, fmt.Sprintf("  %-14s %s  %s  %s", e.Name, fp[e.Name], grantsText(tokenfile.Grants{HeaderMode: e.HeaderMode, Admin: e.Admin}), ans))
+		rows = append(rows, fmt.Sprintf("  %-14s %s  %s  %s", e.Name, fp[e.Name], grantsText(tokenfile.Grants{HeaderMode: e.HeaderMode, Admin: e.Admin, LocalOnly: e.LocalOnly}), ans))
 	}
 	for _, es := range store.Statuses() {
 		if es.Valid || es.Default {
 			continue
 		}
-		rows = append(rows, fmt.Sprintf("  %-14s rejected: %s", es.Name, modelping.Clean(es.Reason)))
+		row := fmt.Sprintf("  %-14s rejected: %s", es.Name, modelping.Clean(es.Reason))
+		if es.LocalOnly {
+			row += " (its value is still restricted to local models, if it can be read: no token holding it gets cloud models while the " + tokenfile.LocalSuffix + " file is there)"
+		}
+		rows = append(rows, row)
 	}
 	return degraded, rows
 }

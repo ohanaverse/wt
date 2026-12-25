@@ -95,6 +95,23 @@ func providerAPIKey(p config.Provider) (string, error) {
 	return key, nil
 }
 
+// apiBase is the api_base of p's rows, "" to leave the key out. BuildEntry and
+// LocalRouteFor share it.
+func apiBase(pol Policy, p config.Provider) string {
+	base := p.Auth.BaseURL
+	if base == "" && p.ID == "ollama" {
+		// An ollama row with no api_base makes LiteLLM start its own `ollama
+		// serve` (#202); OllamaAPIBase gives the repair this same default.
+		base = config.OllamaBaseURL
+	}
+	if base != "" && pol.V1Base {
+		// Provider.Origin, as wt's own probes read the address: the proxy
+		// has to dial the server wt started (#348).
+		base = p.Origin() + "/v1"
+	}
+	return base
+}
+
 // BuildEntry builds the LiteLLM `model_list` row for a registry model:
 // model_name is the registry id, litellm_params come from the provider
 // policy, and model_info is derived pricing overridden by the model's own
@@ -107,18 +124,7 @@ func BuildEntry(m config.Model, p config.Provider) (*yaml.Node, error) {
 	}
 	model := provider.RouteModel(pol, m.ModelName)
 	params := []kv{{"model", model}}
-	base := p.Auth.BaseURL
-	if base == "" && p.ID == "ollama" {
-		// An ollama row with no api_base makes LiteLLM start its own `ollama
-		// serve` (#202); OllamaAPIBase gives the repair this same default.
-		base = config.OllamaBaseURL
-	}
-	if base != "" {
-		if pol.V1Base {
-			// Provider.Origin, as wt's own probes read the address: the
-			// proxy has to dial the server wt started (#348).
-			base = p.Origin() + "/v1"
-		}
+	if base := apiBase(pol, p); base != "" {
 		params = append(params, kv{"api_base", base})
 	}
 	switch {

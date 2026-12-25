@@ -477,3 +477,39 @@ func TestSubmitOnceDoesNotJoinACancelledJob(t *testing.T) {
 	}
 	close(release)
 }
+
+// TestLocalSubmitOnceAs pins that a job remembers the name its caller asked
+// for, and that a caller joins one only when its own rule accepts that name:
+// the server hides jobs by it and keeps callers with different rights apart.
+func TestLocalSubmitOnceAs(t *testing.T) {
+	m := NewManager(time.Now)
+	gate := make(chan struct{})
+	t.Cleanup(func() {
+		close(gate)
+		_ = m.Shutdown(context.Background())
+	})
+	run := func(context.Context, func(string)) modelapi.JobResult {
+		<-gate
+		return modelapi.JobResult{OK: true}
+	}
+	is := func(want string) func(string) bool { return func(r string) bool { return r == want } }
+	first, existed := m.SubmitOnceAs("start", "omlx/a", "alias/x", is("alias/x"), run)
+	if existed {
+		t.Fatal("the first job existed")
+	}
+	if got, ok := m.Requested(first); !ok || got != "alias/x" {
+		t.Errorf("Requested = %q, %v", got, ok)
+	}
+	if id, existed := m.SubmitOnceAs("start", "omlx/a", "omlx/a", is("omlx/a"), run); existed || id == first {
+		t.Errorf("joined %s although the rule refused it", id)
+	}
+	if id, existed := m.SubmitOnceAs("start", "omlx/a", "alias/x", is("alias/x"), run); !existed || id != first {
+		t.Errorf("got %s, %v; want to join %s", id, existed, first)
+	}
+	if got, _ := m.Requested(m.Submit("stop", "omlx/b", run)); got != "omlx/b" {
+		t.Errorf("Submit recorded %q, want the model", got)
+	}
+	if _, ok := m.Requested("none"); ok {
+		t.Error("an unknown job has a requested name")
+	}
+}

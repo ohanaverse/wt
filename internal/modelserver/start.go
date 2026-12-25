@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ohanaverse/wt/internal/catalog"
@@ -17,6 +18,10 @@ import (
 
 // stepGateway is the step a start reports while it waits for the gateway.
 const stepGateway = "waiting for the gateway"
+
+// msgMayNotReplace is what a local-only token reads when a start would stop a
+// model it may not use. It names nothing.
+const msgMayNotReplace = "the provider is busy, and this token may not replace what it is serving"
 
 // StartJob is the job that starts req.Model. It calls the engine's Start
 // exactly once: a refusal goes back to the client as a problem (occupied,
@@ -40,11 +45,17 @@ const stepGateway = "waiting for the gateway"
 // and each target are touched. An alias with no local target has nothing to
 // start.
 func (d Deps) StartJob(req modelapi.StartRequest, sessions *sessionreg.Registry) modeljobs.RunFunc {
+	return d.startJob(req, sessions, false)
+}
+
+// startJob is StartJob; with localOnly, for a request made with a local-only
+// token, it fails rather than stop or evict a model that token may not use.
+func (d Deps) startJob(req modelapi.StartRequest, sessions *sessionreg.Registry, localOnly bool) modeljobs.RunFunc {
 	return guarded(func(ctx context.Context, step func(string)) modelapi.JobResult {
 		cfg := d.Config()
 		alias, isAlias := serverAlias(cfg, req.Model)
 		if !isAlias {
-			if _, res, ok := d.startOne(ctx, cfg, req, req.Model, "", step); !ok {
+			if _, res, ok := d.startOne(ctx, cfg, req, localOnly, req.Model, "", step); !ok {
 				return res
 			}
 			if sessions != nil {
@@ -65,7 +76,9 @@ func (d Deps) StartJob(req modelapi.StartRequest, sessions *sessionreg.Registry)
 		for i, m := range locals {
 			ids = append(ids, m.ID)
 			if err := ctx.Err(); err != nil {
-				return problem(modelapi.CodeCancelled, partialText(alias.ID, started, "cancelled before "+m.ID+" started", modelapi.CodeCancelled))
+				res := problem(modelapi.CodeCancelled, partialText(alias.ID, started, "cancelled before "+m.ID+" started", modelapi.CodeCancelled))
+				res.Error.LocalStarted = slices.Clone(started)
+				return res
 			}
 			if len(locals) > 1 {
 				step(fmt.Sprintf("starting %s (%d of %d)", m.ID, i+1, len(locals)))
@@ -77,7 +90,7 @@ func (d Deps) StartJob(req modelapi.StartRequest, sessions *sessionreg.Registry)
 			if len(locals) > 1 {
 				skipFor = alias.ID
 			}
-			skipped, res, ok := d.startOne(ctx, cfg, req, m.ID, skipFor, step)
+			skipped, res, ok := d.startOne(ctx, cfg, req, localOnly, m.ID, skipFor, step)
 			if !ok {
 				return partialFailure(alias.ID, started, res)
 			}
@@ -115,7 +128,7 @@ func (d Deps) StartJob(req modelapi.StartRequest, sessions *sessionreg.Registry)
 // when the model was already running and routed, so nothing was started;
 // ok is false when res is the failure to return. skipFor is the alias id
 // whose routed state allows the skip, "" never skips.
-func (d Deps) startOne(ctx context.Context, cfg *config.Config, req modelapi.StartRequest, model, skipFor string, step func(string)) (skipped bool, res modelapi.JobResult, ok bool) {
+func (d Deps) startOne(ctx context.Context, cfg *config.Config, req modelapi.StartRequest, localOnly bool, model, skipFor string, step func(string)) (skipped bool, res modelapi.JobResult, ok bool) {
 	snap := d.Inventory(cfg)
 	rows := localmodels.CatalogRows(localmodels.CatalogInput{Config: cfg, Models: cfg.Models, Inventory: &snap})
 	row, found := catalog.Find(rows, model)
@@ -143,6 +156,9 @@ func (d Deps) startOne(ctx context.Context, cfg *config.Config, req modelapi.Sta
 		Out:          out,
 		Progress:     func(s lifecycle.Stage) { step(lifecycle.StageLabel(s)) },
 	}
+	if localOnly {
+		opts.MayDisplace = func(en localmodels.Entry) bool { return mayDisplace(cfg, en) }
+	}
 	if req.Others != nil {
 		opts.Others = lifecycle.OthersAnswer{Decided: true, Stop: append([]string(nil), req.Others.Stop...)}
 	}
@@ -166,6 +182,15 @@ func (d Deps) startOne(ctx context.Context, cfg *config.Config, req modelapi.Sta
 	return false, modelapi.JobResult{}, true
 }
 
+// mayDisplace reports whether a start asked for with a local-only token may
+// stop or evict en. The inventory lists a running model whose registry row is
+// not local as a discovered one, so the rows of its provider that name the same
+// model count too. A model known only by the name its server gives it, which is
+// no id of wt's, is refused.
+func mayDisplace(cfg *config.Config, en localmodels.Entry) bool {
+	return mayBeLocal(cfg, en.ModelID) && !hiddenTwin(cfg, en.ProviderID, en.ModelName)
+}
+
 // partialFailure words a failed target of an alias start after earlier
 // targets started this run (#690): nothing is rolled back, so the message says
 // what is running and how to resume. A problem the client answers (occupied,
@@ -176,6 +201,7 @@ func partialFailure(alias string, started []string, res modelapi.JobResult) mode
 		return res
 	}
 	p := *res.Error
+	p.LocalStarted = slices.Clone(started)
 	p.Message = partialText(alias, started, p.Message, p.Code)
 	return modelapi.JobResult{Error: &p}
 }
@@ -228,6 +254,8 @@ func startRefusal(ctx context.Context, req modelapi.StartRequest, id string, err
 	var occ *lifecycle.OccupiedError
 	var unknown *lifecycle.OccupancyUnknownError
 	switch {
+	case errors.Is(err, lifecycle.ErrMayNotDisplace):
+		return fixedProblem(modelapi.CodeBlocked, msgMayNotReplace)
 	case errors.As(err, &unknown):
 		if req.AllowReplace {
 			break
@@ -251,5 +279,10 @@ func startRefusal(ctx context.Context, req modelapi.StartRequest, id string, err
 	case ctx.Err() != nil || errors.Is(err, context.Canceled):
 		return problem(modelapi.CodeCancelled, fmt.Sprintf("cancelled before %s started", id))
 	}
-	return problem(modelapi.CodeFailed, withOutput(lifecycle.StartErrorMessage(id, err), out))
+	res := problem(modelapi.CodeFailed, withOutput(lifecycle.StartErrorMessage(id, err), out))
+	var down *lifecycle.DaemonDownError
+	if errors.As(err, &down) {
+		res.Error.LocalMessage = localmodels.Family(down.Provider) + " is not answering — start it first"
+	}
+	return res
 }

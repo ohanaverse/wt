@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ohanaverse/wt/internal/candidates"
+	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/litellm"
+	"github.com/ohanaverse/wt/internal/localmodels"
 	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/spend"
 	"github.com/ohanaverse/wt/internal/usagereport"
@@ -19,7 +22,8 @@ import (
 // candidates answers GET /control/v1/candidates?open_only=BOOL&provider=a,b&
 // near=ID&per_provider=N: the registry's models ranked for a slot, with the
 // scores file's status and stale sources. per_provider without near is a
-// 400, as in the CLI.
+// 400, as in the CLI. A local-only token's ranking is over the models it may
+// use, so any other near id is an unknown one.
 func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	q := candidates.Query{Near: qv.Get("near")}
@@ -64,7 +68,14 @@ func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 		out.StaleSources = append(out.StaleSources, wireText(src, modelapi.MaxScoresName))
 	}
 	if s.d.Rank != nil {
-		for _, c := range s.d.Rank(s.d.Config(), sc.Join, q) {
+		cfg := s.d.Config()
+		if grantsOf(r.Context()).LocalOnly {
+			// Only registry models are ranked, and those need no probe to judge.
+			set, local := newLocalSet(cfg, localmodels.Snapshot{}), *cfg
+			local.Models = slices.DeleteFunc(slices.Clone(cfg.Models), func(m config.Model) bool { return !set.Allowed(m.ID) })
+			cfg = &local
+		}
+		for _, c := range s.d.Rank(cfg, sc.Join, q) {
 			out.Candidates = append(out.Candidates, wireCandidate(c))
 		}
 	}
@@ -92,10 +103,15 @@ func wireCandidate(c candidates.Candidate) modelapi.Candidate {
 	return wc
 }
 
+// msgLocalSpendLog is all a local-only token is told of a failed spend log
+// read: the database's own text may quote a model name.
+const msgLocalSpendLog = "the model server could not read the spend log"
+
 // spend answers GET /control/v1/spend?start=RFC3339&end=RFC3339 from the
 // LiteLLM spend log. A database nothing names is 503 spend_not_configured;
 // any other failure is 503 spend_unavailable. Neither message carries the
-// connection string (spend's own errors never do).
+// connection string (spend's own errors never do). A local-only token's totals
+// are summed by localSpend instead, and it gets no error text.
 func (s *Server) spend(w http.ResponseWriter, r *http.Request) {
 	qv := r.URL.Query()
 	var bounds [2]time.Time
@@ -112,22 +128,70 @@ func (s *Server) spend(w http.ResponseWriter, r *http.Request) {
 		}
 		bounds[i] = t
 	}
-	if s.d.Spend == nil {
+	localOnly := grantsOf(r.Context()).LocalOnly
+	query := s.d.Spend
+	if localOnly {
+		query = s.localSpend
+	}
+	if query == nil {
 		writeError(w, http.StatusServiceUnavailable, modelapi.CodeSpendNotConfigured, modelapi.MsgSpendNotConfigured)
 		return
 	}
-	res, err := s.d.Spend(r.Context(), bounds[0], bounds[1])
+	res, err := query(r.Context(), bounds[0], bounds[1])
 	if err != nil {
 		if errors.Is(err, litellm.ErrNoDatabase) || errors.Is(err, spend.ErrNoConnectionString) {
 			writeError(w, http.StatusServiceUnavailable, modelapi.CodeSpendNotConfigured, modelapi.MsgSpendNotConfigured)
 			return
 		}
-		writeError(w, http.StatusServiceUnavailable, modelapi.CodeSpendUnavailable, fmt.Sprintf("spend unavailable: %v", err))
+		msg := fmt.Sprintf("spend unavailable: %v", err)
+		if localOnly {
+			msg = msgLocalSpendLog
+		}
+		writeError(w, http.StatusServiceUnavailable, modelapi.CodeSpendUnavailable, msg)
 		return
 	}
 	rep := modelapi.SpendReport{Rows: []modelapi.SpendRow{}, Unattributed: res.Unattributed}
 	rep.Rows = append(rep.Rows, res.Rows...)
 	writeJSON(w, http.StatusOK, rep)
+}
+
+// localSpend is Deps.Spend for a local-only token. The spend log's per-group
+// totals would include what a stale route, a fallback or an alias's earlier
+// targets sent to a cloud model under an allowed name, so it sums the rows of
+// Deps.Served that localRow keeps, one total per group. The rows arrive ordered
+// by group. Unattributed stays 0.
+func (s *Server) localSpend(ctx context.Context, start, end time.Time) (spend.Result, error) {
+	if s.d.Served == nil {
+		return spend.Result{}, spend.ErrNoConnectionString
+	}
+	rows, err := s.d.Served(ctx, start, end)
+	if err != nil {
+		return spend.Result{}, err
+	}
+	cfg := s.d.Config()
+	set := newLocalSet(cfg, s.d.Inventory(cfg))
+	var res spend.Result
+	for _, r := range rows {
+		if !localRow(set, r) {
+			continue
+		}
+		if n := len(res.Rows); n == 0 || res.Rows[n-1].Model != r.ModelGroup {
+			res.Rows = append(res.Rows, modelapi.SpendRow{Model: r.ModelGroup})
+		}
+		t := &res.Rows[len(res.Rows)-1]
+		t.Requests += r.Requests
+		t.PromptTokens += r.PromptTokens
+		t.CompletionTokens += r.CompletionTokens
+		t.Spend += r.Spend
+	}
+	return res, nil
+}
+
+// localRow reports whether a local-only token may see a served row: its group
+// is allowed and so is the model that answered. A row with no served model is
+// kept.
+func localRow(set localSet, r spend.ServedRow) bool {
+	return set.Allowed(r.ModelGroup) && (r.Model == "" || set.Served(r.Model))
 }
 
 // usage answers GET /control/v1/usage?since=SECONDS: the registry's alias
@@ -136,7 +200,8 @@ func (s *Server) spend(w http.ResponseWriter, r *http.Request) {
 // modelapi.MinUsageSince and MaxUsageSince; anything else is a 400. The
 // database's state is the report's usage_status, never an HTTP error: a
 // missing Served seam reads as not_configured, a query still running after
-// Deps.UsageTimeout as unavailable, and the chains list either way.
+// Deps.UsageTimeout as unavailable, and the chains list either way. A
+// local-only token's report is built from what it may use (localUsage).
 func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	minSec, maxSec := int64(modelapi.MinUsageSince/time.Second), int64(modelapi.MaxUsageSince/time.Second)
 	v := r.URL.Query().Get("since")
@@ -167,5 +232,29 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 	}
-	writeJSON(w, http.StatusOK, usagereport.Build(in))
+	localOnly := grantsOf(r.Context()).LocalOnly
+	if localOnly {
+		s.localUsage(&in)
+	}
+	rep := usagereport.Build(in)
+	if localOnly && rep.UsageReason != "" {
+		rep.UsageReason = msgLocalSpendLog
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// localUsage cuts a usage report's inputs to what a local-only token may use,
+// so no count, target or model row is made from anything else. Rows are judged
+// by localRow.
+//
+// The inventory is probed for every such report, whatever the rows hold, since
+// a discovered model's route string needs it: the time taken depends on no
+// name.
+func (s *Server) localUsage(in *usagereport.Input) {
+	set := newLocalSet(in.Cfg, s.d.Inventory(in.Cfg))
+	cfg := *in.Cfg
+	cfg.Aliases = slices.DeleteFunc(slices.Clone(cfg.Aliases), func(a config.Alias) bool { return !set.Allowed(a.ID) })
+	cfg.Models = slices.DeleteFunc(slices.Clone(cfg.Models), func(m config.Model) bool { return !set.Allowed(m.ID) })
+	in.Cfg = &cfg
+	in.Rows = slices.DeleteFunc(slices.Clone(in.Rows), func(r spend.ServedRow) bool { return !localRow(set, r) })
 }

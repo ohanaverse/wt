@@ -25,6 +25,9 @@ type AutoStopper struct {
 	Sessions *sessionreg.Registry
 	Grace    time.Duration
 	Jobs     *modeljobs.Manager
+	// Wrap, when set, wraps each stop job: the server drops what it cached
+	// about LiteLLM's routes when the job ends.
+	Wrap func(modeljobs.RunFunc) modeljobs.RunFunc
 }
 
 // Tick runs one scan. A model is stopped when it is running locally in a
@@ -67,7 +70,11 @@ func (a *AutoStopper) Tick(ctx context.Context) {
 		if pendingStart(cfg, a.Jobs, id) {
 			continue
 		}
-		a.Jobs.Submit(jobAutoStop, id, a.Deps.StopJob(modelapi.StopRequest{Model: id}, a.Sessions))
+		run := a.Deps.StopJob(modelapi.StopRequest{Model: id}, a.Sessions)
+		if a.Wrap != nil {
+			run = a.Wrap(run)
+		}
+		a.Jobs.Submit(jobAutoStop, id, run)
 	}
 }
 

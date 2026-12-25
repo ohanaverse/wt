@@ -16,6 +16,10 @@
 // header is the token swap. On both branches every LiteLLM credential header
 // the client sent (upstreamAuthHeaders) is dropped before the gateway sets
 // its own. Nothing in this package logs a request, a header or a body.
+//
+// A local-only token (tokenfile.Entry.LocalOnly) takes neither branch's
+// forwarding: localonly.go reads its request, refuses whatever is not listed
+// there, and rewrites LiteLLM's errors on the way back. It has no header mode.
 package modelgateway
 
 import (
@@ -59,6 +63,12 @@ type Config struct {
 	// request is a 403 subscription_off. The wt token alone (the token swap)
 	// never depends on it.
 	SubscriptionSwitch *atomic.Bool
+	// Local decides which models a local-only token may use. Nil refuses
+	// every request of such a token (503); no other token ever consults it.
+	Local LocalPolicy
+	// receive bounds the bodies of local-only requests while they arrive; the
+	// zero value is defaultReceiveLimits (a test seam).
+	receive receiveLimits
 	// ErrorLog is the ReverseProxy's error logger (a test seam); nil is the
 	// standard logger, as before. The proxy logs only transport errors.
 	ErrorLog *log.Logger
@@ -91,6 +101,10 @@ const (
 
 // tokenNameKey is the unexported context key of the matched token's name.
 type tokenNameKey struct{}
+
+// localOnlyKey is the unexported context key that marks a request as made with
+// a local-only token.
+type localOnlyKey struct{}
 
 // WithTokenName returns ctx carrying the matched token's name.
 func WithTokenName(ctx context.Context, name string) context.Context {
@@ -160,6 +174,11 @@ func New(c Config) http.Handler {
 	if c.Tokens == nil {
 		c.Tokens = tokenfile.StaticSource(tokenfile.NewDefaultStore(c.Token))
 	}
+	// A dial timeout only: no response-header, idle or body limits, because
+	// agent streams run for hours.
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(c.Upstream)
@@ -178,30 +197,36 @@ func New(c Config) http.Handler {
 		// Flush every write: agent streams are server-sent events.
 		FlushInterval: -1,
 		ErrorLog:      c.ErrorLog,
-		// A dial timeout only: no response-header, idle or body limits,
-		// because agent streams run for hours.
-		Transport: &http.Transport{
-			DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() != nil {
-				return // the client went away; nobody to answer
-			}
-			w.Header().Set("Retry-After", "5")
-			writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
-				Message: modelapi.MsgProxyUnavailable, Type: modelapi.TypeAPI, Code: modelapi.CodeProxyUnavailable,
-			})
-		},
+		Transport:     transport,
+		ErrorHandler:  proxyFailed,
 	}
+	local := localOnly(c, transport)
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", authenticated(c, allowlisted(c.AllowPaths, proxy)))
+	mux.Handle("/v1/", authenticated(c, allowlisted(c.AllowPaths, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if only, _ := r.Context().Value(localOnlyKey{}).(bool); only {
+			local.ServeHTTP(w, r)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))))
 	return mux
+}
+
+// proxyFailed answers a request LiteLLM could not be asked: a retryable 503.
+func proxyFailed(w http.ResponseWriter, r *http.Request, _ error) {
+	if r.Context().Err() != nil {
+		return // the client went away; nobody to answer
+	}
+	w.Header().Set("Retry-After", "5")
+	writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
+		Message: modelapi.MsgProxyUnavailable, Type: modelapi.TypeAPI, Code: modelapi.CodeProxyUnavailable,
+	})
 }
 
 // authenticated runs the check order of the plan's decision 4. Without
 // TokenHeader it is today's validToken and nothing else. With it: the header
 // is exactly one value equal to a current token (401), that token's grant
-// includes header_mode (403 subscription_token_scope), the mode is on (403
+// includes header_mode and it is not local-only (403 subscription_token_scope), the mode is on (403
 // subscription_off), the peer is trusted (403 subscription_insecure),
 // Authorization is not any current wt token (401) and, when present, is one
 // `Bearer sk-ant-oat…` value (403 subscription_no_login); then the request
@@ -216,7 +241,8 @@ func authenticated(c Config, next http.Handler) http.Handler {
 				writeUnauthorized(w)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), tokenNameKey{}, e.Name)))
+			ctx := context.WithValue(r.Context(), tokenNameKey{}, e.Name)
+			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, localOnlyKey{}, e.LocalOnly)))
 			return
 		}
 		if len(hdr) != 1 {
@@ -228,7 +254,9 @@ func authenticated(c Config, next http.Handler) http.Handler {
 			writeUnauthorized(w)
 			return
 		}
-		if !me.HeaderMode {
+		// This branch forwards the body unread, so a local-only token never
+		// takes it, whatever grants its entry claims.
+		if !me.HeaderMode || me.LocalOnly {
 			writeForbidden(w, modelapi.MsgSubscriptionTokenScope, modelapi.CodeSubscriptionTokenScope)
 			return
 		}

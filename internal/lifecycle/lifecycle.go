@@ -48,7 +48,15 @@ const (
 // receives stages in order.
 type Options struct {
 	AllowReplace bool
-	Progress     func(Stage)
+	// MayDisplace, when set, reports whether this start may stop or evict en.
+	// A start that would displace a model it may not, or that cannot tell what
+	// it would displace, fails with ErrMayNotDisplace and touches nothing,
+	// whatever AllowReplace and Others say. On a Pool it judges the plan: omlx
+	// can still evict more than the plan names. Residents it does not allow
+	// are left out of *OccupiedError's Others and stay loaded. nil allows
+	// every model.
+	MayDisplace func(en localmodels.Entry) bool
+	Progress    func(Stage)
 	// Out (optional) receives every line the start prints, in place of
 	// stderr: what a Pool start unloaded, a route that could not be written,
 	// and the warnings of the proxy restart. nil leaves them on stderr. It
@@ -74,6 +82,10 @@ type Options struct {
 	// touches nothing. See OthersAnswer.
 	Others OthersAnswer
 }
+
+// ErrMayNotDisplace is a start refused by Options.MayDisplace. It names no
+// model: the caller may not know which one is in the way.
+var ErrMayNotDisplace = errors.New("this start may not replace what its provider is serving")
 
 // OthersAnswer is what the user decided about the models of other provider
 // families loaded beside the target. Decided false is the question not yet
@@ -551,18 +563,46 @@ func start(ctx context.Context, e *env, cfg *config.Config, t Target, opts Optio
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		// A restricted caller is not asked: its yes is always refused below.
+		if opts.MayDisplace != nil {
+			return ErrMayNotDisplace
+		}
 		origin := localmodels.FamilyOrigin(cfg, family)
 		return &OccupancyUnknownError{ProviderID: t.ProviderID, Origin: origin}
 	}
+	if opts.MayDisplace != nil {
+		atRisk := slices.Clone(victims)
+		if b.tenancy() == Exclusive {
+			// The server stops as a whole, and victims names one model of it.
+			atRisk = append(atRisk, runningOthers(snap, family, t)...)
+		}
+		for _, r := range others {
+			if slices.Contains(opts.Others.Stop, r.Entry.ModelID) {
+				atRisk = append(atRisk, r.Entry)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if unknown || slices.ContainsFunc(atRisk, func(en localmodels.Entry) bool { return !opts.MayDisplace(en) }) {
+			return ErrMayNotDisplace
+		}
+	}
 	askReplace := len(victims) > 0 && !opts.AllowReplace
-	askOthers := !opts.Others.Decided && (len(others) > 0 || len(othersUnknown) > 0)
+	// The question names the residents, so a restricted caller is asked only
+	// about those it may stop; the rest stay loaded, as if it had kept them.
+	shown := others
+	if opts.MayDisplace != nil {
+		shown = slices.DeleteFunc(slices.Clone(others), func(r Resident) bool { return !opts.MayDisplace(r.Entry) })
+	}
+	askOthers := !opts.Others.Decided && (len(shown) > 0 || len(othersUnknown) > 0)
 	if askReplace || askOthers {
 		occ := &OccupiedError{}
 		if askReplace {
 			occ.Occupants = victims
 		}
 		if askOthers {
-			occ.Others, occ.OthersUnknown = others, othersUnknown
+			occ.Others, occ.OthersUnknown = shown, othersUnknown
 		}
 		return occ
 	}

@@ -23,6 +23,7 @@ type RunFunc func(ctx context.Context, step func(string)) modelapi.JobResult
 
 type job struct {
 	status    modelapi.JobStatus
+	requested string // the name the submitter recorded
 	run       RunFunc
 	cancel    context.CancelFunc // set while running
 	cancelled bool               // a Cancel arrived while running
@@ -84,7 +85,7 @@ const cancelledRunning = "cancelled while running — the work may be partly don
 func (m *Manager) Submit(kind, model string, run RunFunc) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.submitLocked(kind, model, run)
+	return m.submitLocked(kind, model, model, run)
 }
 
 // SubmitOnce is Submit unless a job of the same kind for the same model is
@@ -95,14 +96,33 @@ func (m *Manager) Submit(kind, model string, run RunFunc) string {
 // (a start's allow_replace or others answer) governs it, and the joining
 // request's own answers are ignored.
 func (m *Manager) SubmitOnce(kind, model string, run RunFunc) (id string, existed bool) {
+	return m.SubmitOnceAs(kind, model, model, func(string) bool { return true }, run)
+}
+
+// SubmitOnceAs is SubmitOnce for a caller that records the name it was asked
+// for (Requested) and joins only a job whose recorded name join accepts. join
+// runs with the manager locked, so it must not call back into it.
+func (m *Manager) SubmitOnceAs(kind, model, requested string, join func(existingRequested string) bool, run RunFunc) (id string, existed bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, j := range m.activeLocked() {
-		if j.status.Kind == kind && j.status.Model == model && !j.cancelled {
+		if j.status.Kind == kind && j.status.Model == model && !j.cancelled && join(j.requested) {
 			return j.status.ID, true
 		}
 	}
-	return m.submitLocked(kind, model, run), false
+	return m.submitLocked(kind, model, requested, run), false
+}
+
+// Requested is the name recorded when the job was submitted, false for an
+// unknown id.
+func (m *Manager) Requested(id string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	j, found := m.jobs[id]
+	if !found {
+		return "", false
+	}
+	return j.requested, true
 }
 
 // Active returns copies of the queued and running jobs for model, or for
@@ -130,9 +150,9 @@ func (m *Manager) activeLocked() []*job {
 }
 
 // submitLocked is Submit's body. m.mu must be held.
-func (m *Manager) submitLocked(kind, model string, run RunFunc) string {
+func (m *Manager) submitLocked(kind, model, requested string, run RunFunc) string {
 	now := m.stamp()
-	j := &job{run: run, status: modelapi.JobStatus{
+	j := &job{run: run, requested: requested, status: modelapi.JobStatus{
 		ID: newID(), Kind: kind, Model: model, State: modelapi.JobQueued, Created: now, Updated: now,
 	}}
 	m.jobs[j.status.ID] = j

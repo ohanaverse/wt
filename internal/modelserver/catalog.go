@@ -3,6 +3,7 @@
 package modelserver
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -47,7 +48,9 @@ func BuildCatalog(cfg *config.Config, snap localmodels.Snapshot, sc *Scoring, se
 	if sessions != nil {
 		out.SessionTokens = sessions.TokenCounts()
 	}
-	if cfg.OpenRouterPricedModel() {
+	if opts.Allowed != nil {
+		out.Rows = allowedRows(out.Rows, opts.Allowed)
+	} else if cfg.OpenRouterPricedModel() {
 		out.Pricing = &modelapi.Pricing{}
 		if at, ok := cfg.LastPriceRefresh(now); ok {
 			out.Pricing.Updated = at.UTC().Format(time.RFC3339)
@@ -104,6 +107,36 @@ type CatalogOptions struct {
 	// claude-subscription row is blocked with subscriptionOffReason, and an
 	// alias over one degrades to its other targets (aliasAction).
 	SubscriptionOn bool
+	// Allowed, when set, limits the catalog to the ids it reports, for a
+	// local-only token: no other row, no gap in Order where one was, and no
+	// Pricing, which describes cloud models. nil is everything.
+	Allowed func(id string) bool
+}
+
+// allowedRows is the rows with an allowed id, numbered from 0 in the order
+// they had: models before aliases. It runs on the finished rows because an
+// alias row is built from its targets' rows, and never reads an alias row's
+// Location, which describes its first choice only.
+func allowedRows(rows []modelapi.Row, allowed func(id string) bool) []modelapi.Row {
+	rows = slices.DeleteFunc(rows, func(r modelapi.Row) bool { return !allowed(r.ID) })
+	order := make([]int, len(rows))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		x, y := rows[a], rows[b]
+		if xa, ya := x.Kind == modelapi.KindAlias, y.Kind == modelapi.KindAlias; xa != ya {
+			if ya {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(x.Order, y.Order)
+	})
+	for n, i := range order {
+		rows[i].Order = n
+	}
+	return rows
 }
 
 // subscriptionOffReason is a subscription row's block reason while the

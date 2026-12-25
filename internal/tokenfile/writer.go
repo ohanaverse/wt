@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,10 +25,14 @@ var (
 	// ErrNotFound is returned when neither an index entry nor a token file
 	// exists for the name.
 	ErrNotFound = errors.New("token not found")
+	// ErrAmbiguous is returned when a name has both a plain and a .local token
+	// file: the store accepts neither.
+	ErrAmbiguous = errors.New("token has both a plain and a " + LocalSuffix + " file")
 )
 
-// Grants are the scopes of one named token.
-type Grants struct{ HeaderMode, Admin bool }
+// Grants are the scopes of one named token. LocalOnly is a restriction carried
+// by the token file's name, never by index.toml.
+type Grants struct{ HeaderMode, Admin, LocalOnly bool }
 
 // AddResult says what Add wrote. It holds no token value.
 type AddResult struct {
@@ -82,6 +87,56 @@ func checkName(name string) error {
 		return fmt.Errorf("invalid token name %q (want ^[a-z][a-z0-9-]{0,31}$)", name)
 	}
 	return nil
+}
+
+// namedForms returns the paths of name's token files that exist, the plain one
+// first.
+func namedForms(dir, name string) ([]string, error) {
+	var found []string
+	for _, p := range []string{filepath.Join(dir, name), filepath.Join(dir, name+LocalSuffix)} {
+		if _, err := os.Lstat(p); err == nil {
+			found = append(found, p)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("inspect %s: %s", p, reason(err))
+		}
+	}
+	return found, nil
+}
+
+// existsError is the refusal of an add over found (namedForms' answer): it
+// says which form is there, since the other one could not be added beside it.
+func existsError(found []string) error {
+	forms := make([]string, len(found))
+	for i, p := range found {
+		form := "plain form, not local-only"
+		if strings.HasSuffix(p, LocalSuffix) {
+			form = "local-only form"
+		}
+		forms[i] = fmt.Sprintf("%s (the %s)", p, form)
+	}
+	return fmt.Errorf("%w: %s", ErrExists, strings.Join(forms, " and "))
+}
+
+// NamedPath returns name's token file in dir, NAME or NAME.local, and whether
+// it is the local-only form. ErrNotFound when neither exists, ErrAmbiguous
+// when both do. The host token has the plain form only, as in the store.
+func NamedPath(dir, name string) (path string, localOnly bool, err error) {
+	if err := checkName(name); err != nil {
+		return "", false, err
+	}
+	found, err := namedForms(dir, name)
+	if IsHost(name) {
+		found = slices.DeleteFunc(found, func(p string) bool { return strings.HasSuffix(p, LocalSuffix) })
+	}
+	switch {
+	case err != nil:
+		return "", false, err
+	case len(found) == 0:
+		return "", false, fmt.Errorf("%w: %q", ErrNotFound, name)
+	case len(found) > 1:
+		return "", false, fmt.Errorf("%w: %q in %s; revoke it and add it again", ErrAmbiguous, name, dir)
+	}
+	return found[0], strings.HasSuffix(found[0], LocalSuffix), nil
 }
 
 // checkDir requires an existing token directory to be trustworthy.
@@ -243,11 +298,10 @@ func CheckAdd(dir, name string) error {
 	if err := checkDir(dir); err != nil {
 		return err
 	}
-	tokPath := filepath.Join(dir, name)
-	if _, err := os.Lstat(tokPath); err == nil {
-		return fmt.Errorf("%w: %s", ErrExists, tokPath)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("inspect %s: %s", tokPath, reason(err))
+	if found, err := namedForms(dir, name); err != nil {
+		return err
+	} else if len(found) > 0 {
+		return existsError(found)
 	}
 	if _, err := readIdx(dir); err != nil {
 		return fmt.Errorf("%w; nothing would be written (fix or remove %s first)", err, filepath.Join(dir, IndexName))
@@ -258,6 +312,9 @@ func CheckAdd(dir, name string) error {
 func add(dir, name, token string, g Grants, now time.Time, hk writeHooks) (AddResult, error) {
 	if err := checkName(name); err != nil {
 		return AddResult{}, err
+	}
+	if g.LocalOnly && (IsHost(name) || g.HeaderMode) {
+		return AddResult{}, fmt.Errorf("token %q cannot be local-only: neither the host token nor a header-mode token can be", name)
 	}
 	if IsHost(name) {
 		g = HostGrants() // pinned whatever the caller asked
@@ -275,17 +332,21 @@ func add(dir, name, token string, g Grants, now time.Time, hk writeHooks) (AddRe
 	defer unlock()
 	sweepTemps(dir)
 
-	tokPath := filepath.Join(dir, name)
-	if _, err := os.Lstat(tokPath); err == nil {
-		return AddResult{}, fmt.Errorf("%w: %s", ErrExists, tokPath)
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return AddResult{}, fmt.Errorf("inspect %s: %s", tokPath, reason(err))
+	if found, err := namedForms(dir, name); err != nil {
+		return AddResult{}, err
+	} else if len(found) > 0 {
+		return AddResult{}, existsError(found)
 	}
+	file := name
+	if g.LocalOnly {
+		file += LocalSuffix
+	}
+	tokPath := filepath.Join(dir, file)
 	idx, err := readIdx(dir)
 	if err != nil {
 		return AddResult{}, fmt.Errorf("%w; nothing was written (fix or remove %s first)", err, filepath.Join(dir, IndexName))
 	}
-	if err := writeAtomic(dir, name, name, []byte(token+"\n")); err != nil {
+	if err := writeAtomic(dir, file, name, []byte(token+"\n")); err != nil {
 		return AddResult{}, fmt.Errorf("write token file %s: %v", tokPath, err)
 	}
 	if hk.afterFirst != nil {
@@ -305,7 +366,8 @@ func add(dir, name, token string, g Grants, now time.Time, hk writeHooks) (AddRe
 	return AddResult{Fingerprint: fp, IndexPath: filepath.Join(dir, IndexName), TokenPath: tokPath}, nil
 }
 
-// Revoke removes name's index entry and then its token file. An interrupted
+// Revoke removes name's index entry and then its token file (both NAME and
+// NAME.local when both exist). An interrupted
 // revoke is finished by running it again; the result says which halves were
 // removed. A malformed index is left untouched (IndexSkipped). ErrNotFound
 // only when neither half existed.
@@ -348,8 +410,13 @@ func revoke(dir, name string, hk writeHooks) (RevokeResult, error) {
 		}
 	}
 
-	tokPath := filepath.Join(dir, name)
-	if _, err := os.Lstat(tokPath); err == nil {
+	// Both forms go. The plain one first: an interrupted revoke must never
+	// leave the unrestricted file without its .local twin.
+	found, err := namedForms(dir, name)
+	if err != nil {
+		return res, err
+	}
+	for _, tokPath := range found {
 		if tok, rerr := readNamedToken(tokPath); rerr == nil {
 			res.Fingerprint = Fingerprint(tok)
 		}
@@ -360,8 +427,6 @@ func revoke(dir, name string, hk writeHooks) (RevokeResult, error) {
 			return res, fmt.Errorf("remove %s: %s", tokPath, reason(err))
 		}
 		res.FileRemoved = true
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return res, fmt.Errorf("inspect %s: %s", tokPath, reason(err))
 	}
 	if !res.IndexEntryRemoved && !res.FileRemoved {
 		return res, fmt.Errorf("%w: %q", ErrNotFound, name)
@@ -375,14 +440,15 @@ type RotateResult struct {
 	OldFingerprint, Fingerprint string // Fingerprint is empty from CheckRotate
 	HadEntry                    bool   // the index had an entry for name
 	GrantsKept                  bool   // the entry's fp matched the old file, so its grants went to the new value
-	Grants                      Grants // the grants in force for the new value (zero when not kept or no entry)
+	Grants                      Grants // the grants in force for the new value (only LocalOnly, from the file name, when not kept or no entry)
 }
 
 // rotateState is what Rotate and CheckRotate read and decide alike.
 type rotateState struct {
-	old string
-	idx map[string]indexEntry
-	res RotateResult
+	path string // the token file, NAME or NAME.local
+	old  string
+	idx  map[string]indexEntry
+	res  RotateResult
 }
 
 // inspectRotate applies the refusals that do not depend on the new value and
@@ -402,7 +468,11 @@ func inspectRotate(dir, name string) (rotateState, error) {
 }
 
 func inspectRotateLocked(dir, name string) (rotateState, error) {
-	old, err := ReadNamed(dir, name)
+	path, local, err := NamedPath(dir, name)
+	var old string
+	if err == nil {
+		old, err = readAt(path)
+	}
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return rotateState{}, fmt.Errorf("%w: %q has no token file in %s (an index entry alone is a half-finished revoke: finish it with `revoke`, or create the token with `add`)", ErrNotFound, name, dir)
@@ -413,13 +483,14 @@ func inspectRotateLocked(dir, name string) (rotateState, error) {
 	if err != nil {
 		return rotateState{}, fmt.Errorf("%w; nothing would be written (fix or remove %s first)", err, filepath.Join(dir, IndexName))
 	}
-	st := rotateState{old: old, idx: idx}
+	st := rotateState{path: path, old: old, idx: idx}
 	st.res.OldFingerprint = Fingerprint(old)
+	st.res.Grants.LocalOnly = local
 	if e, ok := idx[name]; ok {
 		st.res.HadEntry = true
 		if e.FP == st.res.OldFingerprint {
 			st.res.GrantsKept = true
-			st.res.Grants = Grants{HeaderMode: e.HeaderMode, Admin: e.Admin}
+			st.res.Grants = Grants{HeaderMode: e.HeaderMode && !local, Admin: e.Admin, LocalOnly: local}
 		}
 	}
 	return st, nil
@@ -481,8 +552,8 @@ func rotate(dir, name, newToken string, _ time.Time, hk writeHooks) (RotateResul
 	}
 	res := st.res
 	res.Fingerprint = Fingerprint(newToken)
-	tokPath := filepath.Join(dir, name)
-	if err := writeAtomic(dir, name, name, []byte(newToken+"\n")); err != nil {
+	tokPath := st.path // the same file: writing NAME over NAME.local would make an unrestricted twin
+	if err := writeAtomic(dir, filepath.Base(tokPath), name, []byte(newToken+"\n")); err != nil {
 		return RotateResult{}, fmt.Errorf("write token file %s: %v", tokPath, err)
 	}
 	if hk.afterFirst != nil {
@@ -505,20 +576,20 @@ func rotate(dir, name, newToken string, _ time.Time, hk writeHooks) (RotateResul
 	return res, nil
 }
 
-// ReadNamed returns the token of name's file after the reader's checks
-// (regular file, this user's, mode 0600 or stricter, long enough). ErrNotFound
-// when the file is absent. The error never holds the value.
+// ReadNamed returns the token of name's file (NAME or NAME.local) after the
+// reader's checks (regular file, this user's, mode 0600 or stricter, long
+// enough). ErrNotFound when the file is absent, ErrAmbiguous when both forms
+// exist. The error never holds the value.
 func ReadNamed(dir, name string) (string, error) {
-	if err := checkName(name); err != nil {
+	path, _, err := NamedPath(dir, name)
+	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, name)
-	if _, err := os.Lstat(path); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("%w: %q", ErrNotFound, name)
-		}
-		return "", fmt.Errorf("token %q: %s", name, reason(err))
-	}
+	return readAt(path)
+}
+
+// readAt is readNamedToken with the path in the error.
+func readAt(path string) (string, error) {
 	tok, err := readNamedToken(path)
 	if err != nil {
 		return "", fmt.Errorf("token file %s %v", path, err)

@@ -972,6 +972,9 @@ func walkStrings(t *testing.T, path string, v reflect.Value) {
 			return
 		}
 		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).Tag.Get("json") == "-" {
+				continue // never decoded
+			}
 			walkStrings(t, path+"."+v.Type().Field(i).Name, v.Field(i))
 		}
 	case reflect.Slice:

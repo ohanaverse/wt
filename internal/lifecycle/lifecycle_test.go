@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -195,6 +196,105 @@ func TestStartReplacesInOrderWhenAllowed(t *testing.T) {
 	}
 	if !reflect.DeepEqual(stages, []Stage{StageStoppingOccupant, StageStarting}) {
 		t.Errorf("stages = %v", stages)
+	}
+}
+
+// TestStartMayNotDisplace pins Options.MayDisplace: a start that would stop,
+// evict or was told to stop a model the caller may not touch, or that cannot
+// tell what it would replace, fails without a stop, a start or a name, although
+// AllowReplace is set. It is how a restricted client is kept from taking away a
+// model it cannot see, so the refusal must come before anything is touched and
+// must not ask about the model either.
+func TestStartMayNotDisplace(t *testing.T) {
+	ok := map[string]localmodels.Status{"mtplx": localmodels.StatusOK, "ollama": localmodels.StatusOK, "omlx": localmodels.StatusOK, "mlx_lm_server": localmodels.StatusOK}
+	untrusted := map[string]localmodels.Status{"mtplx": localmodels.StatusPartial}
+	notHidden := func(en localmodels.Entry) bool { return !strings.Contains(en.ModelID, "hidden") }
+	stop := func(ids ...string) OthersAnswer { return OthersAnswer{Decided: true, Stop: ids} }
+	for name, tc := range map[string]struct {
+		provider string
+		entries  []localmodels.Entry
+		status   map[string]localmodels.Status
+		opts     Options
+		refused  bool
+	}{
+		"occupant":                 {"mtplx", []localmodels.Entry{running("mtplx", "mtplx/hidden", "Org/H")}, ok, Options{AllowReplace: true, Others: stop()}, true},
+		"occupant, not confirmed":  {"mtplx", []localmodels.Entry{running("mtplx", "mtplx/hidden", "Org/H")}, ok, Options{}, true},
+		"second occupant":          {"mtplx", []localmodels.Entry{running("mtplx", "mtplx/a", "Org/A"), running("mtplx", "mtplx/hidden", "A")}, ok, Options{AllowReplace: true, Others: stop()}, true},
+		"eviction":                 {"omlx", []localmodels.Entry{running("omlx", "omlx/a", "A"), running("omlx", "omlx/hidden", "H")}, ok, Options{AllowReplace: true, Others: stop()}, true},
+		"other provider, approved": {"omlx", []localmodels.Entry{running("ollama", "ollama/hidden", "h:1b")}, ok, Options{AllowReplace: true, Others: stop("ollama/hidden")}, true},
+		"other provider, kept":     {"omlx", []localmodels.Entry{running("ollama", "ollama/hidden", "h:1b")}, ok, Options{AllowReplace: true, Others: stop()}, false},
+		"unknown occupancy":        {"mtplx", nil, untrusted, Options{AllowReplace: true, Others: stop()}, true},
+		"allowed occupant":         {"mtplx", []localmodels.Entry{running("mtplx", "mtplx/a", "Org/A")}, ok, Options{AllowReplace: true, Others: stop()}, false},
+	} {
+		var calls []string
+		e := fakeEnvFamilies(localmodels.Snapshot{Entries: tc.entries, Providers: tc.status}, &calls)
+		cfg := &config.Config{}
+		if tc.entries == nil {
+			cfg = provCfg("mtplx", errorSrv(t)) // up, and cannot say what it serves
+		}
+		tc.opts.MayDisplace = notHidden
+		err := start(context.Background(), e, cfg, Target{ProviderID: tc.provider, ModelName: "New"}, tc.opts)
+		if tc.refused && (!errors.Is(err, ErrMayNotDisplace) || len(calls) != 0 || strings.Contains(err.Error(), "hidden")) {
+			t.Errorf("%s: err = %v, calls = %v; want ErrMayNotDisplace and nothing touched", name, err, calls)
+		}
+		if !tc.refused && (err != nil || len(calls) == 0) {
+			t.Errorf("%s: err = %v, calls = %v; want the start", name, err, calls)
+		}
+	}
+}
+
+// TestStartMayNotDisplaceUnknownOccupancy pins that a restricted start of a
+// server that cannot say what it serves is refused outright: asking it to
+// confirm a replace would be a question whose yes is always refused. An
+// unrestricted start is still asked.
+func TestStartMayNotDisplaceUnknownOccupancy(t *testing.T) {
+	cfg := provCfg("mtplx", errorSrv(t))
+	snap := localmodels.Snapshot{Providers: map[string]localmodels.Status{"mtplx": localmodels.StatusPartial}}
+	var calls []string
+	run := func(opts Options) error {
+		return start(context.Background(), fakeEnvFamilies(snap, &calls), cfg, Target{ProviderID: "mtplx", ModelName: "New"}, opts)
+	}
+	allow := func(localmodels.Entry) bool { return true }
+	if err := run(Options{MayDisplace: allow}); !errors.Is(err, ErrMayNotDisplace) || len(calls) != 0 {
+		t.Errorf("restricted: err = %v, calls = %v; want ErrMayNotDisplace and nothing touched", err, calls)
+	}
+	var unknown *OccupancyUnknownError
+	if err := run(Options{}); !errors.As(err, &unknown) {
+		t.Errorf("unrestricted: err = %v, want *OccupancyUnknownError", err)
+	}
+}
+
+// TestStartMayNotDisplaceAsksOnlyAboutAllowed pins that a restricted start is
+// not asked about another provider's model it may not touch: the question would
+// name it. It stays loaded, and an unrestricted start is asked about both.
+func TestStartMayNotDisplaceAsksOnlyAboutAllowed(t *testing.T) {
+	status := map[string]localmodels.Status{"mtplx": localmodels.StatusOK, "ollama": localmodels.StatusOK, "omlx": localmodels.StatusOK}
+	notHidden := func(en localmodels.Entry) bool { return !strings.Contains(en.ModelID, "hidden") }
+	for name, tc := range map[string]struct {
+		entries []localmodels.Entry
+		may     func(localmodels.Entry) bool
+		asked   []string
+	}{
+		"only hidden":  {[]localmodels.Entry{running("ollama", "ollama/hidden", "h:1b")}, notHidden, nil},
+		"both":         {[]localmodels.Entry{running("ollama", "ollama/hidden", "h:1b"), running("omlx", "omlx/a", "A")}, notHidden, []string{"omlx/a"}},
+		"unrestricted": {[]localmodels.Entry{running("ollama", "ollama/hidden", "h:1b")}, nil, []string{"ollama/hidden"}},
+	} {
+		var calls []string
+		e := fakeEnvFamilies(localmodels.Snapshot{Entries: tc.entries, Providers: status}, &calls)
+		err := start(context.Background(), e, &config.Config{}, Target{ProviderID: "mtplx", ModelName: "New"}, Options{MayDisplace: tc.may})
+		var occ *OccupiedError
+		var asked []string
+		if errors.As(err, &occ) {
+			for _, r := range occ.Others {
+				asked = append(asked, r.Entry.ModelID)
+			}
+		}
+		if !slices.Equal(asked, tc.asked) {
+			t.Errorf("%s: asked about %q (err %v), want %q", name, asked, err, tc.asked)
+		}
+		if tc.asked == nil && (err != nil || len(calls) == 0) {
+			t.Errorf("%s: err = %v, calls = %v; want the start", name, err, calls)
+		}
 	}
 }
 

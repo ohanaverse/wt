@@ -1,0 +1,55 @@
+{
+  "agent": "copilot",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": [],
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "content-length",
+        "content-type",
+        "user-agent",
+        "x-client-session-id",
+        "x-initiator",
+        "x-interaction-type"
+      ],
+      "fields": [
+        "messages",
+        "model",
+        "stream",
+        "stream_options",
+        "tools"
+      ],
+      "tool_types": [
+        "function"
+      ],
+      "input_types": [],
+      "content_encoding": "",
+      "nested": [
+        "messages",
+        "messages[].content",
+        "messages[].role",
+        "messages[].tool_call_id",
+        "messages[].tool_calls",
+        "messages[].tool_calls[].function",
+        "messages[].tool_calls[].function.arguments",
+        "messages[].tool_calls[].function.name",
+        "messages[].tool_calls[].id",
+        "messages[].tool_calls[].type=function",
+        "model",
+        "stream",
+        "stream_options",
+        "stream_options.include_usage",
+        "tools",
+        "tools[].function",
+        "tools[].function.description",
+        "tools[].function.name",
+        "tools[].function.parameters",
+        "tools[].type=function"
+      ]
+    }
+  ]
+}

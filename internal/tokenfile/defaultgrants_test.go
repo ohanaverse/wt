@@ -149,7 +149,7 @@ func TestWriterKeepsDefaultTable(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	if _, err := Add(dir, "a", tok("a"), Grants{true, true}, now); err != nil {
+	if _, err := Add(dir, "a", tok("a"), Grants{HeaderMode: true, Admin: true}, now); err != nil {
 		t.Fatal(err)
 	}
 	check("add")
@@ -177,7 +177,7 @@ func TestWriteDefaultGrantsRoundTrip(t *testing.T) {
 	if g, ok, err := ReadDefaultGrants(dir); err != nil || !ok || g != want {
 		t.Fatalf("read %+v %v %v", g, ok, err)
 	}
-	if _, err := Add(dir, "a", tok("a"), Grants{true, false}, time.Now()); err != nil {
+	if _, err := Add(dir, "a", tok("a"), Grants{HeaderMode: true}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := WriteDefaultGrants(dir, nil); err != nil {

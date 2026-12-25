@@ -1,6 +1,7 @@
 package profiles
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,8 +78,8 @@ type Profile struct {
 // key defaults to true (profiles on) while an explicit `enabled = false`
 // is distinguishable from "not set".
 type fileSchema struct {
-	Enabled  *bool     `toml:"enabled"`
-	Profiles []Profile `toml:"profiles"`
+	Enabled  *bool     `toml:"enabled,omitempty"`
+	Profiles []Profile `toml:"profiles,omitempty"`
 }
 
 // Store is the in-memory result of Load.
@@ -118,4 +119,22 @@ func ParseStore(data []byte) (Store, error) {
 		enabled = *fs.Enabled
 	}
 	return Store{Enabled: enabled, Profiles: fs.Profiles}, nil
+}
+
+// EncodeStore is s as profiles.toml text that ParseStore reads back: "" for
+// the store a missing file means.
+func EncodeStore(s Store) (string, error) {
+	fs := fileSchema{Profiles: s.Profiles}
+	if !s.Enabled {
+		fs.Enabled = &s.Enabled
+	}
+	return encodeTOML(fs)
+}
+
+func encodeTOML(v any) (string, error) {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(v); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }

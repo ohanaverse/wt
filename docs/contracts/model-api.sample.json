@@ -1,5 +1,5 @@
 {
-  "ping": {"api_major": 1, "schema": 3, "server": "wt-model", "subscription_passthrough": true, "tls_off": "certificate expired 2026-11-01", "version": "v0.1.0-5-gabcdef1", "commit": "abcdef1234567890abcdef1234567890abcdef12", "epoch": 1, "token_grants": {"header_mode": true, "admin": true}},
+  "ping": {"api_major": 1, "schema": 3, "server": "wt-model", "subscription_passthrough": true, "tls_off": "certificate expired 2026-11-01", "version": "v0.1.0-5-gabcdef1", "commit": "abcdef1234567890abcdef1234567890abcdef12", "epoch": 1, "token_grants": {"header_mode": true, "admin": true, "local_only": false}},
   "catalog": {
     "schema": 3,
     "generated": "2026-11-15T10:00:00Z",
@@ -151,5 +151,6 @@
   "gateway_error_subscription_off": {"error": {"message": "subscription passthrough is off on this model server", "type": "permission_error", "code": "subscription_off"}},
   "gateway_error_subscription_insecure": {"error": {"message": "a Claude login is accepted only from a loopback peer or over TLS", "type": "permission_error", "code": "subscription_insecure"}},
   "gateway_error_subscription_no_login": {"error": {"message": "the Authorization header is not a Claude login (Bearer sk-ant-oat...)", "type": "permission_error", "code": "subscription_no_login"}},
-  "gateway_error_subscription_token_scope": {"error": {"message": "this token may not use the subscription; ask the host for one made with --header-mode", "type": "permission_error", "code": "subscription_token_scope"}}
+  "gateway_error_subscription_token_scope": {"error": {"message": "this token may not use the subscription; ask the host for one made with --header-mode", "type": "permission_error", "code": "subscription_token_scope"}},
+  "gateway_error_local_only_refused": {"error": {"message": "this token may use local models only, and the gateway does not accept field \"fallbacks\"", "type": "permission_error", "code": "local_only_refused"}}
 }

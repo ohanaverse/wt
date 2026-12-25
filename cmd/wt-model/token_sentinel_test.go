@@ -139,6 +139,16 @@ func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
 	run("token", "rotate", "--name", "peer")
 	rotated, _ := tokenfile.ReadNamed(dir, "peer")
 	run("token", "rotate", "--name", "default")
+	run("token", "add", "fenced", "--local-only")
+	fenced, err := tokenfile.ReadNamed(dir, "fenced")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("token", "add", "fenced")
+	run("token", "rotate", "--name", "fenced")
+	fencedNew, _ := tokenfile.ReadNamed(dir, "fenced")
+	run("token", "status")
+	run("token", "revoke", "fenced")
 	f.pingFor = func(string) (modelping.Kind, error) { return modelping.KindUnauthorized, errors.New("unauthorized") }
 	run("token", "add", "stuck")
 	stuck, _ := tokenfile.ReadNamed(dir, "stuck")
@@ -177,7 +187,7 @@ func TestTokenSentinelNamedTokenCommandsShowOnlyFingerprints(t *testing.T) {
 	run("token", "restore-default", "--dry-run")
 	run("token", "restore-default", "--yes")
 	for i, s := range texts {
-		for _, secret := range []string{serviceSentinel, named, stuck, rotated, hostVal} {
+		for _, secret := range []string{serviceSentinel, named, stuck, rotated, hostVal, fenced, fencedNew} {
 			if secret != "" && strings.Contains(s, secret) {
 				t.Errorf("run %d printed a token value:\n%s", i, s)
 			}

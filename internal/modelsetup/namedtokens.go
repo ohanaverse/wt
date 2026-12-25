@@ -60,7 +60,7 @@ func ProbeToken(ctx context.Context, env Env, st ServiceState, tok string) (Hold
 	if err == nil {
 		var g *tokenfile.Grants
 		if p.TokenGrants != nil {
-			g = &tokenfile.Grants{HeaderMode: p.TokenGrants.HeaderMode, Admin: p.TokenGrants.Admin}
+			g = &tokenfile.Grants{HeaderMode: p.TokenGrants.HeaderMode, Admin: p.TokenGrants.Admin, LocalOnly: p.TokenGrants.LocalOnly}
 		}
 		return HoldsYes, "", g
 	}

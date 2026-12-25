@@ -175,10 +175,41 @@ func (r *Reloader) failDir(now time.Time, derr error) {
 			}
 			s = newStore(keep)
 		}
+		// The directory cannot be read, so whether a .local file still holds
+		// default's value is unknown: a restriction once seen stays.
+		if last.defaultLocalOnly() {
+			s.restrictDefault()
+		}
 		s.dirErr = derr.Error() + " (default token only)"
 		r.cur.Store(s)
 		r.noteState(s)
 	}
+	r.restrictHeld()
+}
+
+// restrictHeld makes every entry of the published set local-only whose value a
+// .local file holds now. A set kept over a failure is not rebuilt, and nothing
+// in a directory that cannot be trusted grants, but it may still restrict, as
+// build has it: a .local file that appeared with the fault, or since, must
+// count without a restart.
+func (r *Reloader) restrictHeld() {
+	cur := r.cur.Load()
+	held := restrictedValues(r.dir)
+	var names []string
+	for _, e := range cur.entries {
+		if !e.LocalOnly && held[e.Token] != "" {
+			names = append(names, e.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	s := cur.restricted(cur.dirErr)
+	for _, name := range names {
+		s.restrict(name)
+	}
+	r.cur.Store(s)
+	r.noteState(s)
 }
 
 // failDefault applies the same rule to a default file that stops loading:
@@ -214,6 +245,7 @@ func (r *Reloader) failDefault(now time.Time, err error) {
 		r.cur.Store(s)
 		r.noteState(s)
 	}
+	r.restrictHeld()
 }
 
 func (r *Reloader) noteState(s *Store) {

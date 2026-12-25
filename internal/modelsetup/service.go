@@ -70,8 +70,11 @@ const (
 // SessionsState is the live client sessions of the server, read once.
 type SessionsState struct {
 	Outcome SessionsOutcome
-	// Total is the sum of the counts and Models the count by model id
-	// (SessionsCounted only; a model with no session is absent).
+	// Total is the larger of the sums of Models and Tokens: a session on two
+	// models counts twice in the first, one that lists no model, or only
+	// models the server hides from this token, only in the second. Models is
+	// the count by model id (SessionsCounted only; a model with no session is
+	// absent).
 	Total  int
 	Models map[string]int
 	// Tokens is the count of live sessions by the name of the token that
@@ -275,9 +278,8 @@ func hostTokenDir(agent AgentState, recordLive bool, recordDir, configHome strin
 	return modelmode.DefaultTokenDir(configHome)
 }
 
-// observeSessions asks the server for its client sessions: the per-model counts
-// first, then (when that answered) the per-token counts, each its own catalog
-// request, so the two can differ by a session that registered between them.
+// observeSessions asks the server for its client sessions, the counts per model
+// and per token from one catalog request.
 func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState {
 	switch {
 	case !r.Seen:
@@ -297,6 +299,11 @@ func observeSessions(ctx context.Context, env Env, r RecordState) SessionsState 
 		}
 		if sum.Tokens != nil {
 			s.Tokens, s.TokensKnown = sum.Tokens, true
+			byToken := 0
+			for _, n := range sum.Tokens {
+				byToken += n
+			}
+			s.Total = max(s.Total, byToken)
 		}
 		return s
 	case errors.As(err, &stale):

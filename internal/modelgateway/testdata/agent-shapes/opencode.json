@@ -1,0 +1,68 @@
+{
+  "agent": "opencode",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": [],
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "authorization",
+        "b3",
+        "connection",
+        "content-length",
+        "content-type",
+        "traceparent",
+        "user-agent",
+        "x-opencode-client",
+        "x-opencode-parent-session-id",
+        "x-opencode-project",
+        "x-opencode-session",
+        "x-opencode-session-id",
+        "x-parent-session-id",
+        "x-session-affinity",
+        "x-session-id"
+      ],
+      "fields": [
+        "max_completion_tokens",
+        "messages",
+        "model",
+        "reasoning_effort",
+        "stream",
+        "stream_options",
+        "tools"
+      ],
+      "tool_types": [
+        "function"
+      ],
+      "input_types": [],
+      "content_encoding": "",
+      "nested": [
+        "max_completion_tokens",
+        "messages",
+        "messages[].content",
+        "messages[].role",
+        "messages[].tool_call_id",
+        "messages[].tool_calls",
+        "messages[].tool_calls[].function",
+        "messages[].tool_calls[].function.arguments",
+        "messages[].tool_calls[].function.name",
+        "messages[].tool_calls[].id",
+        "messages[].tool_calls[].type=function",
+        "model",
+        "reasoning_effort",
+        "stream",
+        "stream_options",
+        "stream_options.include_usage",
+        "tools",
+        "tools[].function",
+        "tools[].function.description",
+        "tools[].function.name",
+        "tools[].function.parameters",
+        "tools[].function.strict",
+        "tools[].type=function"
+      ]
+    }
+  ]
+}

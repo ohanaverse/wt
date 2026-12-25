@@ -55,6 +55,15 @@ type Deps struct {
 	// target (an alias start confirms it after the target's route write); an
 	// error means the rows could not be listed. nil is never asked.
 	AliasListed func(ctx context.Context, cfg *config.Config, alias, target string) (bool, error)
+	// Deployments lists every deployment LiteLLM serves, any owner's, and
+	// GroupAliases every name its router renames (model_group_alias), hidden
+	// ones included; an error also means its default params could redirect a
+	// call. ProxyConfig is an error when the proxy's config.yaml could rename a
+	// model (litellm.CheckProxyConfig). Local-only tokens are checked against
+	// all three, and are refused while one is nil or fails.
+	Deployments  func(ctx context.Context) ([]litellm.Deployment, error)
+	GroupAliases func(ctx context.Context) (map[string]bool, error)
+	ProxyConfig  func() error
 	// Rank orders the registry's models for a slot (the candidates endpoint),
 	// joining each row through join (nil: no row is scored).
 	Rank func(cfg *config.Config, join scores.Joiner, q candidates.Query) []candidates.Candidate
@@ -114,14 +123,15 @@ func reloadingConfig(cfg *config.Config, reload func() (*config.Config, error)) 
 // (production passes config.Load) re-reads it on each use. Routed polls GET <upstream>/v1/models with
 // upstreamKey every 500 ms for up to litellm.ProxyReadyTimeout. SettleRoutes
 // also waits for the proxy restart it starts, so a stop job ends with the
-// route gone.
+// route gone. Deployments and GroupAliases ask upstream with upstreamKey, the
+// proxy the gateway forwards to, and stay nil without both.
 func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upstream *url.URL, upstreamKey string) Deps {
 	w := routeWaiter{
 		client:   &http.Client{Timeout: routeRequestTimeout},
 		upstream: upstream, key: upstreamKey,
 		every: routePollEvery, timeout: litellm.ProxyReadyTimeout,
 	}
-	return Deps{
+	d := Deps{
 		Config:    reloadingConfig(cfg, reload),
 		Inventory: localmodels.Inventory,
 		Now:       time.Now,
@@ -144,7 +154,16 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 		Profiles: defaultProfiles(),
 		Spend:    realQuerySpend,
 		Served:   realQueryServed,
+		ProxyConfig: func() error {
+			return litellm.CheckProxyConfig(litellm.PairedConfigPath(), litellm.LoadProxyEnv())
+		},
 	}
+	if upstream != nil {
+		if admin := litellm.AdminFromPair(upstream.String(), upstreamKey); admin != nil {
+			d.Deployments, d.GroupAliases = admin.Deployments, admin.GroupAliases
+		}
+	}
+	return d
 }
 
 // aliasListed is the default AliasListed: one admin list of the proxy pair
@@ -295,6 +314,14 @@ func withOutput(msg string, out *syncBuffer) string {
 
 func problem(code, msg string) modelapi.JobResult {
 	return modelapi.JobResult{Error: &modelapi.Problem{Code: code, Message: msg}}
+}
+
+// fixedProblem is problem for a text that names only the job's own models and
+// quotes nothing, so a local-only reader gets it as it is.
+func fixedProblem(code, msg string) modelapi.JobResult {
+	res := problem(code, msg)
+	res.Error.LocalMessage = msg
+	return res
 }
 
 // guarded turns a panic inside run into a failed result: a lifecycle panic

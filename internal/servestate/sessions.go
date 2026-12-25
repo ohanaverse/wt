@@ -25,6 +25,8 @@ import (
 // A record whose pid is no longer running is stale (the server died without
 // removing it, and another process may own the port now), so it is an error
 // before the token is read or any request is made.
+// A token the server restricts to local models is a *LocalOnlyTokenError,
+// before any request.
 // ctx bounds the whole exchange. No error carries the token.
 func Sessions(ctx context.Context, r Record) (map[string]int, error) {
 	return sessions(ctx, r, PidAlive)
@@ -88,6 +90,10 @@ func catalog(ctx context.Context, r Record, alive func(int) bool) (modelapi.Cata
 	if err != nil {
 		return cat, err
 	}
+	// A local-only token's catalog is filtered and does not say so.
+	if file := tokenfile.RestrictedBy(r.TokenDir, tok); file != "" {
+		return cat, &LocalOnlyTokenError{File: file}
+	}
 	ep, err := r.Endpoint(tok)
 	if err != nil {
 		return cat, err
@@ -103,4 +109,13 @@ type StaleError struct{ PID int }
 
 func (e *StaleError) Error() string {
 	return fmt.Sprintf("the model server (pid %d) is not running: stale record", e.PID)
+}
+
+// LocalOnlyTokenError is a host token the server restricts to local models
+// (File, in the token directory, holds its value). The catalog it gets hides
+// cloud rows, so its client sessions are unknown, never "none".
+type LocalOnlyTokenError struct{ File string }
+
+func (e *LocalOnlyTokenError) Error() string {
+	return fmt.Sprintf("the host's token is local-only (%s holds the same value), so the server hides sessions on cloud models; `wt-model token add host` gives the host its own", e.File)
 }

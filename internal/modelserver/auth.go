@@ -109,7 +109,7 @@ func requireToken(src tokenfile.Source, next http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(modelgateway.WithTokenName(r.Context(), e.Name), adminKey{}, e.Admin)
-		ctx = context.WithValue(ctx, grantsKey{}, modelapi.TokenGrants{HeaderMode: e.HeaderMode, Admin: e.Admin})
+		ctx = context.WithValue(ctx, grantsKey{}, modelapi.TokenGrants{HeaderMode: e.HeaderMode, Admin: e.Admin, LocalOnly: e.LocalOnly})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

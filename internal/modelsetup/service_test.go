@@ -738,6 +738,33 @@ func TestObserveServiceSessionsTokenNames(t *testing.T) {
 	}
 }
 
+// TestObserveServiceSessionsHiddenModels pins that sessions the per-model
+// counts leave out are still counted. With a local-only default token the
+// server shows no cloud model, so a restart during live cloud sessions would
+// otherwise say that nobody uses wt-model.
+func TestObserveServiceSessionsHiddenModels(t *testing.T) {
+	for _, c := range []struct {
+		models, tokens map[string]int
+		want           int
+		clause         string
+	}{
+		{map[string]int{}, map[string]int{"peer": 2, "default": 1}, 3, "3 client session(s) use wt-model"},
+		{map[string]int{"omlx/a": 1}, map[string]int{"peer": 2}, 2, "2 client session(s) use wt-model"},
+		{map[string]int{"omlx/a": 2, "omlx/b": 2}, map[string]int{"peer": 2}, 4, "4 client session(s) use wt-model"},
+		{map[string]int{}, map[string]int{}, 0, "no client session uses wt-model"},
+		{map[string]int{}, nil, 0, "no client session uses wt-model"},
+	} {
+		f := svcManaged(t, svcToken)
+		f.putFile(svcToken, "tok\n", 0o600)
+		f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken})
+		f.sessionsReply, f.sessionTokensReply = c.models, c.tokens
+		s := ObserveService(context.Background(), f.Env(), ServiceObserve{}).Sessions
+		if got := restartClause(s); s.Total != c.want || !strings.HasPrefix(got, c.clause) {
+			t.Errorf("models %v, tokens %v: Total %d, clause %q; want %d, %q", c.models, c.tokens, s.Total, got, c.want, c.clause)
+		}
+	}
+}
+
 // TestObserveServiceTokenDirFromPlist pins where the host token's directory
 // comes from when the record cannot say: a dead record defers to the loaded
 // job's --token-dir (either flag form), then the plist's, then the default

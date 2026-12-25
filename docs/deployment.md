@@ -87,7 +87,7 @@ The same two halves over a LAN: `wt-model serve` on the model host listening on 
 
 To encrypt the hop, or to use a Claude subscription model from another machine, give the server a certificate and point the session at `https://` with a `ca_file` ([Native TLS](wt-model-server.md#native-tls), [Subscription passthrough](wt-model-server.md#subscription-passthrough)). A tunnel that arrives on the model host's loopback (`ssh -L`, `tailscale serve`) works too; see [Where it runs](wt-model-server.md#where-it-runs) for what the server can and cannot check behind one.
 
-**Give each peer a token of its own.** The shared token can stop models and, in header mode, forward a Claude login. `wt-model token add NAME` makes a named token with only the grants you give it, `wt-model token copy-to HOST --name NAME` sends it, and `wt-model token revoke NAME` ends it ([Named client tokens](wt-model-server.md#named-client-tokens), [wt-model token](wt-model.md#wt-model-token)).
+**Give each peer a token of its own.** The shared token can stop models and, in header mode, forward a Claude login. `wt-model token add NAME` makes a named token with only the grants you give it, `wt-model token copy-to HOST --name NAME` sends it, and `wt-model token revoke NAME` ends it; `add --local-only` limits a peer to local models ([Named client tokens](wt-model-server.md#named-client-tokens), [wt-model token](wt-model.md#wt-model-token)).
 
 ## Verification
 

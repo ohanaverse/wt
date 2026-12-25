@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // ProxyLabel is the proxy LaunchAgent's Label, exported for the setup code
@@ -27,7 +30,8 @@ type ProxyPlistInfo struct {
 	// Port is the value after --port in ProgramArguments; 0 when absent or
 	// not a number.
 	Port int
-	// ConfigPath is the value after --config; "" when absent.
+	// ConfigPath is the value of --config, or of a -c that follows litellm
+	// (run directly, by uvx or by python -m); "" when absent.
 	ConfigPath string
 	RunAtLoad  bool
 	// KeepAlive is true only for the literal <true/> element; a KeepAlive
@@ -82,14 +86,21 @@ func ReadProxyPlist(path string) (ProxyPlistInfo, error) {
 		return info, fmt.Errorf("%s: %w", path, err)
 	}
 	sort.Strings(info.EnvNames)
-	for i := 0; i+1 < len(info.ProgramArguments); i++ {
-		switch info.ProgramArguments[i] {
-		case "--port":
-			if n, err := strconv.Atoi(info.ProgramArguments[i+1]); err == nil {
+	args := info.ProgramArguments
+	for i, a := range args {
+		if v, ok := strings.CutPrefix(a, "--config="); ok {
+			info.ConfigPath = v
+		}
+		if i+1 == len(args) {
+			break
+		}
+		switch {
+		case a == "--port":
+			if n, err := strconv.Atoi(args[i+1]); err == nil {
 				info.Port = n
 			}
-		case "--config":
-			info.ConfigPath = info.ProgramArguments[i+1]
+		case a == "--config", a == "-c" && slices.ContainsFunc(args[:i], func(b string) bool { return filepath.Base(b) == "litellm" }):
+			info.ConfigPath = args[i+1]
 		}
 	}
 	return info, nil

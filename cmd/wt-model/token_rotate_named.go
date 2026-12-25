@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -55,15 +54,40 @@ func runTokenRotateNamed(ctx context.Context, h *host, rec servestate.Store, out
 		return exitcode.New(1, scrubToken(err, old), false)
 	}
 
+	// CheckRotate passed, so exactly one form exists.
+	path, _, err := tokenfile.NamedPath(dir, name)
+	if err != nil {
+		return exitcode.New(1, err, false)
+	}
+	localNote := ""
+	if plan.Grants.LocalOnly {
+		// Replacing the .local file must not free a value others hold.
+		after, err := tokenfile.AfterRemoving(st.Token.Path, dir, name)
+		if err != nil {
+			return exitcode.New(1, fmt.Errorf("cannot check whether rotating %s would lift a local-only restriction: %s; nothing was changed", name, scrubToken(err, old)), false)
+		}
+		for _, s := range after {
+			if !s.Lifted {
+				continue
+			}
+			fix := "'wt-model token rotate --name " + s.Holder + "'"
+			if s.Holder == tokenfile.DefaultName {
+				fix = "'wt-model token rotate'"
+			}
+			return exitcode.New(1, fmt.Errorf("token %s is local-only and %s holds the same value: replacing it would give that value, which its holders keep, cloud models again; give %s a new value first (%s), or lift the restriction on purpose with 'wt-model token revoke %s'; nothing was changed", name, holderText(s.Holder), holderText(s.Holder), fix, name), false)
+		}
+		localNote = "; local_only=yes (kept)"
+	}
+
 	fmt.Fprintf(out, "rotate token %s in %s:\n", name, dir)
 	fmt.Fprintf(out, "  fingerprint  %s (now)\n", plan.OldFingerprint)
 	switch {
 	case !plan.HadEntry:
-		fmt.Fprintln(out, "  grants       none: the token has no index entry, and the new one gets none")
+		fmt.Fprintln(out, "  grants       none: the token has no index entry, and the new one gets none"+localNote)
 	case plan.GrantsKept:
 		fmt.Fprintf(out, "  grants       %s (kept)\n", grantsText(plan.Grants))
 	default:
-		fmt.Fprintln(out, "  grants       none: the index entry no longer matches the file, so the new value starts with no grants (add the token again to grant them)")
+		fmt.Fprintln(out, "  grants       none: the index entry no longer matches the file, so the new value starts with no grants (add the token again to grant them)"+localNote)
 	}
 	fmt.Fprintf(out, "  sessions     %s\n", revokeSessionsClause(st.Sessions, name))
 	fmt.Fprintln(out, "  restart      not needed: the server reads the directory within a second; a request already streaming finishes, the next one with the old value gets 401")
@@ -101,7 +125,7 @@ func runTokenRotateNamed(ctx context.Context, h *host, rec servestate.Store, out
 	// the old value is already refused, so the report is owed too.
 	rep := modelsetup.ScanStale(context.WithoutCancel(ctx), env, modelsetup.ServiceState{
 		Home: st.Home, ConfigHome: st.ConfigHome,
-		Token: modelsetup.TokenFileState{Path: filepath.Join(dir, name)},
+		Token: modelsetup.TokenFileState{Path: path},
 	}, old, modelsetup.ScanOptions{Transcripts: o.ScanTranscript})
 	for i, r := range rep.Reminders {
 		rep.Reminders[i] = strings.ReplaceAll(r, "wt-model token copy-to HOST", "wt-model token copy-to HOST --name "+name)

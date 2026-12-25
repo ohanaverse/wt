@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/ohanaverse/wt/internal/buildinfo"
+	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/lifecycle"
 	"github.com/ohanaverse/wt/internal/localmodels"
 	"github.com/ohanaverse/wt/internal/modelapi"
@@ -37,6 +39,9 @@ const (
 	httpShutdownGrace = 10 * time.Second
 	// routedTTL is how long a catalog reuses LiteLLM's model list.
 	routedTTL = 2 * time.Second
+	// localTTL is how long the checks of local-only requests reuse one read of
+	// LiteLLM's deployments and aliases and of the inventory.
+	localTTL = 5 * time.Second
 	// jobsShutdownGrace bounds the wait for the running job on shutdown.
 	jobsShutdownGrace = 30 * time.Second
 )
@@ -57,8 +62,8 @@ type Options struct {
 	// build reports no version or commit). The zero value has an empty
 	// Version, which Known reports as known, so serve always sets it.
 	Build buildinfo.Info
-	// ErrorLog receives the gateway proxy's transport errors; nil is the
-	// standard logger. With TLS set it is also the http.Server's ErrorLog
+	// ErrorLog receives the gateway proxy's transport errors and why
+	// local-only requests are refused; nil is the standard logger. With TLS set it is also the http.Server's ErrorLog
 	// (handshake errors, which name the client's address only).
 	ErrorLog *log.Logger
 	// TLS, when set, makes Serve speak TLS on its listener (decision 13);
@@ -90,6 +95,13 @@ type Server struct {
 	routedMu  sync.Mutex
 	routedAt  time.Time
 	routedSet map[string]bool
+	// local decides what local-only tokens may use; localTTL is how long it
+	// reuses one read.
+	local    *localPolicy
+	localTTL time.Duration
+	// withheld is the jobs whose reason has been logged (logWithheld).
+	withheldMu sync.Mutex
+	withheld   map[string]bool
 	// subscription is whether the gateway's header mode is on now: Options'
 	// SubscriptionPassthrough at the start, and false for good once
 	// DisableSubscriptionPassthrough has seen a hazard (#697). The ping, the
@@ -128,10 +140,11 @@ func NewServer(o Options, d Deps, opts ...serverOption) (*Server, error) {
 	// A client session on an alias uses the alias's local target (#596):
 	// the registry expands aliases from the config each read loaded.
 	d = tapConfig(d, sessions)
-	s := &Server{o: o, d: d, sessions: sessions, autoStopEvery: autoStopEvery, routedTTL: routedTTL}
+	s := &Server{o: o, d: d, sessions: sessions, autoStopEvery: autoStopEvery, routedTTL: routedTTL, localTTL: localTTL}
+	s.local = newLocalPolicy(s)
 	s.subscription.Store(o.SubscriptionPassthrough)
 	s.jobs = modeljobs.NewManager(d.Now)
-	s.stopper = &AutoStopper{Deps: d, Sessions: s.sessions, Grace: o.IdleGrace, Jobs: s.jobs}
+	s.stopper = &AutoStopper{Deps: d, Sessions: s.sessions, Grace: o.IdleGrace, Jobs: s.jobs, Wrap: s.invalidatingRouted}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -159,23 +172,49 @@ func (s *Server) DisableSubscriptionPassthrough() bool {
 // Handler returns the full HTTP handler (control API and gateway).
 func (s *Server) Handler() http.Handler { return s.handler }
 
+// localMode is how a control route treats a local-only token. The zero value is
+// a route that does not say, which a test refuses.
+type localMode int
+
+const (
+	// localSame: the route shows and does nothing about any model.
+	localSame localMode = iota + 1
+	// localFiltered: the handler shows and accepts allowed models only.
+	localFiltered
+)
+
+type controlRoute struct {
+	pattern string
+	h       http.HandlerFunc
+	local   localMode
+}
+
+// controlRoutes is every route of the control API.
+func (s *Server) controlRoutes() []controlRoute {
+	return []controlRoute{
+		{"GET /control/v1/ping", s.ping, localSame},
+		{"GET /control/v1/catalog", s.catalog, localFiltered},
+		{"GET /control/v1/resolve", s.resolve, localFiltered},
+		{"GET /control/v1/candidates", s.candidates, localFiltered},
+		{"GET /control/v1/profiles", s.profiles, localFiltered},
+		{"GET /control/v1/spend", s.spend, localFiltered},
+		{"GET /control/v1/usage", s.usage, localFiltered},
+		{"POST /control/v1/start", s.start, localFiltered},
+		{"POST /control/v1/stop", requireAdmin(s.stop), localFiltered},
+		{"GET /control/v1/jobs", s.jobsList, localFiltered},
+		{"GET /control/v1/jobs/{id}", s.job, localFiltered},
+		{"POST /control/v1/jobs/{id}/cancel", requireAdmin(s.cancel), localFiltered},
+		{"POST /control/v1/sessions", s.register, localFiltered},
+		{"POST /control/v1/sessions/{id}/heartbeat", s.heartbeat, localFiltered},
+		{"DELETE /control/v1/sessions/{id}", s.endSession, localSame},
+	}
+}
+
 func (s *Server) routes() http.Handler {
 	ctl := http.NewServeMux()
-	ctl.HandleFunc("GET /control/v1/ping", s.ping)
-	ctl.HandleFunc("GET /control/v1/catalog", s.catalog)
-	ctl.HandleFunc("GET /control/v1/resolve", s.resolve)
-	ctl.HandleFunc("GET /control/v1/candidates", s.candidates)
-	ctl.HandleFunc("GET /control/v1/profiles", s.profiles)
-	ctl.HandleFunc("GET /control/v1/spend", s.spend)
-	ctl.HandleFunc("GET /control/v1/usage", s.usage)
-	ctl.HandleFunc("POST /control/v1/start", s.start)
-	ctl.HandleFunc("POST /control/v1/stop", requireAdmin(s.stop))
-	ctl.HandleFunc("GET /control/v1/jobs", s.jobsList)
-	ctl.HandleFunc("GET /control/v1/jobs/{id}", s.job)
-	ctl.HandleFunc("POST /control/v1/jobs/{id}/cancel", requireAdmin(s.cancel))
-	ctl.HandleFunc("POST /control/v1/sessions", s.register)
-	ctl.HandleFunc("POST /control/v1/sessions/{id}/heartbeat", s.heartbeat)
-	ctl.HandleFunc("DELETE /control/v1/sessions/{id}", s.endSession)
+	for _, c := range s.controlRoutes() {
+		ctl.HandleFunc(c.pattern, c.h)
+	}
 
 	root := http.NewServeMux()
 	root.Handle("/control/v1/", requireToken(s.o.Tokens, controlErrors(ctl)))
@@ -184,6 +223,7 @@ func (s *Server) routes() http.Handler {
 		Upstream: s.o.Upstream, UpstreamKey: s.o.UpstreamKey, Token: s.o.Token, Tokens: s.o.Tokens,
 		AllowPaths:         modelgateway.InferencePaths,
 		SubscriptionSwitch: &s.subscription,
+		Local:              s.local,
 		ErrorLog:           s.o.ErrorLog,
 	}))
 	return root
@@ -257,46 +297,113 @@ func (s *Server) routed(ctx context.Context) map[string]bool {
 	return ids
 }
 
-// invalidatingRouted wraps a start or stop job so the cached gateway list is
+// invalidatingRouted wraps a start, stop or auto-stop job so the cached gateway list is
 // dropped when the job ends: the job has just written or removed a route, and
 // a catalog read within routedTTL of it would otherwise report a running model
 // as unrouted (a client reads that as "needs a start") or a stopped one as
-// still routed.
+// still routed. While the job runs, local-only requests are checked against
+// nothing read before (localPolicy.countJobs).
 func (s *Server) invalidatingRouted(run modeljobs.RunFunc) modeljobs.RunFunc {
 	return func(ctx context.Context, step func(string)) modelapi.JobResult {
+		s.local.countJobs(1)
 		defer func() {
 			s.routedMu.Lock()
 			s.routedAt = time.Time{}
 			s.routedMu.Unlock()
+			s.local.countJobs(-1)
 		}()
 		return run(ctx, step)
 	}
 }
 
-func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
-	cfg := s.d.Config()
-	snap := s.d.Inventory(cfg)
+// readCatalog builds the catalog the caller may see. allowed is nil unless the
+// caller's token is local-only.
+func (s *Server) readCatalog(ctx context.Context) (cat modelapi.Catalog, cfg *config.Config, snap localmodels.Snapshot, allowed func(string) bool) {
+	cfg = s.d.Config()
+	snap = s.d.Inventory(cfg)
 	sc := s.scoring()
-	writeJSON(w, http.StatusOK, BuildCatalog(cfg, snap, &sc, s.sessions, s.routed(r.Context()), s.d.Now(), CatalogOptions{SubscriptionOn: s.subscription.Load()}))
+	if grantsOf(ctx).LocalOnly {
+		allowed = newLocalSet(cfg, snap).Allowed
+	}
+	cat = BuildCatalog(cfg, snap, &sc, s.sessions, s.routed(ctx), s.d.Now(), CatalogOptions{SubscriptionOn: s.subscription.Load(), Allowed: allowed})
+	return cat, cfg, snap, allowed
+}
+
+func (s *Server) catalog(w http.ResponseWriter, r *http.Request) {
+	cat, _, _, _ := s.readCatalog(r.Context())
+	writeJSON(w, http.StatusOK, cat)
 }
 
 func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("model")
-	cfg := s.d.Config()
-	snap := s.d.Inventory(cfg)
-	sc := s.scoring()
-	cat := BuildCatalog(cfg, snap, &sc, s.sessions, s.routed(r.Context()), s.d.Now(), CatalogOptions{SubscriptionOn: s.subscription.Load()})
+	cat, cfg, snap, allowed := s.readCatalog(r.Context())
 	for _, row := range cat.Rows {
 		if row.ID == id {
 			writeJSON(w, http.StatusOK, row)
 			return
 		}
 	}
-	msg := localmodels.MissingReason(cfg, &snap, id)
-	if msg == "" {
-		msg = fmt.Sprintf("unknown model %q", id)
+	msg := unknownModel(id)
+	// A local-only token gets no reason for a model it may not use: the
+	// reason would say it exists.
+	if allowed == nil || allowed(id) {
+		if why := localmodels.MissingReason(cfg, &snap, id); why != "" {
+			msg = why
+		}
 	}
 	writeError(w, http.StatusNotFound, modelapi.CodeUnknownModel, msg)
+}
+
+func unknownModel(id string) string { return fmt.Sprintf("unknown model %q", id) }
+
+// refuseNotLocal answers 404 when the caller's token is local-only and may not
+// use id, and reports whether it did.
+func (s *Server) refuseNotLocal(w http.ResponseWriter, r *http.Request, id string) bool {
+	if !grantsOf(r.Context()).LocalOnly {
+		return false
+	}
+	cfg := s.d.Config()
+	if needsRead(cfg, id) && newLocalSet(cfg, s.d.Inventory(cfg)).Allowed(id) {
+		return false
+	}
+	writeError(w, http.StatusNotFound, modelapi.CodeUnknownModel, unknownModel(id))
+	return true
+}
+
+// refuseHiddenStops judges the others.stop ids of a local-only start by the
+// rule that decides which are offered (residentVisible), so that every offered
+// one can be answered; reports whether it answered 404. An id spelled as a
+// local model that fails the rule is not refused, since one that does not exist
+// is not either: it is blanked, which matches no loaded model and leaves the
+// start the same work to do.
+func (s *Server) refuseHiddenStops(w http.ResponseWriter, r *http.Request, stop []string) bool {
+	if !grantsOf(r.Context()).LocalOnly {
+		return false
+	}
+	cfg := s.d.Config()
+	for i, id := range stop {
+		switch {
+		case residentVisible(cfg, id):
+		case spelledLocal(id):
+			stop[i] = ""
+		default:
+			writeError(w, http.StatusNotFound, modelapi.CodeUnknownModel, unknownModel(id))
+			return true
+		}
+	}
+	return false
+}
+
+// sessionModels is the models a session may register: all of them, or for a
+// local-only token those that may be local. A dropped one is not reported.
+// Nothing is probed, since clients beat often, and a discovered model that is
+// stopped must stay registered or auto-stop could take it once it runs.
+func (s *Server) sessionModels(ctx context.Context, models []string) []string {
+	if !grantsOf(ctx).LocalOnly || len(models) == 0 {
+		return models
+	}
+	cfg := s.d.Config()
+	return slices.DeleteFunc(models, func(id string) bool { return !mayBeLocal(cfg, id) })
 }
 
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
@@ -315,13 +422,25 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, modelapi.CodeForbiddenScope, modelapi.MsgForbiddenScope)
 		return
 	}
+	if req.Others != nil && s.refuseHiddenStops(w, r, req.Others.Stop) {
+		return
+	}
+	if s.refuseNotLocal(w, r, req.Model) {
+		return
+	}
 	// A start of a model whose start is already queued or running joins that
 	// job, and so its answers (allow_replace, others): two client sessions
 	// starting one model at once must not queue a second start behind the
 	// first one's route restart. An alias's start is keyed by its local
 	// target (startKey), so it joins a start of that model and the reverse.
-	key := startKey(s.d.Config(), req.Model)
-	id, _ := s.jobs.SubmitOnce("start", key, s.invalidatingRouted(s.d.StartJob(req, s.sessions)))
+	// Restricted and unrestricted starts never share a job (joinStart).
+	cfg := s.d.Config()
+	localOnly := grantsOf(r.Context()).LocalOnly
+	requested := req.Model
+	if localOnly {
+		requested = localOnlyMark + requested
+	}
+	id, _ := s.jobs.SubmitOnceAs("start", startKey(cfg, req.Model), requested, joinStart(cfg, localOnly), s.invalidatingRouted(s.d.startJob(req, s.sessions, localOnly)))
 	writeJSON(w, http.StatusAccepted, modelapi.JobRef{ID: id})
 }
 
@@ -341,22 +460,39 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, modelapi.CodeBadRequest, "model is required")
 		return
 	}
+	if s.refuseNotLocal(w, r, req.Model) {
+		return
+	}
 	id := s.jobs.Submit("stop", req.Model, s.invalidatingRouted(s.d.StopJob(req, s.sessions)))
 	writeJSON(w, http.StatusAccepted, modelapi.JobRef{ID: id})
 }
 
 // jobsList lists the queued and running jobs of ?model=ID, or of every model
-// when it is absent.
+// when it is absent. A local-only token gets those it may see (localJob).
 func (s *Server) jobsList(w http.ResponseWriter, r *http.Request) {
 	jobs := s.jobs.Active(r.URL.Query().Get("model"))
+	if grantsOf(r.Context()).LocalOnly {
+		cfg := s.d.Config()
+		var seen []modelapi.JobStatus
+		for _, st := range jobs {
+			if view, ok := s.localJob(cfg, st); ok {
+				seen = append(seen, view)
+			}
+		}
+		jobs = seen
+	}
 	if jobs == nil {
 		jobs = []modelapi.JobStatus{}
 	}
 	writeJSON(w, http.StatusOK, modelapi.JobList{Jobs: jobs})
 }
 
+// job answers one job. A job a local-only token may not see is unknown.
 func (s *Server) job(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.jobs.Get(r.PathValue("id"))
+	if ok && grantsOf(r.Context()).LocalOnly {
+		st, ok = s.localJob(s.d.Config(), st)
+	}
 	if !ok {
 		writeError(w, http.StatusNotFound, modelapi.CodeUnknownJob, "no such job")
 		return
@@ -365,7 +501,16 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
-	if !s.jobs.Cancel(r.PathValue("id")) {
+	id := r.PathValue("id")
+	ok := true
+	if grantsOf(r.Context()).LocalOnly {
+		var st modelapi.JobStatus
+		st, ok = s.jobs.Get(id)
+		if ok {
+			_, ok = s.localJob(s.d.Config(), st)
+		}
+	}
+	if !ok || !s.jobs.Cancel(id) {
 		writeError(w, http.StatusNotFound, modelapi.CodeUnknownJob, "no such job")
 		return
 	}
@@ -377,7 +522,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if err := s.sessions.RegisterAs(req.ID, TokenName(r.Context()), req.Models); err != nil {
+	if err := s.sessions.RegisterAs(req.ID, TokenName(r.Context()), s.sessionModels(r.Context(), req.Models)); err != nil {
 		writeError(w, http.StatusBadRequest, modelapi.CodeBadRequest, err.Error())
 		return
 	}
@@ -389,7 +534,7 @@ func (s *Server) heartbeat(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	if !s.sessions.Heartbeat(r.PathValue("id"), req.Models) {
+	if !s.sessions.Heartbeat(r.PathValue("id"), s.sessionModels(r.Context(), req.Models)) {
 		writeError(w, http.StatusGone, modelapi.CodeUnknownSession, "the client session is unknown or has lapsed; register again")
 		return
 	}

@@ -42,7 +42,7 @@ func CloudTag(name string) string {
 
 // IsCloudTag reports whether tag names an ollama cloud model.
 func IsCloudTag(tag string) bool {
-	return strings.HasSuffix(tag, ":cloud") || strings.HasSuffix(tag, "-cloud")
+	return provider.IsCloudTag(tag)
 }
 
 // VerifiedTags maps a page name to its tag for the catalog entries whose tag

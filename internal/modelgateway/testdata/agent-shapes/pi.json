@@ -1,0 +1,71 @@
+{
+  "agent": "pi",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": [],
+      "headers": [
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "authorization",
+        "connection",
+        "content-length",
+        "content-type",
+        "sec-fetch-mode",
+        "user-agent",
+        "x-stainless-arch",
+        "x-stainless-lang",
+        "x-stainless-os",
+        "x-stainless-package-version",
+        "x-stainless-retry-count",
+        "x-stainless-runtime",
+        "x-stainless-runtime-version",
+        "x-stainless-timeout"
+      ],
+      "fields": [
+        "max_completion_tokens",
+        "messages",
+        "model",
+        "reasoning_effort",
+        "store",
+        "stream",
+        "stream_options",
+        "tools"
+      ],
+      "tool_types": [
+        "function"
+      ],
+      "input_types": [],
+      "content_encoding": "",
+      "nested": [
+        "max_completion_tokens",
+        "messages",
+        "messages[].content",
+        "messages[].content[].text",
+        "messages[].content[].type=text",
+        "messages[].role",
+        "messages[].tool_call_id",
+        "messages[].tool_calls",
+        "messages[].tool_calls[].function",
+        "messages[].tool_calls[].function.arguments",
+        "messages[].tool_calls[].function.name",
+        "messages[].tool_calls[].id",
+        "messages[].tool_calls[].type=function",
+        "model",
+        "reasoning_effort",
+        "store",
+        "stream",
+        "stream_options",
+        "stream_options.include_usage",
+        "tools",
+        "tools[].function",
+        "tools[].function.description",
+        "tools[].function.name",
+        "tools[].function.parameters",
+        "tools[].type=function"
+      ]
+    }
+  ]
+}

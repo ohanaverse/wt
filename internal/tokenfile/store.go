@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -24,6 +25,11 @@ const DefaultName = "default"
 
 // IndexName is the grants file inside the token directory.
 const IndexName = "index.toml"
+
+// LocalSuffix ends the file name of a local-only token: <dir>/NAME.local is the
+// token NAME, restricted to local models. The file name alone carries the
+// restriction, so no state of index.toml can lift it.
+const LocalSuffix = ".local"
 
 // indexVersion is the only index.toml format this build reads.
 const indexVersion = 1
@@ -44,11 +50,14 @@ type Entry struct {
 	Token      string
 	HeaderMode bool
 	Admin      bool
+	// LocalOnly restricts the token to local models. A local-only entry never
+	// has HeaderMode.
+	LocalOnly bool
 }
 
 // String shows the name, grants and fingerprint, never the token value.
 func (e Entry) String() string {
-	return fmt.Sprintf("{%s header=%t admin=%t fp=%s}", e.Name, e.HeaderMode, e.Admin, Fingerprint(e.Token))
+	return fmt.Sprintf("{%s header=%t admin=%t local=%t fp=%s}", e.Name, e.HeaderMode, e.Admin, e.LocalOnly, Fingerprint(e.Token))
 }
 
 // GoString is String, so %#v does not print the token either.
@@ -78,6 +87,10 @@ type EntryStatus struct {
 	Fingerprint string // of the token, when it could be read
 	HeaderMode  bool
 	Admin       bool
+	LocalOnly   bool // the token's file name ends in LocalSuffix (or, for default, a .local file holds its value)
+	// Restriction says which file makes default local-only and how to undo
+	// it; empty for every other entry.
+	Restriction string
 }
 
 // Store is an immutable snapshot of the valid tokens. Build one with
@@ -164,9 +177,39 @@ func (s *Store) Notes() []string {
 	return append(out, s.notes...)
 }
 
+// restrict makes name's entry local-only. Only for a store that is not yet
+// published.
+func (s *Store) restrict(name string) {
+	for i := range s.entries {
+		if s.entries[i].Name == name {
+			s.entries[i].LocalOnly, s.entries[i].HeaderMode = true, false
+		}
+	}
+	// A rejected file may carry the same name, and it has no entry.
+	for i := range s.status {
+		if s.status[i].Name == name && s.status[i].Valid {
+			s.status[i].LocalOnly, s.status[i].HeaderMode = true, false
+		}
+	}
+}
+
+// restrictDefault is restrict for the default entry.
+func (s *Store) restrictDefault() { s.restrict(DefaultName) }
+
+// defaultLocalOnly reports whether the default entry is local-only.
+func (s *Store) defaultLocalOnly() bool {
+	for _, e := range s.entries {
+		if e.Name == DefaultName {
+			return e.LocalOnly
+		}
+	}
+	return false
+}
+
 // restricted returns a copy of s with every peer token's grants dropped and
 // dirErr set; the default and the host token keep theirs (the host's are
-// pinned from its file alone).
+// pinned from its file alone). LocalOnly is a restriction, not a grant: it
+// stays on every entry.
 func (s *Store) restricted(dirErr string) *Store {
 	c := newStore(append([]Entry(nil), s.entries...))
 	c.status = append([]EntryStatus(nil), s.status...)
@@ -254,6 +297,61 @@ func dirProblem(di os.FileInfo) string {
 	return ""
 }
 
+// restrictedValues maps every value a *.local entry of dir holds to the first
+// such file name, whatever the file's name, mode, owner or length, following
+// symlinks. It is best effort and only ever restricts: what may authenticate
+// is readNamedToken's decision. A file this user cannot read, or a directory
+// it cannot list, stays undetectable.
+func restrictedValues(dir string, skip ...string) map[string]string {
+	out := map[string]string{}
+	des, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	for _, de := range des {
+		name := de.Name()
+		if slices.Contains(skip, name) {
+			continue
+		}
+		// Any case: on a case-insensitive volume NAME.LOCAL is NAME.local.
+		if n := len(name) - len(LocalSuffix); n < 0 || !strings.EqualFold(name[n:], LocalSuffix) {
+			continue
+		}
+		if v := anyValue(filepath.Join(dir, name)); v != "" && out[v] == "" {
+			out[v] = name
+		}
+	}
+	return out
+}
+
+// RestrictedBy names the .local file of dir that holds value, so a server
+// reading dir restricts a token of that value to local models; "" when none
+// does. Best effort, like restrictedValues.
+func RestrictedBy(dir, value string) string { return restrictedValues(dir)[value] }
+
+// anyValue is the trimmed content of the regular file at path, or "".
+// O_NONBLOCK keeps a FIFO from blocking the open.
+func anyValue(path string) string {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxTokenFileBytes))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(raw))
+}
+
+// defaultRestrictedNote says why default is local-only and the way out.
+func defaultRestrictedNote(dir, file string) string {
+	return fmt.Sprintf("token file %q holds the default token's value, so default is local-only: run `wt-model token rotate` or remove %s", file, filepath.Join(dir, file))
+}
+
 // build returns the snapshot, a directory-level error (the snapshot is then
 // default-only), or an error for the default file (no snapshot).
 func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
@@ -261,6 +359,12 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	return buildWith(def, dir)
+}
+
+// buildWith is build with default's value given, reading dir as if the entries
+// named in skip were not there.
+func buildWith(def, dir string, skip ...string) (s *Store, dirErr error, err error) {
 	if dir == "" {
 		return defaultOnly(def, ""), nil, nil
 	}
@@ -274,9 +378,18 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 	}
 	if msg := dirProblem(di); msg != "" {
 		derr := fmt.Errorf("token directory %s %s", dir, msg)
-		return defaultOnly(def, derr.Error()), derr, nil
+		s := defaultOnly(def, derr.Error())
+		// Nothing in an untrusted directory grants, but it may still restrict.
+		if file := restrictedValues(dir, skip...)[def]; file != "" {
+			s.restrictDefault()
+			note := defaultRestrictedNote(dir, file)
+			s.status[0].Restriction = note
+			s.notes = append(s.notes, note)
+		}
+		return s, derr, nil
 	}
 	des, rerr := os.ReadDir(dir)
+	des = slices.DeleteFunc(des, func(de os.DirEntry) bool { return slices.Contains(skip, de.Name()) })
 	if rerr != nil {
 		derr := fmt.Errorf("token directory %s: %s", dir, reason(rerr))
 		return defaultOnly(def, derr.Error()), derr, nil
@@ -288,60 +401,107 @@ func build(defaultFile, dir string) (s *Store, dirErr error, err error) {
 	st := &Store{}
 	type cand struct {
 		name, tok string
+		local     bool
 	}
 	var cands []cand
 	var listed = map[string]bool{}
 	var rejected []EntryStatus
+	files := map[string]bool{}
 	for _, de := range des {
-		name := de.Name()
-		if name == IndexName || strings.HasPrefix(name, ".") {
+		files[de.Name()] = true
+	}
+	// Such a value must never authenticate as unrestricted.
+	restrictedBy := restrictedValues(dir, skip...)
+	for _, de := range des {
+		file := de.Name()
+		if file == IndexName || strings.HasPrefix(file, ".") {
 			continue // the grants file; writers' temp files
 		}
-		listed[name] = true
-		fail := func(reason string) {
-			rejected = append(rejected, EntryStatus{Name: name, Reason: reason})
+		// The suffix comes off first: everything but the read goes by the
+		// token's name.
+		name, local := strings.CutSuffix(file, LocalSuffix)
+		fail := func(name, reason string) {
+			rejected = append(rejected, EntryStatus{Name: name, Reason: reason, LocalOnly: local})
 		}
+		// Before anything keyed by name: host's grants are pinned by name.
+		if local && (name == DefaultName || IsHost(name)) {
+			fail(file, fmt.Sprintf("the %q token cannot be local-only", name))
+			continue
+		}
+		listed[name] = true
 		if name == DefaultName {
-			fail(`the name "default" is reserved`)
+			fail(name, `the name "default" is reserved`)
 			continue
 		}
 		if !nameRE.MatchString(name) {
-			fail("not a valid name (^[a-z][a-z0-9-]{0,31}$)")
+			fail(name, "not a valid name (^[a-z][a-z0-9-]{0,31}$)")
 			continue
 		}
-		tok, terr := readNamedToken(filepath.Join(dir, name))
+		if !IsHost(name) && files[name] && files[name+LocalSuffix] {
+			if local { // one status for the pair
+				fail(name, fmt.Sprintf("both %s and %s%s exist; remove one", name, name, LocalSuffix))
+			}
+			continue
+		}
+		tok, terr := readNamedToken(filepath.Join(dir, file))
 		if terr != nil {
-			fail(terr.Error())
+			fail(name, terr.Error())
 			continue
 		}
-		cands = append(cands, cand{name, tok})
+		cands = append(cands, cand{name, tok, local})
 	}
 
-	entries := []Entry{{Name: DefaultName, Token: def, HeaderMode: defG.HeaderMode, Admin: defG.Admin}}
-	st.status = []EntryStatus{{Name: DefaultName, Default: true, Valid: true, Fingerprint: Fingerprint(def), HeaderMode: defG.HeaderMode, Admin: defG.Admin}}
+	defEntry := Entry{Name: DefaultName, Token: def, HeaderMode: defG.HeaderMode, Admin: defG.Admin}
+	restriction := ""
+	if file := restrictedBy[def]; file != "" {
+		defEntry.LocalOnly, defEntry.HeaderMode = true, false
+		restriction = defaultRestrictedNote(dir, file)
+		st.notes = append(st.notes, restriction)
+	}
+	entries := []Entry{defEntry}
+	st.status = []EntryStatus{{Name: DefaultName, Default: true, Valid: true, Fingerprint: Fingerprint(def), HeaderMode: defEntry.HeaderMode, Admin: defEntry.Admin, LocalOnly: defEntry.LocalOnly, Restriction: restriction}}
 	seen := map[string]string{def: DefaultName}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].name < cands[j].name })
+	openBy := map[string]string{} // value to the first unrestricted name holding it
+	for _, c := range cands {
+		if !c.local && openBy[c.tok] == "" {
+			openBy[c.tok] = c.name
+		}
+	}
 	var named []EntryStatus
 	for _, c := range cands {
+		reject := func(reason string) {
+			rejected = append(rejected, EntryStatus{Name: c.name, Fingerprint: Fingerprint(c.tok), Reason: reason, LocalOnly: c.local})
+		}
 		if other, dup := seen[c.tok]; dup {
-			rejected = append(rejected, EntryStatus{Name: c.name, Fingerprint: Fingerprint(c.tok), Reason: "same token as " + other})
+			reject("same token as " + other)
+			continue
+		}
+		// A value shared by a restricted and an unrestricted name
+		// authenticates neither, whichever sorts first.
+		if file, open := restrictedBy[c.tok], openBy[c.tok]; file != "" && open != "" {
+			other := file
+			if c.local {
+				other = open
+			}
+			reject("same token as " + other + "; a value shared with a local-only token authenticates neither")
 			continue
 		}
 		seen[c.tok] = c.name
-		e := Entry{Name: c.name, Token: c.tok}
+		e := Entry{Name: c.name, Token: c.tok, LocalOnly: c.local}
 		fp := Fingerprint(c.tok)
 		if IsHost(c.name) {
 			g := HostGrants()
 			e.HeaderMode, e.Admin = g.HeaderMode, g.Admin
 		} else if ie, ok := idx[c.name]; ok {
 			if ie.FP == fp {
-				e.HeaderMode, e.Admin = ie.HeaderMode, ie.Admin
+				e.HeaderMode, e.Admin = ie.HeaderMode && !c.local, ie.Admin
 			} else {
 				st.notes = append(st.notes, fmt.Sprintf("index entry %q does not match its token file (fp); grants are restrictive", c.name))
 			}
 		}
 		entries = append(entries, e)
-		named = append(named, EntryStatus{Name: c.name, Valid: true, Fingerprint: fp, HeaderMode: e.HeaderMode, Admin: e.Admin})
+		named = append(named, EntryStatus{Name: c.name, Valid: true, Fingerprint: fp, HeaderMode: e.HeaderMode, Admin: e.Admin, LocalOnly: e.LocalOnly})
 	}
 	staleNames := make([]string, 0)
 	for n := range idx {

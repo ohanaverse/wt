@@ -17,6 +17,7 @@ import (
 	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/modelping"
 	"github.com/ohanaverse/wt/internal/modelsetup"
 	"github.com/ohanaverse/wt/internal/servestate"
 	"github.com/ohanaverse/wt/internal/tokenfile"
@@ -123,29 +124,71 @@ func manualIndexFix(dir string, err error) error {
 // pollGrants asks the running server with tok every tokenPollEvery until the
 // ping reports want as tok's grants, at most until tokenPollDeadline on the
 // host clock. pollNoGrants is a server that accepted tok but reports no grants
-// (older than this build).
-func pollGrants(ctx context.Context, env modelsetup.Env, st modelsetup.ServiceState, tok string, want tokenfile.Grants) (pollOutcome, string, time.Duration) {
+// (older than this build). A server that reports tok local-only holds no
+// header mode for it whatever index.toml says (the restriction is the file
+// name's), so want is judged on what index.toml still decides. got is what the
+// server reported on pollConfirmed.
+func pollGrants(ctx context.Context, env modelsetup.Env, st modelsetup.ServiceState, tok string, want tokenfile.Grants) (outcome pollOutcome, why string, took time.Duration, reported tokenfile.Grants) {
 	start := env.Host.Now()
 	deadline := start.Add(tokenPollDeadline)
 	for {
 		state, reason, got := modelsetup.ProbeToken(ctx, env, st, tok)
 		if ctx.Err() != nil {
-			return pollInterrupted, "", env.Host.Now().Sub(start)
+			return pollInterrupted, "", env.Host.Now().Sub(start), reported
+		}
+		expect := want
+		if got != nil && got.LocalOnly {
+			expect.LocalOnly, expect.HeaderMode = true, false
 		}
 		switch {
 		case state == modelsetup.HoldsUnreachable:
-			return pollUnreachable, reason, env.Host.Now().Sub(start)
+			return pollUnreachable, reason, env.Host.Now().Sub(start), reported
 		case state == modelsetup.HoldsYes && got == nil:
-			return pollNoGrants, "", env.Host.Now().Sub(start)
-		case state == modelsetup.HoldsYes && *got == want:
-			return pollConfirmed, "", env.Host.Now().Sub(start)
+			return pollNoGrants, "", env.Host.Now().Sub(start), reported
+		case state == modelsetup.HoldsYes && *got == expect:
+			return pollConfirmed, "", env.Host.Now().Sub(start), *got
 		}
 		if !env.Host.Now().Before(deadline) {
-			return pollTimedOut, "", env.Host.Now().Sub(start)
+			return pollTimedOut, "", env.Host.Now().Sub(start), reported
 		}
 		if env.Host.Sleep(ctx, tokenPollEvery) != nil {
-			return pollInterrupted, "", env.Host.Now().Sub(start)
+			return pollInterrupted, "", env.Host.Now().Sub(start), reported
 		}
+	}
+}
+
+// defaultRestriction is why default is local-only, "" when it is not (or the
+// token file cannot be loaded). It names a file, never a value.
+func defaultRestriction(defaultFile, dir string) string {
+	s, _ := tokenfile.LoadStore(defaultFile, dir)
+	if s == nil {
+		return ""
+	}
+	for _, es := range s.Statuses() {
+		if es.Default {
+			return modelping.Clean(es.Restriction)
+		}
+	}
+	return ""
+}
+
+// effectiveGrants is g as default holds it: none of the header mode while a
+// .local file holds its value.
+func effectiveGrants(g tokenfile.Grants, local bool) tokenfile.Grants {
+	if local {
+		g.HeaderMode, g.LocalOnly = false, true
+	}
+	return g
+}
+
+// warnUnenforced says when the running server takes default's value and does
+// not report the local-only restriction its files put on it.
+func warnUnenforced(ctx context.Context, env modelsetup.Env, st modelsetup.ServiceState, out io.Writer, defTok, restriction string) {
+	if restriction == "" || defTok == "" {
+		return
+	}
+	if state, _, got := modelsetup.ProbeToken(ctx, env, st, defTok); state == modelsetup.HoldsYes && (got == nil || !got.LocalOnly) {
+		fmt.Fprintln(out, "  warning      the running server does not report default as local-only, so it does not enforce it (an older build, or it has not read the directory yet): run 'wt-model restart' with this build")
 	}
 }
 
@@ -171,7 +214,12 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 
 	fmt.Fprintln(out, "demote token default:")
 	fmt.Fprintf(out, "  directory    %s\n", dir)
-	fmt.Fprintf(out, "  grants       %s\n", grantsText(want))
+	restriction := defaultRestriction(defaultFile, dir)
+	local := restriction != ""
+	fmt.Fprintf(out, "  grants       %s\n", grantsText(effectiveGrants(want, local)))
+	if local {
+		fmt.Fprintf(out, "  local_only   yes: %s\n", restriction)
+	}
 
 	// The token file's value: default's, for the confirmation ping. Held in
 	// this local only.
@@ -234,6 +282,8 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 	case !g.HeaderMode || !g.Admin:
 		return exitcode.New(1, fmt.Errorf("the running server accepts the value at %s but does not report both grants for it (%s), so it reads it as another token than host; run 'wt-model token status'; nothing was changed", hostPath, grantsText(*g)), false)
 	}
+
+	warnUnenforced(ctx, env, st, out, defTok, restriction)
 
 	// Guard 3: the readers of default.
 	readers := h.defaultReaders(ctx, rec, defaultFile)
@@ -300,7 +350,16 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 		for _, r := range askable {
 			where = append(where, r.Where)
 		}
-		ok, err := h.confirmChange("demote default although these still use it and lose " + lostGrants(want) + ": " + strings.Join(where, "; "))
+		// A local-only default has no header mode left to lose.
+		kept := want
+		if local {
+			kept.HeaderMode = true
+		}
+		lose := lostGrants(kept)
+		if lose == "" {
+			lose = "nothing more (default is local-only, so it has no header mode)"
+		}
+		ok, err := h.confirmChange("demote default although these still use it and lose " + lose + ": " + strings.Join(where, "; "))
 		if err != nil {
 			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")
 		}
@@ -339,9 +398,9 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 	}
 	fmt.Fprintln(out, "  written      the server reads it within about a second")
 
-	switch po, reason, took := pollGrants(ctx, env, st, defTok, want); po {
+	switch po, reason, took, got := pollGrants(ctx, env, st, defTok, want); po {
 	case pollConfirmed:
-		fmt.Fprintf(out, "  server       reports %s for default (after %s)\n", grantsText(want), took.Round(10*time.Millisecond))
+		fmt.Fprintf(out, "  server       reports %s for default (after %s)\n", grantsText(got), took.Round(10*time.Millisecond))
 	case pollNoGrants:
 		return exitcode.New(2, errors.New("the [default] table was written but the running server now reports no token grants (an older build was started meanwhile?): run 'wt-model restart', then 'wt-model token status'"), false)
 	case pollUnreachable:
@@ -349,7 +408,7 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 	case pollInterrupted:
 		return exitcode.New(2, errors.New("interrupted: the [default] table was written but the server was not confirmed to enforce it; run 'wt-model token status'"), false)
 	default:
-		return exitcode.New(2, fmt.Errorf("the [default] table was written but the running server did not report %s for default within %s: run 'wt-model token status'", grantsText(want), tokenPollDeadline), false)
+		return exitcode.New(2, fmt.Errorf("the [default] table was written but the running server did not report %s for default within %s: run 'wt-model token status'", grantsText(effectiveGrants(want, local)), tokenPollDeadline), false)
 	}
 	fmt.Fprintln(out, "undo with: wt-model token restore-default")
 	return nil
@@ -382,11 +441,23 @@ func runTokenRestoreDefault(ctx context.Context, h *host, rec servestate.Store, 
 	all := tokenfile.Grants{HeaderMode: true, Admin: true}
 	fmt.Fprintln(out, "restore token default:")
 	fmt.Fprintf(out, "  directory    %s\n", dir)
+	restriction := defaultRestriction(st.Token.Path, dir)
+	local := restriction != ""
 	if !present {
-		fmt.Fprintln(out, "  grants       header_mode=yes admin=yes: default is not demoted, nothing to restore")
+		held := all
+		if local {
+			held = effectiveGrants(all, true)
+			fmt.Fprintf(out, "  local_only   yes: %s\n", restriction)
+		}
+		fmt.Fprintf(out, "  grants       %s: default is not demoted, nothing to restore\n", grantsText(held))
 		return nil
 	}
-	fmt.Fprintf(out, "  grants       %s -> %s\n", grantsText(cur), grantsText(all))
+	fmt.Fprintf(out, "  grants       %s -> %s\n", grantsText(effectiveGrants(cur, local)), grantsText(effectiveGrants(all, local)))
+	if local {
+		fmt.Fprintf(out, "  local_only   yes: %s\n", restriction)
+		tok, _ := tokenfile.Load(st.Token.Path)
+		warnUnenforced(ctx, env, st, out, tok, restriction)
+	}
 	fmt.Fprintf(out, "  write        remove [default] from %s\n", filepath.Join(dir, tokenfile.IndexName))
 	fmt.Fprintln(out, "  token_file   [model-server] token_file is not moved back: if it names the host token, the host token still works there")
 	if dry {
@@ -394,7 +465,11 @@ func runTokenRestoreDefault(ctx context.Context, h *host, rec servestate.Store, 
 		return nil
 	}
 	if !yes {
-		ok, err := h.confirmChange("give default (the token file's token, which clients hold) the header mode and admin again")
+		gives := "the header mode and admin again"
+		if local {
+			gives = "admin again (it stays local-only, with no header mode)"
+		}
+		ok, err := h.confirmChange("give default (the token file's token, which clients hold) " + gives)
 		if err != nil {
 			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")
 		}
@@ -415,9 +490,9 @@ func runTokenRestoreDefault(ctx context.Context, h *host, rec servestate.Store, 
 		fmt.Fprintln(out, "  server       not asked (the token file cannot be read)")
 		return nil
 	}
-	switch po, reason, took := pollGrants(ctx, env, st, defTok, all); po {
+	switch po, reason, took, got := pollGrants(ctx, env, st, defTok, all); po {
 	case pollConfirmed:
-		fmt.Fprintf(out, "  server       reports %s for default (after %s)\n", grantsText(all), took.Round(10*time.Millisecond))
+		fmt.Fprintf(out, "  server       reports %s for default (after %s)\n", grantsText(got), took.Round(10*time.Millisecond))
 	case pollNoGrants:
 		fmt.Fprintln(out, "  server       reports no token grants: it is older than this build and never read the table")
 	case pollUnreachable:
@@ -425,7 +500,7 @@ func runTokenRestoreDefault(ctx context.Context, h *host, rec servestate.Store, 
 	case pollInterrupted:
 		return exitcode.New(2, errors.New("interrupted: the [default] table was removed but the server was not confirmed to read it; run 'wt-model token status'"), false)
 	default:
-		return exitcode.New(2, fmt.Errorf("the [default] table was removed but the running server did not report %s for default within %s: run 'wt-model token status'", grantsText(all), tokenPollDeadline), false)
+		return exitcode.New(2, fmt.Errorf("the [default] table was removed but the running server did not report %s for default within %s: run 'wt-model token status'", grantsText(effectiveGrants(all, local)), tokenPollDeadline), false)
 	}
 	return nil
 }

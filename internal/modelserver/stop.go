@@ -35,7 +35,7 @@ func (d Deps) StopJob(req modelapi.StopRequest, sessions *sessionreg.Registry) m
 		}
 		id := en.ModelID
 		if !lifecycle.CanStop(en.ProviderID) {
-			return problem(modelapi.CodeFailed, fmt.Sprintf("wt cannot stop %s: its provider has no stop backend", id))
+			return fixedProblem(modelapi.CodeFailed, fmt.Sprintf("wt cannot stop %s: its provider has no stop backend", id))
 		}
 		if fam := localmodels.Family(en.ProviderID); !lifecycle.ProbeTrusted(snap, fam) {
 			return problem(modelapi.CodeFailed, fmt.Sprintf("cannot tell what %s is serving; not stopping %s", fam, id))
@@ -44,10 +44,12 @@ func (d Deps) StopJob(req modelapi.StopRequest, sessions *sessionreg.Registry) m
 		// absent Session excludes nobody).
 		users := slices.DeleteFunc(stopBlockers(cfg, sessions, en), func(u string) bool { return u == req.Session })
 		if len(users) > 0 && !req.ConfirmInUse {
+			msg := inUseMessage(en, len(users))
 			return modelapi.JobResult{Error: &modelapi.Problem{
-				Code:     modelapi.CodeInUse,
-				Message:  inUseMessage(en, len(users)),
-				Sessions: users,
+				Code:         modelapi.CodeInUse,
+				Message:      msg,
+				LocalMessage: msg,
+				Sessions:     users,
 			}}
 		}
 		step("stopping " + id)
@@ -80,9 +82,9 @@ func aliasStop(cfg *config.Config, a config.Alias) modelapi.JobResult {
 		for i, m := range locals {
 			ids[i] = m.ID
 		}
-		return problem(modelapi.CodeFailed, fmt.Sprintf("%s has nothing to stop; stop %s", a.ID, strings.Join(ids, " and ")))
+		return fixedProblem(modelapi.CodeFailed, fmt.Sprintf("%s has nothing to stop; stop %s", a.ID, strings.Join(ids, " and ")))
 	}
-	return problem(modelapi.CodeFailed, fmt.Sprintf("%s has nothing to stop: it has no local target", a.ID))
+	return fixedProblem(modelapi.CodeFailed, fmt.Sprintf("%s has nothing to stop: it has no local target", a.ID))
 }
 
 // runningEntry finds the inventory entry for id that is running.

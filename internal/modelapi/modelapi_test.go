@@ -71,6 +71,7 @@ func TestFixtureMatchesTypes(t *testing.T) {
 		"gateway_error_subscription_insecure":    &GatewayError{},
 		"gateway_error_subscription_no_login":    &GatewayError{},
 		"gateway_error_subscription_token_scope": &GatewayError{},
+		"gateway_error_local_only_refused":       &GatewayError{},
 	}
 	if len(doc) != len(members) {
 		t.Fatalf("fixture has %d members, want %d", len(doc), len(members))
@@ -198,6 +199,7 @@ func TestEveryProblemCodeIsDocumented(t *testing.T) {
 		"CodeSubscriptionInsecure":   CodeSubscriptionInsecure,
 		"CodeSubscriptionNoLogin":    CodeSubscriptionNoLogin,
 		"CodeSubscriptionTokenScope": CodeSubscriptionTokenScope,
+		"CodeLocalOnlyRefused":       CodeLocalOnlyRefused,
 	}
 	// The table must list every Code* constant the package declares.
 	fset := token.NewFileSet()
@@ -277,6 +279,7 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 		GwSubInsecure   GatewayError `json:"gateway_error_subscription_insecure"`
 		GwSubNoLogin    GatewayError `json:"gateway_error_subscription_no_login"`
 		GwSubTokenScope GatewayError `json:"gateway_error_subscription_token_scope"`
+		GwLocalOnly     GatewayError `json:"gateway_error_local_only_refused"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
@@ -318,8 +321,11 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 			t.Errorf("%s = %+v, want %+v", name, got.Error, want)
 		}
 	}
+	if doc.GwLocalOnly.Error != (GatewayErrorObject{Message: MsgLocalOnlyRefused + `field "fallbacks"`, Type: TypePermission, Code: CodeLocalOnlyRefused}) {
+		t.Errorf("gateway_error_local_only_refused = %+v", doc.GwLocalOnly)
+	}
 	for _, c := range []string{CodeBadRequest, CodeUnauthorized, CodeNotFound, CodeMethodNotAllowed, CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable, CodeForbiddenScope,
-		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin, CodeSubscriptionTokenScope} {
+		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin, CodeSubscriptionTokenScope, CodeLocalOnlyRefused} {
 		if !slices.Contains(ErrorCodes, c) {
 			t.Errorf("%q missing from ErrorCodes", c)
 		}
