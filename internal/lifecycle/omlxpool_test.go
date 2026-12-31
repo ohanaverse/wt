@@ -526,7 +526,10 @@ func TestStopModelWaitsForAnUnloadOmlxCarriesOutLater(t *testing.T) {
 	}
 
 	// A model that is loading, not loaded, is refused at once: waiting does not
-	// change omlx's answer.
+	// change omlx's answer. The bound is lengthened first, so a refusal that is
+	// only late on a loaded runner stays well under it, while a stop that waited
+	// the bound out still fails.
+	e.omlxUnloadTimeout = 5 * time.Second
 	loading := &fakePool{loaded: map[string]bool{"B": false}, loading: map[string]bool{"B": true}, unloadLag: 1 << 20}
 	began = time.Now()
 	if err := stopModel(context.Background(), e, provCfg("omlx", loading.serve(t)), "omlx", "B"); err == nil || !containsFold(err.Error(), "still loading B") {
