@@ -571,14 +571,13 @@ func TestPickRemoteRowCarriesPRIntoTheCreationTarget(t *testing.T) {
 	}
 }
 
-// TestZeroTargetGateClaimsNothing checks a gate on the zero Target (the
-// not-a-checkout outcome) writes no session claim. claimLaunch(t.Dir) with an
-// empty Dir claims filepath.Abs(""): the process's working directory, whose
-// repository root then carries a false held warning for every other session
-// at a root this launch never named. confirmLaunch suppresses its info line
-// for the same empty Dir; the claim must be suppressed with it. The test
-// stands in a scratch repository on purpose: only there does the empty Dir
-// resolve to a claimable root.
+// TestZeroTargetGateClaimsNothing checks a gate on the zero Target, from a
+// model that names no directory either, writes no session claim. A claim on
+// an empty directory is one on filepath.Abs(""): the process's working
+// directory, whose repository root then carries a false held warning for
+// every other session at a root this launch never named. The test stands in a
+// scratch repository on purpose: only there does the empty directory resolve
+// to a claimable root.
 func TestZeroTargetGateClaimsNothing(t *testing.T) {
 	t.Cleanup(releaseRootClaim)
 	root := rootRepo(t)

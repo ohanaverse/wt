@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -162,13 +163,14 @@ var stdinTTY = func() bool { return term.IsTerminal(os.Stdin.Fd()) }
 // a root launch is asked at most once — and only claims.
 func (m model) launchGate(t *launchwarn.Target, isTTY bool) (ok bool, err error) {
 	if m.prePath != "" {
-		m.claimLaunch(t.Dir)
+		m.claimLaunch(m.claimDir(t))
 		return true, nil
 	}
 	warnings, info := launchwarn.Collect(*t)
 	if t.Dir == "" {
-		// Nothing to name (a launch outside any repository): no
-		// informational line either, as confirmLaunch decides it.
+		// The zero Target (outside any repository, or a bare one, its
+		// linked worktrees included): no informational line, as
+		// confirmLaunch decides it.
 		info = ""
 	}
 	if m.gateAnswer == nil {
@@ -198,8 +200,26 @@ func (m model) launchGate(t *launchwarn.Target, isTTY bool) (ok bool, err error)
 			return false, cerr
 		}
 	}
-	m.claimLaunch(t.Dir)
+	m.claimLaunch(m.claimDir(t))
 	return true, nil
+}
+
+// claimDir is the directory the gate claims: the Target's, or, when it names
+// none, the one the agent will run in (the selected path, which an owed
+// creation sets to its own, else the preset path). A linked worktree of a bare
+// repository gets the zero Target (no primary checkout to warn about) and can
+// still be claimed. "" when the launch names no directory, or one that is not
+// there: the Target's read has already printed a note about that one.
+// claimLaunch is a silent no-op for a directory outside any worktree.
+func (m model) claimDir(t *launchwarn.Target) string {
+	if t.Dir != "" {
+		return t.Dir
+	}
+	dir := cmp.Or(m.selectedPath, m.prePath)
+	if _, err := os.Stat(dir); err != nil {
+		return ""
+	}
+	return dir
 }
 
 // claimLaunch writes this session's claim on the worktree dir sits in — the
@@ -214,13 +234,12 @@ func (m model) launchGate(t *launchwarn.Target, isTTY bool) (ok bool, err error)
 // cannot be read or written is one note and never a refusal.
 func (m model) claimLaunch(dir string) {
 	if dir == "" {
-		// A zero Target names no directory — it is the not-a-checkout
-		// outcome (or a path that never resolved); a real read failure
-		// returns a partial Target that names one and is claimed normally.
+		// Neither the Target nor the model names a directory that exists
+		// (claimDir). A failed read of one that does exist returns a partial
+		// Target naming it, which is claimed normally.
 		// Here filepath.Abs("") is the working directory: claiming its root
 		// would give every other session a false held warning for a root
-		// this launch never named. confirmLaunch suppresses its info line
-		// for the same empty Dir; the claim goes with it.
+		// this launch never named.
 		return
 	}
 	release, _, err := rootclaim.HoldLaunch(dir, m.agent)
