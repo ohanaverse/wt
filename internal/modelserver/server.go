@@ -176,6 +176,14 @@ func NewServer(o Options, d Deps, opts ...serverOption) (*Server, error) {
 	return s, nil
 }
 
+// errorLog is Options.ErrorLog, or the standard logger when it is nil.
+func (s *Server) errorLog() *log.Logger {
+	if s.o.ErrorLog != nil {
+		return s.o.ErrorLog
+	}
+	return log.Default()
+}
+
 // SubscriptionPassthrough reports whether the gateway's header mode is on
 // now: it starts as Options.SubscriptionPassthrough and is turned off, never
 // back on, by DisableSubscriptionPassthrough.

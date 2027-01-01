@@ -7,7 +7,6 @@ package modelserver
 import (
 	"context"
 	"errors"
-	"log"
 	"slices"
 	"time"
 
@@ -76,21 +75,17 @@ func (s *Server) checkLocalKey(ctx context.Context) {
 	case r.key == s.o.UpstreamKey:
 		err = errors.New("the local key is the proxy's main key")
 	}
-	l := s.o.ErrorLog
-	if l == nil {
-		l = log.Default()
-	}
 	if err != nil {
 		s.checkedKey.Store(nil)
 		if why := err.Error(); why != s.keyLogged && s.hasLocalToken() {
-			l.Printf("local-only requests are refused: %s", why)
+			s.errorLog().Printf("local-only requests are refused: %s", why)
 			s.keyLogged = why
 		}
 		return
 	}
 	s.checkedKey.Store(&passedKey{key: r.key, began: began})
 	if s.keyLogged != "" {
-		l.Print("the local key passes its check again; local-only requests are served")
+		s.errorLog().Print("the local key passes its check again; local-only requests are served")
 	}
 	s.keyLogged = ""
 }

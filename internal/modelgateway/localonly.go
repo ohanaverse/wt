@@ -195,10 +195,7 @@ func receiveLocal(w http.ResponseWriter, r *http.Request, budget *receiveBudget,
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			writeBadRequest(w, http.StatusRequestTimeout, "the request body took too long to arrive")
 		case errors.Is(err, errNoRoom):
-			w.Header().Set("Retry-After", "5")
-			writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
-				Message: "too many request bodies are arriving at once; try again", Type: modelapi.TypeAPI, Code: modelapi.CodeProxyUnavailable,
-			})
+			writeRetryable(w, "too many request bodies are arriving at once; try again", modelapi.CodeProxyUnavailable)
 		default:
 			writeBadRequest(w, http.StatusBadRequest, "the request body could not be read")
 		}
@@ -215,9 +212,6 @@ func receiveLocal(w http.ResponseWriter, r *http.Request, budget *receiveBudget,
 // modelsQuery is what agents send on the model list; the gateway ignores it.
 var modelsQuery = regexp.MustCompile(`^(beta=true|limit=[0-9]{1,6}|client_version=[0-9A-Za-z._+-]{1,64})?$`)
 
-// localKeyKey carries the local key of one request to Rewrite.
-type localKeyKey struct{}
-
 // localKey is the key to forward a local-only request with; false when there
 // is none to use.
 func (c Config) localKey() (string, bool) {
@@ -229,10 +223,7 @@ func (c Config) localKey() (string, bool) {
 }
 
 func writeNoLocalKey(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "5")
-	writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
-		Message: modelapi.MsgLocalKeyUnavailable, Type: modelapi.TypeAPI, Code: modelapi.CodeLocalKeyUnavailable,
-	})
+	writeRetryable(w, modelapi.MsgLocalKeyUnavailable, modelapi.CodeLocalKeyUnavailable)
 }
 
 // localOnly serves every request of a local-only token. Whatever is not
@@ -240,11 +231,7 @@ func writeNoLocalKey(w http.ResponseWriter) {
 // the policy allows, and only listed headers go on to LiteLLM.
 func localOnly(c Config, transport http.RoundTripper) http.Handler {
 	proxy := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(c.Upstream)
-			key, _ := pr.In.Context().Value(localKeyKey{}).(string)
-			pr.Out.Header.Set("Authorization", "Bearer "+key)
-		},
+		Rewrite:       func(pr *httputil.ProxyRequest) { pr.SetURL(c.Upstream) },
 		FlushInterval: -1,
 		ErrorLog:      c.ErrorLog,
 		Transport:     localTransport{transport},
@@ -333,15 +320,16 @@ func localOnly(c Config, transport http.RoundTripper) http.Handler {
 			writeNoLocalKey(w)
 			return
 		}
-		proxy.ServeHTTP(w, localRequest(r.WithContext(context.WithValue(r.Context(), localKeyKey{}, key)), body.out))
+		proxy.ServeHTTP(w, localRequest(r, body.out, key))
 	})
 }
 
-// localRequest is r with only the listed headers, no query, and body.
-func localRequest(r *http.Request, body []byte) *http.Request {
+// localRequest is r with only the listed headers, no query, body, and the
+// local key as its credential.
+func localRequest(r *http.Request, body []byte, key string) *http.Request {
 	out := r.Clone(r.Context())
 	out.URL.RawQuery, out.URL.ForceQuery = "", false
-	out.Header = http.Header{"Content-Type": {"application/json"}, "Accept-Encoding": {"identity"}}
+	out.Header = http.Header{"Content-Type": {"application/json"}, "Accept-Encoding": {"identity"}, "Authorization": {"Bearer " + key}}
 	for name, vs := range r.Header {
 		keep, id := localHeader(name)
 		if !keep {

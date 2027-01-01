@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -379,11 +378,8 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 	// httpx takes these for a loopback api_base too, unless NO_PROXY names it.
 	// Python matches these names whatever their case.
 	for _, name := range env.names() {
-		switch strings.ToUpper(name) {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
-			if env.value(name) != "" {
-				return fmt.Errorf("litellm: %s is set in %s, so the proxy may send a local model's requests to it", name, env.Source)
-			}
+		if isForwardProxyVar(name) && env.value(name) != "" {
+			return fmt.Errorf("litellm: %s is set in %s, so the proxy may send a local model's requests to it", name, env.Source)
 		}
 	}
 	if err := checkCommand(env); err != nil {
@@ -403,10 +399,10 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 	if len(duplicateKeys(root)) > 0 || nestsDeeperThan(root, maxYAMLDepth) || len(yamlConstructs(root)) > 0 {
 		return errors.New("litellm: config.yaml has a duplicate key, an anchor, alias, merge key, include or tag, or nests too deep, so wt cannot check it as LiteLLM reads it")
 	}
-	if v := mapGet(mapGet(root, "litellm_settings"), "model_alias_map"); v != nil && !isNull(v) && (v.Kind != yaml.MappingNode || len(v.Content) > 0) {
+	if v := setting(root, "litellm_settings.model_alias_map"); v != nil && (v.Kind != yaml.MappingNode || len(v.Content) > 0) {
 		return errors.New("litellm: config.yaml sets litellm_settings.model_alias_map, which renames requested models")
 	}
-	if v := mapGet(mapGet(root, "general_settings"), "completion_model"); v != nil && !isNull(v) {
+	if setting(root, "general_settings.completion_model") != nil {
 		return errors.New("litellm: config.yaml sets general_settings.completion_model, which replaces the requested model")
 	}
 	for _, path := range []string{
@@ -414,11 +410,7 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 		"litellm_settings.input_callback", "litellm_settings.service_callback", "litellm_settings.guardrails",
 		"general_settings.alerting", "general_settings.pass_through_endpoints", "guardrails",
 	} {
-		v := root
-		for _, key := range strings.Split(path, ".") {
-			v = mapGet(v, key)
-		}
-		if v != nil && !isNull(v) && (v.Kind != yaml.SequenceNode || len(v.Content) > 0) {
+		if v := setting(root, path); v != nil && (v.Kind != yaml.SequenceNode || len(v.Content) > 0) {
 			return fmt.Errorf("litellm: config.yaml sets %s, which can send request data elsewhere", path)
 		}
 	}
@@ -429,16 +421,13 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 			if slices.Contains(configLoaderEnvNames, name) {
 				return fmt.Errorf("litellm: config.yaml sets environment_variables.%s, so the proxy may not load the config.yaml wt checks", name)
 			}
-			switch strings.ToUpper(name) {
-			case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
-				// LiteLLM 1.116.0 sets a null to the string "None".
-				if v.Kind != yaml.ScalarNode || isNull(v) || v.Value != "" {
-					return fmt.Errorf("litellm: config.yaml sets environment_variables.%s, a forward proxy", name)
-				}
+			// LiteLLM 1.116.0 sets a null to the string "None".
+			if isForwardProxyVar(name) && (v.Kind != yaml.ScalarNode || isNull(v) || v.Value != "") {
+				return fmt.Errorf("litellm: config.yaml sets environment_variables.%s, a forward proxy", name)
 			}
 		}
 	}
-	if v := mapGet(mapGet(root, "litellm_settings"), "cache"); v != nil && !isNull(v) && (v.Tag != "!!bool" || !strings.EqualFold(v.Value, "false")) {
+	if !offOrNull(setting(root, "litellm_settings.cache")) {
 		return errors.New("litellm: config.yaml sets litellm_settings.cache, which keeps answers in a store that can be on another host")
 	}
 	if list := mapGet(root, "model_list"); list != nil {
@@ -451,15 +440,21 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 	if err := checkGlobals(root); err != nil {
 		return err
 	}
-	if v := mapGet(mapGet(root, "environment_variables"), "LITELLM_LOG"); v != nil && !isNull(v) &&
-		(v.Kind != yaml.ScalarNode || strings.EqualFold(strings.TrimSpace(v.Value), "debug") || strings.HasPrefix(v.Value, environRef)) {
-		return errors.New("litellm: config.yaml sets environment_variables.LITELLM_LOG to debug logging, or to a value wt cannot check")
-	}
 	if err := checkNoDebug(root, env); err != nil {
 		return err
 	}
 	// Last: a setting above is the more telling reason.
 	return checkLocalDatabase(root, env)
+}
+
+// isForwardProxyVar reports whether name, in any case, is a variable that
+// names a forward proxy.
+func isForwardProxyVar(name string) bool {
+	switch strings.ToUpper(name) {
+	case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+		return true
+	}
+	return false
 }
 
 // configLoaderEnvNames make LiteLLM load another config than its config.yaml.
@@ -468,15 +463,7 @@ var configLoaderEnvNames = []string{"LITELLM_CONFIG_BUCKET_NAME", "CONFIG_FILE_P
 // samePath reports whether named, a path in the proxy's command, is the file at
 // path. A relative one is not: it depends on where the proxy was started.
 func samePath(named, path string) bool {
-	if !filepath.IsAbs(named) {
-		return false
-	}
-	if filepath.Clean(named) == filepath.Clean(path) {
-		return true
-	}
-	a, aerr := os.Stat(named)
-	b, berr := os.Stat(path)
-	return aerr == nil && berr == nil && os.SameFile(a, b)
+	return filepath.IsAbs(named) && config.SameFile(named, path)
 }
 
 // readAnswer decodes the answer of one of the proxy's admin endpoints. Its

@@ -94,13 +94,9 @@ func localKeyPath(home string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	doc, _, err := decodeProxyHome(target)
+	lit, _, err := readProxyHome(target)
 	if err != nil {
 		return "", err
-	}
-	var lit proxyHomeLitellm
-	if doc.Litellm != nil {
-		lit = *doc.Litellm
 	}
 	path, err := homeKeyPath("local_key_file", lit.LocalKeyFile, defaultLocalKeyFile)
 	if err != nil {
@@ -110,14 +106,14 @@ func localKeyPath(home string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if sameFile(path, main) {
+	if SameFile(path, main) {
 		return "", fmt.Errorf("local_key_file in %s names the main key's file %s; name another file", home, main)
 	}
 	return path, nil
 }
 
-// sameFile reports whether a and b are one file, by name or through links.
-func sameFile(a, b string) bool {
+// SameFile reports whether a and b are one file, by name or through links.
+func SameFile(a, b string) bool {
 	if filepath.Clean(a) == filepath.Clean(b) {
 		return true
 	}

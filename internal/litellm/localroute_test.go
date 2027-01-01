@@ -501,13 +501,6 @@ func TestGroupAliasesRefusesDefaultParams(t *testing.T) {
 // served by a cloud model.
 func TestCheckProxyConfig(t *testing.T) {
 	none := dbEnv(nil)
-	check := func(body string, env ProxyEnv) error {
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return CheckProxyConfig(path, env)
-	}
 	for name, body := range map[string]string{
 		"neither setting":  "model_list:\n  - model_name: omlx/a\n    litellm_params: {model: openai/a}\nlitellm_settings: {drop_params: true}\ngeneral_settings: {master_key: SECRET}\n",
 		"empty settings":   "litellm_settings: {model_alias_map: {}}\ngeneral_settings: {completion_model: null}\n",
@@ -515,7 +508,7 @@ func TestCheckProxyConfig(t *testing.T) {
 		"null sections":    "litellm_settings:\ngeneral_settings:\nmodel_list:\n",
 		"unrelated places": "model_list: []\nother: {completion_model: x, model_alias_map: {a: b}}\n",
 	} {
-		if err := check(body, none); err != nil {
+		if err := checkBodyWith(t, body, none); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -532,12 +525,12 @@ func TestCheckProxyConfig(t *testing.T) {
 		"merge key":        "general_settings: {<<: {completion_model: SECRET}}\n",
 		"include":          "include: [SECRET.yaml]\n",
 	} {
-		if err := check(body, none); err == nil || strings.Contains(err.Error(), "SECRET") {
+		if err := checkBodyWith(t, body, none); err == nil || strings.Contains(err.Error(), "SECRET") {
 			t.Errorf("%s: err = %v, want one that quotes no value", name, err)
 		}
 	}
 	for _, name := range []string{"LITELLM_CONFIG_BUCKET_NAME", "CONFIG_FILE_PATH"} {
-		if check("model_list: []\n", ProxyEnvOf("test", map[string]string{name: "x"})) == nil {
+		if checkBodyWith(t, "model_list: []\n", ProxyEnvOf("test", map[string]string{name: "x"})) == nil {
 			t.Errorf("%s names another config, and config.yaml is trusted", name)
 		}
 	}
@@ -556,19 +549,12 @@ func TestCheckProxyConfig(t *testing.T) {
 // TestCheckProxyConfigRefusesLogging pins that a config.yaml that logs, caches
 // or alerts is refused: each can send prompts off the host.
 func TestCheckProxyConfigRefusesLogging(t *testing.T) {
-	check := func(body string) error {
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return CheckProxyConfig(path, dbEnv(nil))
-	}
 	for _, body := range []string{
 		"litellm_settings: {success_callback: [], failure_callback: [], callbacks: null, cache: false}\ngeneral_settings: {alerting: []}\n",
 		"litellm_settings:\n  cache:\n  success_callback:\ngeneral_settings:\n  alerting:\n",
 		"litellm_settings: {cache: False, cache_params: {type: redis}}\n",
 	} {
-		if err := check(body); err != nil {
+		if err := checkBodyWith(t, body, dbEnv(nil)); err != nil {
 			t.Errorf("%q: %v", body, err)
 		}
 	}
@@ -580,11 +566,8 @@ func TestCheckProxyConfigRefusesLogging(t *testing.T) {
 		"general_settings": {"alerting: [SECRET]", "alerting: SECRET", "alerting: {}"},
 	} {
 		for _, setting := range settings {
-			err := check(section + ":\n  " + setting + "\n")
 			key, _, _ := strings.Cut(setting, ":")
-			if err == nil || !strings.Contains(err.Error(), section+"."+key) || strings.Contains(err.Error(), "SECRET") {
-				t.Errorf("%s %s: err = %v, want one naming the key only", section, setting, err)
-			}
+			wantNamed(t, section+" "+setting, checkBodyWith(t, section+":\n  "+setting+"\n", dbEnv(nil)), section+"."+key)
 		}
 	}
 }
@@ -593,19 +576,12 @@ func TestCheckProxyConfigRefusesLogging(t *testing.T) {
 // besides the loggers that hand a request to something else: input and service
 // callbacks, guardrails, pass-through endpoints and a forward proxy.
 func TestCheckProxyConfigRefusesOtherWaysOut(t *testing.T) {
-	check := func(body string) error {
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return CheckProxyConfig(path, dbEnv(nil))
-	}
 	for _, body := range []string{
 		"litellm_settings: {input_callback: [], service_callback: null, guardrails: []}\nguardrails: []\ngeneral_settings: {pass_through_endpoints: []}\n",
 		"guardrails:\nenvironment_variables: {OTHER: x, HTTP_PROXY: '', https_proxy: \"\", NO_PROXY: localhost}\n",
 		"environment_variables:\n",
 	} {
-		if err := check(body); err != nil {
+		if err := checkBodyWith(t, body, dbEnv(nil)); err != nil {
 			t.Errorf("%q: %v", body, err)
 		}
 	}
@@ -622,9 +598,7 @@ func TestCheckProxyConfigRefusesOtherWaysOut(t *testing.T) {
 		"environment_variables.https_proxy":       "environment_variables: {https_proxy: SECRET}\n",
 		"environment_variables.all_proxy":         "environment_variables: {all_proxy: [SECRET]}\n",
 	} {
-		if err := check(body); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "SECRET") {
-			t.Errorf("%s: err = %v, want one naming the key only", name, err)
-		}
+		wantNamed(t, name, checkBodyWith(t, body, dbEnv(nil)), name)
 	}
 }
 
@@ -636,14 +610,8 @@ func TestCheckProxyConfigRefusesOtherWaysOut(t *testing.T) {
 func TestCheckProxyConfigRefusesNullAndLoaderVariables(t *testing.T) {
 	check := func(name, value string) {
 		t.Helper()
-		path := filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(path, []byte("environment_variables:\n  "+name+": "+value+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		err := CheckProxyConfig(path, dbEnv(nil))
-		if err == nil || !strings.Contains(err.Error(), "environment_variables."+name) || strings.Contains(err.Error(), "SECRET") {
-			t.Errorf("%s: %q: err = %v, want one naming the variable only", name, value, err)
-		}
+		err := checkBodyWith(t, "environment_variables:\n  "+name+": "+value+"\n", dbEnv(nil))
+		wantNamed(t, name+": "+value, err, "environment_variables."+name)
 	}
 	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "Http_Proxy"} {
 		for _, value := range []string{"", "null", "~"} {
@@ -661,18 +629,12 @@ func TestCheckProxyConfigRefusesNullAndLoaderVariables(t *testing.T) {
 // environment wt reads for LiteLLM refuses: httpx would send a loopback
 // backend's requests through it.
 func TestCheckProxyConfigRefusesProxyVariables(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte("model_list: []\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeConfig(t, "model_list: []\n")
 	if err := CheckProxyConfig(path, dbEnv(map[string]string{"HTTP_PROXY": "", "NO_PROXY": "localhost"})); err != nil {
 		t.Errorf("an empty proxy variable refused: %v", err)
 	}
 	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "Http_Proxy", "All_Proxy"} {
-		err := CheckProxyConfig(path, dbEnv(map[string]string{name: "http://SECRET:1"}))
-		if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "SECRET") {
-			t.Errorf("%s: err = %v, want one naming the variable only", name, err)
-		}
+		wantNamed(t, name, CheckProxyConfig(path, dbEnv(map[string]string{name: "http://SECRET:1"})), name)
 	}
 }
 

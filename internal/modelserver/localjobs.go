@@ -2,7 +2,6 @@ package modelserver
 
 import (
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 
@@ -167,11 +166,7 @@ func (s *Server) logWithheld(id, reason string) {
 	if seen {
 		return
 	}
-	l := s.o.ErrorLog
-	if l == nil {
-		l = log.Default()
-	}
-	l.Printf("job %s, reason withheld from a local-only token: %q", id, reason)
+	s.errorLog().Printf("job %s, reason withheld from a local-only token: %q", id, reason)
 }
 
 // residentVisible reports whether a model named in a job's lists may be shown.

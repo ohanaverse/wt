@@ -27,6 +27,28 @@ func keyServer(t *testing.T, key *string, err *error, out *syncBuffer) *Server {
 	return s
 }
 
+// polledKeyServer is a Server to be served whose every local key check answers
+// "local-key" with the next error sent on the channel.
+func polledKeyServer(t *testing.T) (*Server, chan<- error) {
+	t.Helper()
+	results := make(chan error)
+	s, err := NewServer(Options{
+		Listen: "127.0.0.1:0", Token: testToken, IdleGrace: time.Hour, ErrorLog: log.New(&syncBuffer{}, "", 0),
+		LocalKey: func(ctx context.Context) (string, error) {
+			select {
+			case e := <-results:
+				return "local-key", e
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		},
+	}, (&fakeLife{}).deps(serverCfg()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, results
+}
+
 func wantKey(t *testing.T, s *Server, want string) {
 	t.Helper()
 	if key, ok := s.localKey(); key != want || ok != (want != "") {
@@ -236,21 +258,7 @@ func TestLocalKeyQuietWithoutLocalTokens(t *testing.T) {
 // TestLocalKeyIsPolled pins that serving checks the key at the start and then
 // on the period, so a change is seen without a restart.
 func TestLocalKeyIsPolled(t *testing.T) {
-	results := make(chan error)
-	s, err := NewServer(Options{
-		Listen: "127.0.0.1:0", Token: testToken, IdleGrace: time.Hour, ErrorLog: log.New(&syncBuffer{}, "", 0),
-		LocalKey: func(ctx context.Context) (string, error) {
-			select {
-			case e := <-results:
-				return "local-key", e
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		},
-	}, (&fakeLife{}).deps(serverCfg()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, results := polledKeyServer(t)
 	if s.localKeyEvery != time.Minute {
 		t.Errorf("the key is checked every %s, want 1m", s.localKeyEvery)
 	}
@@ -275,21 +283,7 @@ func TestLocalKeyIsPolled(t *testing.T) {
 // is repeated well before the period: a proxy that was still starting would
 // otherwise have every local-only request refused for a whole period.
 func TestLocalKeyIsRetriedSoonAfterAFailure(t *testing.T) {
-	results := make(chan error)
-	s, err := NewServer(Options{
-		Listen: "127.0.0.1:0", Token: testToken, IdleGrace: time.Hour, ErrorLog: log.New(&syncBuffer{}, "", 0),
-		LocalKey: func(ctx context.Context) (string, error) {
-			select {
-			case e := <-results:
-				return "local-key", e
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		},
-	}, (&fakeLife{}).deps(serverCfg()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, results := polledKeyServer(t)
 	if s.localKeyRetry != 5*time.Second {
 		t.Errorf("a failed check is retried after %s, want 5s", s.localKeyRetry)
 	}

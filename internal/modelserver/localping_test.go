@@ -48,12 +48,9 @@ func pingServer(t *testing.T, p *fakeProxy, keyErr *error, mut func(*Options, *D
 
 func pingAs(t *testing.T, ts *httptest.Server, token string) (modelapi.Ping, string) {
 	t.Helper()
-	st, b := callAuth(t, ts, "GET", "/control/v1/ping", "", "Bearer "+token)
 	var p modelapi.Ping
-	if err := json.Unmarshal(b, &p); err != nil || st != 200 {
-		t.Fatalf("ping = %d %s (%v)", st, b, err)
-	}
-	return p, string(b)
+	raw := getAs(t, ts, "/control/v1/ping", "Bearer "+token, &p)
+	return p, raw
 }
 
 // TestPingReportsLocalProtections pins that the ping lists a protection of a

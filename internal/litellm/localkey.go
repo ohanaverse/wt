@@ -99,17 +99,17 @@ func (c *AdminClient) CheckLocalKey(ctx context.Context, key string) error {
 	var resp struct {
 		Info *struct {
 			Metadata  map[string]any `json:"metadata"`
-			Blocked   *bool          `json:"blocked"`
+			Blocked   bool           `json:"blocked"`
 			Expires   *string        `json:"expires"`
 			Status    *string        `json:"status"`
 			DeletedAt *string        `json:"deleted_at"`
-			TeamID    *string        `json:"team_id"`
-			ProjectID *string        `json:"project_id"`
+			TeamID    string         `json:"team_id"`
+			ProjectID string         `json:"project_id"`
 
-			Aliases        any     `json:"aliases"`
-			RouterSettings any     `json:"router_settings"`
-			Policies       any     `json:"policies"`
-			OrganizationID *string `json:"organization_id"`
+			Aliases        any    `json:"aliases"`
+			RouterSettings any    `json:"router_settings"`
+			Policies       any    `json:"policies"`
+			OrganizationID string `json:"organization_id"`
 		} `json:"info"`
 	}
 	if json.Unmarshal(body, &resp) != nil || resp.Info == nil {
@@ -119,31 +119,34 @@ func (c *AdminClient) CheckLocalKey(ctx context.Context, key string) error {
 	if store, ok := info.Metadata[storePromptsKey].(bool); !ok || store {
 		return fmt.Errorf("litellm: check local key: its metadata does not set %s to false", storePromptsKey)
 	}
-	if (info.TeamID != nil && *info.TeamID != "") || (info.ProjectID != nil && *info.ProjectID != "") {
+	if info.TeamID != "" || info.ProjectID != "" {
 		return errors.New("litellm: check local key: it is in a team or project, whose settings apply to it")
 	}
-	if info.OrganizationID != nil && *info.OrganizationID != "" {
+	if info.OrganizationID != "" {
 		return errors.New("litellm: check local key: it has an organization_id, whose settings apply to it")
 	}
 	// A new key has {} for the two objects and [] for policies.
-	for name, v := range map[string]any{"aliases": info.Aliases, "router_settings": info.RouterSettings} {
-		if object, ok := v.(map[string]any); v != nil && (!ok || len(object) > 0) {
-			return fmt.Errorf("litellm: check local key: it sets %s", name)
+	// In a fixed order: the server logs a refusal again when its reason changes.
+	for _, object := range []struct {
+		name string
+		v    any
+	}{{"aliases", info.Aliases}, {"router_settings", info.RouterSettings}} {
+		if m, ok := object.v.(map[string]any); object.v != nil && (!ok || len(m) > 0) {
+			return fmt.Errorf("litellm: check local key: it sets %s", object.name)
 		}
 	}
-	if list, ok := info.Policies.([]any); info.Policies != nil && (!ok || len(list) > 0) {
+	if !noList(info.Policies) {
 		return errors.New("litellm: check local key: it sets policies")
 	}
 	for _, name := range []string{"logging", "guardrails", "policies"} {
-		v := info.Metadata[name]
-		if list, ok := v.([]any); v != nil && (!ok || len(list) > 0) {
+		if !noList(info.Metadata[name]) {
 			return fmt.Errorf("litellm: check local key: its metadata sets %s", name)
 		}
 	}
 	if info.Metadata["disable_fallbacks"] == false {
 		return errors.New("litellm: check local key: its metadata turns fallbacks back on")
 	}
-	if info.Blocked != nil && *info.Blocked {
+	if info.Blocked {
 		return errors.New("litellm: check local key: it is blocked")
 	}
 	// A deleted key is still answered, from the proxy's archive.
@@ -160,6 +163,13 @@ func (c *AdminClient) CheckLocalKey(ctx context.Context, key string) error {
 		}
 	}
 	return nil
+}
+
+// noList reports whether v, a decoded JSON value, is absent, null or an empty
+// list.
+func noList(v any) bool {
+	list, ok := v.([]any)
+	return v == nil || (ok && len(list) == 0)
 }
 
 // parseKeyTime reads a key's timestamp; one with no zone is UTC, as the proxy

@@ -119,20 +119,29 @@ func runLocalKeyCreate(ctx context.Context, out io.Writer, replace bool) error {
 	return nil
 }
 
+// checkedLocalKey loads the stored local key and checks it with the proxy
+// through admin. The key is "" on every error.
+func checkedLocalKey(ctx context.Context, admin *litellm.AdminClient) (string, error) {
+	key, err := config.LocalProxyKey()
+	if err != nil {
+		return "", err
+	}
+	if key == "" {
+		return "", errors.New("there is no local key — run 'wt-model litellm local-key create'")
+	}
+	if err := admin.CheckLocalKey(ctx, key); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
 // runLocalKeyStatus checks the stored local key against the proxy.
 func runLocalKeyStatus(ctx context.Context, out io.Writer) error {
 	admin, err := localKeyAdmin()
 	if err != nil {
 		return err
 	}
-	key, err := config.LocalProxyKey()
-	if err != nil {
-		return err
-	}
-	if key == "" {
-		return errors.New("there is no local key — run 'wt-model litellm local-key create'")
-	}
-	if err := admin.CheckLocalKey(ctx, key); err != nil {
+	if _, err := checkedLocalKey(ctx, admin); err != nil {
 		return err
 	}
 	path, err := config.LocalProxyKeyPath()

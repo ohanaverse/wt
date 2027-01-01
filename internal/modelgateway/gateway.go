@@ -221,10 +221,13 @@ func proxyFailed(w http.ResponseWriter, r *http.Request, _ error) {
 	if r.Context().Err() != nil {
 		return // the client went away; nobody to answer
 	}
+	writeRetryable(w, modelapi.MsgProxyUnavailable, modelapi.CodeProxyUnavailable)
+}
+
+// writeRetryable answers a 503 the client may repeat in a few seconds.
+func writeRetryable(w http.ResponseWriter, message, code string) {
 	w.Header().Set("Retry-After", "5")
-	writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
-		Message: modelapi.MsgProxyUnavailable, Type: modelapi.TypeAPI, Code: modelapi.CodeProxyUnavailable,
-	})
+	writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{Message: message, Type: modelapi.TypeAPI, Code: code})
 }
 
 // authenticated runs the check order of the plan's decision 4. Without

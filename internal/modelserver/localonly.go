@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -70,14 +69,8 @@ func (l localSet) Allowed(id string) bool {
 // is what the control API offers. Offering another one would get it loaded and
 // then answer 404 to every request.
 func (l localSet) Usable(id string) bool {
-	ids, ok := localTargets(l.cfg, id)
-	return ok && !slices.ContainsFunc(ids, func(t string) bool {
-		models := l.models(t)
-		return len(models) == 0 || slices.ContainsFunc(models, func(m config.Model) bool {
-			_, ok := gatewayRoute(l.cfg, m)
-			return !ok
-		})
-	})
+	_, ok := l.routes(id, false)
+	return ok
 }
 
 // mayBeUsable is Usable without a probe, for profiles: a model with no registry
@@ -101,6 +94,12 @@ func gatewayRoute(cfg *config.Config, m config.Model) (litellm.LocalRoute, bool)
 // every one of them is known, served by ollama or omlx at a loopback address:
 // a local-only request leaves this host in no other case.
 func (l localSet) Routes(id string) ([]litellm.LocalRoute, bool) {
+	return l.routes(id, true)
+}
+
+// routes is the walk Usable and Routes share. needDisk also refuses an ollama
+// model the probe did not see on disk.
+func (l localSet) routes(id string, needDisk bool) ([]litellm.LocalRoute, bool) {
 	ids, ok := localTargets(l.cfg, id)
 	if !ok {
 		return nil, false
@@ -113,7 +112,7 @@ func (l localSet) Routes(id string) ([]litellm.LocalRoute, bool) {
 		}
 		for _, m := range models {
 			r, ok := gatewayRoute(l.cfg, m)
-			if !ok || (provider.FamilyOr(m.ProviderID) == "ollama" && !l.onDisk(m)) {
+			if !ok || (needDisk && provider.FamilyOr(m.ProviderID) == "ollama" && !l.onDisk(m)) {
 				return nil, false
 			}
 			out = append(out, r)
@@ -379,8 +378,7 @@ func (p *localPolicy) Allowed(ctx context.Context, id string) (bool, error) {
 // cannot be served at all, for want of a key check or of one of the proxy
 // reads.
 func (s *Server) localProtections(ctx context.Context) []string {
-	d := s.d
-	if s.o.LocalKey == nil || d.Deployments == nil || d.GroupAliases == nil || d.ProxyConfig == nil {
+	if s.o.LocalKey == nil || !s.d.readsProxy() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.pingCheckWait)
@@ -538,7 +536,7 @@ func (p *localPolicy) load(ctx context.Context, r *localRead) {
 	}()
 	d := p.s.d
 	r.snap = d.Inventory(d.Config())
-	if d.Deployments == nil || d.GroupAliases == nil || d.ProxyConfig == nil {
+	if !d.readsProxy() {
 		r.err = errors.New("the LiteLLM proxy pair is not set")
 		return
 	}
@@ -571,11 +569,7 @@ func (p *localPolicy) logRefusal(err error) {
 	if quiet {
 		return
 	}
-	l := p.s.o.ErrorLog
-	if l == nil {
-		l = log.Default()
-	}
-	l.Printf("local-only requests are refused: %v", err)
+	p.s.errorLog().Printf("local-only requests are refused: %v", err)
 }
 
 // countJobs adds delta to the start and stop jobs running and drops the kept

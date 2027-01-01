@@ -76,9 +76,15 @@ const printPayloadEnv = "LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD"
 // way LiteLLM 1.116.0 reads it: LITELLM_LOG=DEBUG in any case
 // (proxy/proxy_server.py), the click flags' DEBUG and DETAILED_DEBUG variables
 // (proxy/proxy_cli.py), litellm_settings.set_verbose, and a router told to log
-// at DEBUG. printPayloadEnv is one too. A null under config.yaml's
-// environment_variables counts: the proxy sets it to "None".
+// at DEBUG. printPayloadEnv is one too. LITELLM_LOG and printPayloadEnv are
+// read from env and from config.yaml's environment_variables. A null there
+// counts only for printPayloadEnv, which the proxy sets to "None"; a null
+// LITELLM_LOG is accepted.
 func checkNoDebug(root *yaml.Node, env ProxyEnv) error {
+	if v := setting(root, "environment_variables.LITELLM_LOG"); v != nil &&
+		(v.Kind != yaml.ScalarNode || strings.EqualFold(strings.TrimSpace(v.Value), "debug") || strings.HasPrefix(v.Value, environRef)) {
+		return errors.New("litellm: config.yaml sets environment_variables.LITELLM_LOG to debug logging, or to a value wt cannot check")
+	}
 	if strings.EqualFold(strings.TrimSpace(env.value("LITELLM_LOG")), "debug") {
 		return fmt.Errorf("litellm: LITELLM_LOG in %s turns debug logging on", env.Source)
 	}
@@ -104,6 +110,19 @@ func checkNoDebug(root *yaml.Node, env ProxyEnv) error {
 	return nil
 }
 
+// setting is the config value at the dotted path under root, nil when it is
+// absent or null.
+func setting(root *yaml.Node, path string) *yaml.Node {
+	v := root
+	for _, key := range strings.Split(path, ".") {
+		v = mapGet(v, key)
+	}
+	if v == nil || isNull(v) {
+		return nil
+	}
+	return v
+}
+
 // offOrNull reports whether a config value is absent, null or false.
 func offOrNull(v *yaml.Node) bool {
 	return v == nil || isNull(v) || (v.Tag == "!!bool" && strings.EqualFold(v.Value, "false"))
@@ -114,11 +133,10 @@ func offOrNull(v *yaml.Node) bool {
 // (llms/ollama/chat/transformation.py), and the MCP semantic tool filter, once
 // enabled, sends the prompt to an embedding model.
 func checkGlobals(root *yaml.Node) error {
-	settings := mapGet(root, "litellm_settings")
-	if v := mapGet(settings, "api_base"); v != nil && !isNull(v) && (v.Kind != yaml.ScalarNode || v.Value != "") {
+	if v := setting(root, "litellm_settings.api_base"); v != nil && (v.Kind != yaml.ScalarNode || v.Value != "") {
 		return errors.New("litellm: config.yaml sets litellm_settings.api_base, which replaces a local model's own address")
 	}
-	if v := mapGet(settings, "mcp_semantic_tool_filter"); v != nil && !isNull(v) {
+	if v := setting(root, "litellm_settings.mcp_semantic_tool_filter"); v != nil {
 		if v.Kind != yaml.MappingNode || !offOrNull(mapGet(v, "enabled")) {
 			return errors.New("litellm: config.yaml enables litellm_settings.mcp_semantic_tool_filter, which sends prompts to an embedding model")
 		}
@@ -139,38 +157,21 @@ var errDatabaseUnknown = errors.New("litellm: the database LiteLLM uses cannot b
 // WT_LITELLM_DATABASE_URL and shell (DatabaseURL) do not count. It does not
 // pick the winner among them: each one named must be local.
 func checkLocalDatabase(root *yaml.Node, env ProxyEnv) error {
-	remote := func(setting string) error {
-		return fmt.Errorf("litellm: %s does not name a database on this Mac", setting)
+	remote := func(where string) error {
+		return fmt.Errorf("litellm: %s does not name a database on this Mac", where)
 	}
-	general := mapGet(root, "general_settings")
 	// A secret manager can answer for any variable.
-	manager := mapGet(general, "key_management_system")
-	managed := manager != nil && !isNull(manager)
+	managed := setting(root, "general_settings.key_management_system") != nil
 	// Without the proxy's environment its variables are not known.
 	readable := !env.ambient && !managed
 	known := false
 
-	n := mapGet(general, "database_url")
-	configured := n != nil && !isNull(n)
+	n := setting(root, "general_settings.database_url")
+	configured := n != nil
 	if configured {
-		if n.Kind != yaml.ScalarNode {
-			return errDatabaseUnknown
-		}
-		v := strings.TrimSpace(n.Value)
-		if strings.HasPrefix(v, environRef) {
-			v = ""
-			if readable {
-				v = strings.TrimSpace(env.value(strings.ReplaceAll(strings.TrimSpace(n.Value), environRef, "")))
-			}
-			if v == "" {
-				return errDatabaseUnknown
-			}
-		}
-		if v != "" {
-			if !localDatabaseURL(v) {
-				return remote("general_settings.database_url")
-			}
-			known = true
+		var err error
+		if known, err = configuredDatabase(n, env, readable); err != nil {
+			return err
 		}
 	}
 	for _, name := range databaseEnvNames {
@@ -219,6 +220,32 @@ func checkLocalDatabase(root *yaml.Node, env ProxyEnv) error {
 		return errDatabaseUnknown
 	}
 	return nil
+}
+
+// configuredDatabase judges general_settings.database_url: known is true when
+// it names a database on this Mac and false when it is blank. readable says
+// whether env can answer for an os.environ/ reference.
+func configuredDatabase(n *yaml.Node, env ProxyEnv, readable bool) (known bool, err error) {
+	if n.Kind != yaml.ScalarNode {
+		return false, errDatabaseUnknown
+	}
+	v := strings.TrimSpace(n.Value)
+	if strings.HasPrefix(v, environRef) {
+		if !readable {
+			return false, errDatabaseUnknown
+		}
+		v = strings.TrimSpace(env.value(strings.ReplaceAll(v, environRef, "")))
+		if v == "" {
+			return false, errDatabaseUnknown
+		}
+	}
+	if v == "" {
+		return false, nil
+	}
+	if !localDatabaseURL(v) {
+		return false, errors.New("litellm: general_settings.database_url does not name a database on this Mac")
+	}
+	return true, nil
 }
 
 // localDatabaseURL reports whether raw is a Postgres url whose every host is

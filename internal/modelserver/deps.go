@@ -90,6 +90,12 @@ type Deps struct {
 	UsageTimeout time.Duration
 }
 
+// readsProxy reports whether all three reads a local-only request is checked
+// with are set.
+func (d Deps) readsProxy() bool {
+	return d.Deployments != nil && d.GroupAliases != nil && d.ProxyConfig != nil
+}
+
 // defaultUsageTimeout bounds the usage endpoint's spend query. It is shorter
 // than a client's per-call timeout (modelping.DefaultTimeout, 10 s, which is
 // also spend's own psql deadline), so a database that hangs past connect is

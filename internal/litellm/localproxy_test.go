@@ -2,8 +2,6 @@ package litellm
 
 import (
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,11 +17,7 @@ func dbEnv(extra map[string]string) ProxyEnv {
 
 func checkBodyWith(t *testing.T, body string, env ProxyEnv) error {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return CheckProxyConfig(path, env)
+	return CheckProxyConfig(writeConfig(t, body), env)
 }
 
 // wantNamed asserts a refusal that names setting and quotes no value.
@@ -136,17 +130,12 @@ func TestCheckProxyConfigDatabase(t *testing.T) {
 	}
 	const local = "postgresql://localhost/db"
 	const remote = "postgresql://SECRET.example.com/db"
-	for name, body := range map[string]string{
-		"os.environ": "general_settings: {database_url: os.environ/MY_DB}\n",
-		"parts":      "model_list: []\n",
-	} {
-		vars := map[string]string{"MY_DB": local}
-		if name == "parts" {
-			vars = map[string]string{"DATABASE_HOST": "localhost:5432", "DATABASE_USERNAME": "u", "DATABASE_NAME": "d"}
-		}
-		if err := checkBodyWith(t, body, env(vars)); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
+	if err := checkBodyWith(t, "general_settings: {database_url: os.environ/MY_DB}\n", env(map[string]string{"MY_DB": local})); err != nil {
+		t.Errorf("os.environ: %v", err)
+	}
+	parts := map[string]string{"DATABASE_HOST": "localhost:5432", "DATABASE_USERNAME": "u", "DATABASE_NAME": "d"}
+	if err := checkBodyWith(t, "model_list: []\n", env(parts)); err != nil {
+		t.Errorf("parts: %v", err)
 	}
 	for _, tc := range []struct {
 		name, body, want string
