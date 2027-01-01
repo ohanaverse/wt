@@ -392,7 +392,7 @@ func TestProceedFromSelectedPathPinnedUninstalledAgentBlocked(t *testing.T) {
 }
 
 // TestAgentPickerWraps pins spec §6 on both of the agent picker's build
-// sites: the flow that builds it from an entry (proceedWithPath's unpinned
+// sites: the flow that builds it from an entry (proceedFromSelectedPath's unpinned
 // branch) and the flow back from the model screen (routeBackToAgent).
 // bubbles' InfiniteScrolling makes the cursor wrap at either edge. Why: the
 // agent/command picker is the same third list in both flows; one site

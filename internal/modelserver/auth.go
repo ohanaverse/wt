@@ -51,13 +51,10 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 // modelgateway's one context key.
 func TokenName(ctx context.Context) string { return modelgateway.TokenName(ctx) }
 
-// adminKey is the request-context key requireToken stores the matched entry's
-// admin grant under. Absent means not admin: a handler that runs without
-// requireToken in front of it is refused by requireAdmin, never allowed.
-type adminKey struct{}
-
 // grantsKey is the request-context key requireToken stores the matched
-// entry's grants under, for the ping to report.
+// entry's grants under. Absent means no grant at all: a handler that runs
+// without requireToken in front of it is refused by requireAdmin, never
+// allowed.
 type grantsKey struct{}
 
 // grantsOf returns the grants of the token that authenticated the request
@@ -70,8 +67,7 @@ func grantsOf(ctx context.Context) modelapi.TokenGrants {
 // isAdmin reports whether the token that authenticated the request holds the
 // admin grant.
 func isAdmin(ctx context.Context) bool {
-	v, _ := ctx.Value(adminKey{}).(bool)
-	return v
+	return grantsOf(ctx).Admin
 }
 
 // requireAdmin wraps a control handler that acts on state shared with other
@@ -108,8 +104,7 @@ func requireToken(src tokenfile.Source, next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, modelapi.CodeUnauthorized, modelapi.MsgUnauthorized)
 			return
 		}
-		ctx := context.WithValue(modelgateway.WithTokenName(r.Context(), e.Name), adminKey{}, e.Admin)
-		ctx = context.WithValue(ctx, grantsKey{}, modelapi.TokenGrants{HeaderMode: e.HeaderMode, Admin: e.Admin, LocalOnly: e.LocalOnly})
+		ctx := context.WithValue(modelgateway.WithTokenName(r.Context(), e.Name), grantsKey{}, modelapi.TokenGrants{HeaderMode: e.HeaderMode, Admin: e.Admin, LocalOnly: e.LocalOnly})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

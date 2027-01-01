@@ -280,12 +280,8 @@ func (h *host) runStopAll(out io.Writer, cfg *config.Config, yes bool) error {
 		if inUse == 0 {
 			q = fmt.Sprintf("running local models may be in use: the running model server's client sessions could not be read%s%s; stop them all?", unreadClause(unread, false), loading)
 		}
-		ok, err := h.confirmStop(q)
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was stopped")
-		}
-		if !ok {
-			return cli.Declined("nothing was stopped")
+		if err := approve(h.confirmStop, q, "--yes", "nothing was stopped"); err != nil {
+			return err
 		}
 	}
 	if err := h.stopCancelled(); err != nil {

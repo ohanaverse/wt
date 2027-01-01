@@ -229,6 +229,33 @@ func (m *model) leave() (tea.Model, tea.Cmd) {
 	return m, tea.Quit
 }
 
+// heldQuit issues the quit that was held for a write (leave), if one was, and
+// says whether it did; cmd is what the quit returned.
+func (m *model) heldQuit() (cmd tea.Cmd, held bool) {
+	if !m.quitPending {
+		return nil, false
+	}
+	m.quitPending = false
+	_, cmd = m.quit()
+	return cmd, true
+}
+
+// registryWritten records that the tab by changed registry.toml: the caller
+// owes a route sync, and the snapshots of the other tabs that read the
+// registry are stale, so each reads again on its next visit (the Models tab's
+// rows carry a model's alias guard; the Aliases tab's snapshot lists the
+// models a target may name).
+func (m *model) registryWritten(by Tab) {
+	m.registryChanged = true
+	if by != TabAliases {
+		m.aliases.asked = false
+	}
+	if by != TabModels {
+		m.models.asked = false
+	}
+	m.slots.asked = false
+}
+
 // refuseHeldQuit calls a quit held for a write off: the write was refused,
 // and the refusal has to be read.
 func (m *model) refuseHeldQuit() {

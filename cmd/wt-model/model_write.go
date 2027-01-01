@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"github.com/ohanaverse/wt/internal/catalog"
-	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/litellm"
 	"github.com/ohanaverse/wt/internal/localmodels"
@@ -288,17 +287,8 @@ func (h *host) runModelEdit(ctx context.Context, out, errOut io.Writer, rec serv
 	shrinks, _ := modeladmin.RegistryWindowShrinks(id, f.ContextWindow)
 	if len(shrinks) > 0 && !acceptSmaller {
 		sentences := modeladmin.ModelShrinkSentences(shrinks, h.clientSessions(ctx, errOut, rec, nil)(), func(s string) string { return s })
-		ok, err := h.confirmRemove(modeladmin.ModelShrinkQuestion(id, sentences, "Change it anyway?"))
-		if errors.Is(err, cli.ErrNoTerminal) {
-			for _, s := range sentences {
-				fmt.Fprintf(errOut, "wt-model: note: %s\n", s)
-			}
-		}
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--accept-smaller-window", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
+		if err := h.approveShrink(errOut, modeladmin.ModelShrinkQuestion(id, sentences, "Change it anyway?"), sentences); err != nil {
+			return err
 		}
 	}
 	var guard func(*config.Config) error
@@ -399,12 +389,8 @@ func (h *host) runModelRm(out, errOut io.Writer, cfg *config.Config, ids []strin
 		}
 	}
 	if !yes {
-		ok, err := h.confirmRemove(fmt.Sprintf("Remove %d model(s) from the registry (%s)? Weights are not deleted.", len(ids), strings.Join(ids, ", ")))
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was removed")
-		}
-		if !ok {
-			return cli.Declined("nothing was removed")
+		if err := approve(h.confirmRemove, fmt.Sprintf("Remove %d model(s) from the registry (%s)? Weights are not deleted.", len(ids), strings.Join(ids, ", ")), "--yes", "nothing was removed"); err != nil {
+			return err
 		}
 	}
 	if err := modeladmin.Remove(ids); err != nil {

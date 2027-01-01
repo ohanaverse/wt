@@ -57,7 +57,7 @@ func Resolve(store Store, agent string, cfg *config.Config, m config.Model) Reso
 	var out ResolvedProfile
 	for _, t := range matches {
 		p := t.p
-		out.Sources = append(out.Sources, fmt.Sprintf("%s=%s", p.Match, matchValue(p)))
+		out.Sources = append(out.Sources, fmt.Sprintf("%s=%s", p.Match, p.MatchField()))
 		for k, v := range p.Env {
 			if out.Env == nil {
 				out.Env = map[string]string{}
@@ -134,15 +134,27 @@ func providerID(m config.Model) string {
 	return ""
 }
 
-func matchValue(p Profile) string {
+// MatchField is the value of p's own match tier, "" for an unknown tier.
+func (p Profile) MatchField() string {
 	switch p.Match {
 	case "location":
 		return p.Location
 	case "provider":
 		return p.Provider
-	default:
+	case "model":
 		return p.Model
 	}
+	return ""
+}
+
+// MatchText is p's match condition in words, as the profile lists and the
+// editor show it.
+func (p Profile) MatchText() string {
+	switch p.Match {
+	case "location", "provider", "model":
+		return p.Match + "=" + p.MatchField()
+	}
+	return fmt.Sprintf("match=%q (invalid)", p.Match)
 }
 
 func substitute(s string, m config.Model) string {

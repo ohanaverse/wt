@@ -17,23 +17,11 @@ import (
 // routes, and so are the alias ids that would have a row after the sync
 // (#596); a listing that fails leaves both out.
 func DesiredIDs(cfg *config.Config, local []config.Model, o Options) ([]string, error) {
-	o.Recheck = nil
-	f, err := Open(o.path())
+	f, db, dbRows, plan, _, err := openPlan(cfg, local, &o)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkRegistryPairing(o); err != nil {
-		return nil, err
-	}
-	if err := f.checkModelList(); err != nil {
-		return nil, err
-	}
-	// With Options.Admin the database's wt rows are routes too (#598): they
-	// count for the plan and are listed beside config.yaml's.
-	db, dbRows := readOnlyDB(o, f)
 	defer db.close()
-	o.subscription = gateSubscription(cfg, f, o, db)
-	plan, _ := planSyncWithDB(cfg, f, local, o, dbRows)
 	var ids []string
 	held := f.RoutedIDs()
 	for _, r := range dbRows {

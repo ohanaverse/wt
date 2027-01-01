@@ -108,6 +108,29 @@ func (m *cleanupListModel) footer() string {
 	return strings.Join(lines, "\n")
 }
 
+// rowOffers are the row actions that would start on a row now.
+type rowOffers struct{ remove, origin, rescue, restore bool }
+
+// offered reads the predicates the row-key handlers read (cleanupLocked,
+// originTarget, rescue.Offered, rootmove.Offered, the wired RemoveFuncs, the
+// fill in flight), for the footer and the detail screen's action list.
+func (m cleanupListModel) offered(row cleanup.Row) rowOffers {
+	// No removal while the fill is in flight: the removal funcs are built
+	// from the filled snapshot only, so the keys are absent exactly when
+	// their handlers would refuse (nil-RemoveFuncs rule).
+	filling := m.filling()
+	canRemove := !filling && m.rm.Off == "" && m.rm.Preview != nil
+	target, has := m.originTarget(row)
+	rescuable, _ := rescue.Offered(row)
+	restorable, _ := rootmove.Offered(row)
+	return rowOffers{
+		remove:  canRemove && !cleanupLocked(row),
+		origin:  canRemove && has && !cleanupLocked(target),
+		rescue:  rescuable && !filling && m.rm.Rescue != nil,
+		restore: restorable && !filling && m.rm.RestoreRoot != nil,
+	}
+}
+
 // keyHint is one entry of the worktree screens' footer: the key as the
 // handlers see it, the wording shown when there is room (long) and the
 // shorter wording for a narrow terminal (short).
@@ -115,9 +138,8 @@ type keyHint struct{ key, long, short string }
 
 // rowKeys are the keys that work on the highlighted row right now, in display
 // order: movement, the screen's own keys, the row keys, then F and q. It
-// reads the same predicates the handlers read (cleanupLocked, originTarget,
-// rescue.Offered, rootmove.Offered, the wired RemoveFuncs), so a key is
-// listed exactly when its handler would not refuse it; TestRowKeysMatchTheHandlers
+// reads the same predicates the handlers read (offered, cleanupLocked), so a
+// key is listed exactly when its handler would not refuse it; TestRowKeysMatchTheHandlers
 // holds the two together. The `/` input, while open, owns every printable
 // key, so it shows only what it answers to; a query kept with the input
 // closed lists esc, which clears it then and no other time (with no query,
@@ -163,11 +185,8 @@ func (m *cleanupListModel) rowKeys() []keyHint {
 		// included, the fill in flight too: it only reads (an action it lists
 		// is still refused while the fill has not landed).
 		out = append(out, keyHint{"i", "i details", "i"})
-		// No removal while the fill is in flight: the removal funcs are
-		// built from the filled snapshot only, so the keys are absent
-		// exactly when their handlers would refuse (nil-RemoveFuncs rule).
-		removal := !filling && m.rm.Off == "" && m.rm.Preview != nil
-		if removal && !it.locked {
+		offers := m.offered(row)
+		if offers.remove {
 			// The branch toggle is seeded only for a worktree row
 			// (startRowAction), so `d +branch` is its long form; elsewhere d
 			// is x, the branch being the row itself.
@@ -177,13 +196,13 @@ func (m *cleanupListModel) rowKeys() []keyHint {
 			}
 			out = append(out, keyHint{"x", "x remove", "x"}, keyHint{"d", dLong, "d"})
 		}
-		if target, has := m.originTarget(row); removal && has && !cleanupLocked(target) {
+		if offers.origin {
 			out = append(out, keyHint{"o", "o delete origin", "o"})
 		}
-		if ok, _ := rescue.Offered(row); ok && !filling && m.rm.Rescue != nil {
+		if offers.rescue {
 			out = append(out, keyHint{"r", "r rescue", "r"})
 		}
-		if ok, _ := rootmove.Offered(row); ok && !filling && m.rm.RestoreRoot != nil {
+		if offers.restore {
 			out = append(out, keyHint{"R", "R restore root", "R restore"})
 		}
 	}

@@ -155,20 +155,19 @@ func jsonScalarAt(doc map[string]any, path string) (string, bool) {
 }
 
 // waitReady waits for family's spawned server to be ready to serve model.
-// A ReadyModelsList family waits exactly as waitForModel always has (its
-// timing and errors unchanged). Any other kind polls readyNow every
+// It polls readyNow every
 // pollInterval: nil once ready; "serve process exited during model load"
 // the moment sp has exited; a server whose port is still closed while its
 // process lives is loading, not failed, and is waited for; a ready answer
 // naming another model, or none when the spec reads one, is not ready; at timeout an error naming the family
-// (and the other model, when one was seen); a ctx error as itself.
+// (and the other model, when one was seen), except that a ReadyModelsList
+// family's names modelsURL and model; a ctx error as itself. A keyed request
+// the server refuses ends the wait at once (readyNow's *KeyRefusedError),
+// since no amount of polling changes that answer.
 func (e *env) waitReady(ctx context.Context, family string, sp procWatch, bin, modelsURL, model, key string, timeout time.Duration) error {
 	spec, ok := processSpecFor(family)
 	if !ok {
 		return &UnsupportedError{ProviderID: family}
-	}
-	if spec.Ready.Kind == provider.ReadyModelsList {
-		return e.waitForModel(ctx, modelsURL, model, sp, key, timeout)
 	}
 	deadline := time.Now().Add(timeout)
 	// other is the model a ready instance named when it was not model: a
@@ -208,6 +207,9 @@ func (e *env) waitReady(ctx context.Context, family string, sp procWatch, bin, m
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if spec.Ready.Kind == provider.ReadyModelsList {
+		return fmt.Errorf("timed out waiting for %s to serve %s", modelsURL, model)
 	}
 	if other != "" {
 		return fmt.Errorf("timed out waiting for %s to be ready to serve %s: %s reports an instance serving %s, not %s", family, model, family, other, model)

@@ -10,7 +10,6 @@ import (
 	"os"
 
 	"github.com/charmbracelet/x/term"
-	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/modelsetup"
 	"github.com/ohanaverse/wt/internal/servestate"
@@ -85,12 +84,8 @@ func (h *host) runServicePlan(cmd *cobra.Command, rec servestate.Store, run serv
 				}
 			}
 		}
-		ok, err := h.confirmChange(plan.Question)
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
+		if err := approve(h.confirmChange, plan.Question, "--yes", "nothing was changed"); err != nil {
+			return err
 		}
 	}
 

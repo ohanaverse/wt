@@ -17,30 +17,7 @@ import (
 
 	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/config"
-	"github.com/ohanaverse/wt/internal/localmodels"
 )
-
-// smokeRunningSnapshot is the live-probe answer that makes the fixture's
-// ollama model a running row.
-func smokeRunningSnapshot() localmodels.Snapshot {
-	return localmodels.Snapshot{
-		Providers: map[string]localmodels.Status{"ollama": localmodels.StatusOK},
-		Entries: []localmodels.Entry{
-			{ProviderID: "ollama", Artifact: "qwen3.8:27b-mlx", ModelID: "ollama/qwen3.8:27b-mlx", ModelName: "qwen3.8:27b-mlx", Registered: true, Running: true, ArtifactKnown: true},
-		},
-	}
-}
-
-// findModel returns the fixture's registry model for id, failing the test
-// when the fixture lacks it.
-func findModel(t *testing.T, cfg *config.Config, id string) config.Model {
-	t.Helper()
-	idx := config.IndexModelByID(cfg.Models, id)
-	if idx < 0 {
-		t.Fatalf("fixture missing model %q", id)
-	}
-	return cfg.Models[idx]
-}
 
 // TestRunRowStatus pins how RunRow classifies a finished row from the
 // agent's outcome alone: exit code, captured output and start error against

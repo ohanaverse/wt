@@ -62,19 +62,6 @@ func stubModelSetupChild(t *testing.T, effect func(), err error) *[]string {
 	return paths
 }
 
-// appendModelServer appends a [model-server] table to the rig's config.toml.
-func appendModelServer(t *testing.T, home, body string) {
-	t.Helper()
-	p := filepath.Join(home, ".config", "agent-wt", "config.toml")
-	old, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, append(old, []byte("\n[model-server]\n"+body)...), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestGateOpensTheModeTabOnATerminal pins the first-run gate: an unset
 // mode on a terminal opens wt config on the Mode tab, and once the
 // editor stored native the launch proceeds natively (one agent run). Why: a

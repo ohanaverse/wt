@@ -1078,7 +1078,7 @@ func TestEnsureSettingsSkipsAnAliasedOrMergedRouterSettings(t *testing.T) {
 	}
 }
 
-// The skip reasons cancelOnDisconnectSkipped and routerSettingsSkipped give,
+// The skip reasons blockSkipped gives,
 // and the exact warning lines settingsWarnings builds from them.
 const (
 	whyAlias = "is a YAML alias"
@@ -1114,8 +1114,8 @@ type sharedShape struct{ body, why string }
 // sharedShapes places block (a flow mapping, or any YAML value) under key in
 // every layout EnsureSettings does not write through: a whole-value alias, a
 // root merge key, and a root merge key given as a list. Each shape's why is a
-// literal copy of the reason routerSettingsSkipped and cancelOnDisconnectSkipped
-// give (whyAlias, whyMerge), so a change to one of those reasons must be made
+// literal copy of the reason blockSkipped
+// gives (whyAlias, whyMerge), so a change to one of those reasons must be made
 // in both places too.
 func sharedShapes(key, block string) map[string]sharedShape {
 	return map[string]sharedShape{
@@ -1648,7 +1648,7 @@ func TestEnsureSettingsDoesNotWriteOverAnOptOutAnAliasedListSupplies(t *testing.
 // source's value, mergedGet reads the first's null as absent, and wt used to
 // write a default beside the merges, which an explicit key beats, destroying
 // the user's opt-out. Now nothing is written, store_model_in_db included
-// (cancelOnDisconnectSkipped guards both), and the database-routes warning
+// (blockSkipped guards both), and the database-routes warning
 // says wt cannot tell which way the proxy resolves the block.
 func TestEnsureSettingsNeverWritesOverAValueASecondMergeSupplies(t *testing.T) {
 	t.Run("router_settings", func(t *testing.T) {

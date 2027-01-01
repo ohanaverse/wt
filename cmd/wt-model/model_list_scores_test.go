@@ -167,7 +167,7 @@ func TestModelListLoadsScoresAgainstTheLoadedCatalog(t *testing.T) {
 }
 
 // TestRealScoresLoadReportsTheScoringWarnings pins ruling R9: a [scoring]
-// value the config reader refuses is one note on stderr (config.ScoringFile
+// value the config reader refuses is one note on stderr (config.ScoringSettings
 // drops it and uses the default path), and a config.toml that does not parse
 // is a value-free note that falls back to the default path, never a failure.
 // [scoring] is read on every call, so an edit shows on the next listing.

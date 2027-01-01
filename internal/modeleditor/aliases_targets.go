@@ -463,7 +463,6 @@ func pricedDetail(r modeladmin.TargetReview, now time.Time) []string {
 // given up, the hints name the alias (targetsHintLine).
 func (m *model) targetsFrames() []tuilayout.ListFrame {
 	status := m.aliasesStatus()
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	parts := m.targetsDetail(m.aliasesNow())
 	// detail is the parts kept at cut, and whether the alias line (the one
 	// part of drop 0) is among them.
@@ -477,32 +476,14 @@ func (m *model) targetsFrames() []tuilayout.ListFrame {
 		return lines, named
 	}
 	build := func(spaced bool, detail []string, named, withHints bool) tuilayout.ListFrame {
-		return func(listView string) string {
-			gap := "\n"
-			if spaced {
-				gap = "\n\n"
-			}
-			out := m.tabBar(TabAliases) + gap
-			if status != "" {
-				out += status + gap
-			}
-			out += listView
-			if len(detail) > 0 {
-				out += "\n" + dim.Render(strings.Join(detail, "\n"))
-			}
-			if withHints {
-				out += "\n" + dim.Render(m.targetsHintLine(named))
-			}
-			return out
+		hint := ""
+		if withHints {
+			hint = m.targetsHintLine(named)
 		}
+		return m.tableFrame(TabAliases, spaced, status, "", detail, "", hint)
 	}
 	all, named := detail(0)
-	var frames []tuilayout.ListFrame
-	for _, f := range []tuilayout.ListFrame{build(true, all, named, true), build(false, all, named, true)} {
-		if m.height <= 0 || m.height-(lipgloss.Height(f(""))-1) >= aliasesTableMin {
-			frames = append(frames, f)
-		}
-	}
+	frames := m.roomyFrames(aliasesTableMin, build(true, all, named, true), build(false, all, named, true))
 	// One part fewer at a time; the last of these has no detail at all.
 	maxDrop := 0
 	for _, p := range parts {
@@ -550,14 +531,7 @@ func (m *model) targetsView() string {
 	if m.width <= 0 || m.height <= 0 || al.tg.cols == nil {
 		return m.tabBar(TabAliases)
 	}
-	view := tuilayout.DrawnFrame(&al.tg.list, m.height, m.targetsFrames()...)(al.tg.list.View())
-	status := m.aliasesStatus()
-	if status == "" || lipgloss.Height(view) <= m.height {
-		return view
-	}
-	// A status taller than the screen has it to itself, as on the list.
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(m.tabBar(TabAliases), status, editorkit.FitHints(m.width, targetsHints), m.width, m.height, dim)
+	return m.drawTable(TabAliases, &al.tg.list, m.targetsFrames(), m.aliasesStatus(), targetsHints)
 }
 
 // updateTargets handles a message while the targets screen shows. While a
@@ -720,7 +694,7 @@ func (m *model) targetPromptRender() (view string, alone bool) {
 	al := &m.aliases
 	p := al.prompt
 	width := max(m.width, 1)
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	title, help := "Add a target to "+visible(al.targetsID), "model[:order]; no order joins the last group"
 	if p.move {
 		title, help = "Move "+visible(p.model)+" to order", "a whole number from 1"

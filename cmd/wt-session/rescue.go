@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/rescue"
 	"github.com/spf13/cobra"
 )
@@ -122,11 +124,7 @@ func executeRescue(cmd *cobra.Command, a *app, f rescueFlags, target string) err
 	in := cleanupInputs(a.hooks, cwd, !f.noFetch && !f.dryRun, nil, "wt-rescue")
 	snap, err := cleanup.Gather(cleanup.Git{Dir: cwd}, in)
 	if err != nil {
-		repo := snap.Repo
-		if repo == "" {
-			repo = cwd
-		}
-		return rescueFail(out, f, repo, 1, err)
+		return rescueFail(out, f, cmp.Or(snap.Repo, cwd), 1, err)
 	}
 	report := cleanup.Classify(snap, cleanup.Options{Now: removeNow(), MinAge: f.minAge})
 	rows, err := resolveRemoveArgs(report, cwd, []string{target})
@@ -180,10 +178,10 @@ func rescueRowReport(answer io.Reader, out, errOut io.Writer, f rescueFlags, sna
 	}
 	if !f.yes {
 		if !rescueTTY(answer, errOut) {
-			return rescueFail(out, f, snap.Repo, 3, errors.New("approval missing: pass --yes (there is no terminal to ask); nothing was created"))
+			return rescueFail(out, f, snap.Repo, 3, cli.ApprovalMissing("--yes", "nothing was created"))
 		}
 		if !promptRescue(errOut, answer, plan) {
-			return rescueFail(out, f, snap.Repo, 3, errors.New("approval missing: declined; nothing was created"))
+			return rescueFail(out, f, snap.Repo, 3, cli.Declined("nothing was created"))
 		}
 	}
 	if f.yes {

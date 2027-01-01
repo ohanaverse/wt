@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/bubbles/list"
 	"github.com/charmbracelet/bubbles/paginator"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/editorkit"
 	"github.com/ohanaverse/wt/internal/modeladmin"
@@ -466,41 +465,20 @@ var aliasesHints = []string{
 // tab bar, the status and the table are never given up by choice.
 func (m *model) aliasesFrames() []tuilayout.ListFrame {
 	status := m.aliasesStatus()
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	warn := ""
 	if m.aliases.routeWarn != "" {
 		warn = editorkit.WrapText(m.aliases.routeWarn, m.width)
 	}
+	hints := editorkit.FitHints(m.width, aliasesHints)
 	build := func(spaced bool, detail []string, warn string, withHints bool) tuilayout.ListFrame {
-		return func(listView string) string {
-			gap := "\n"
-			if spaced {
-				gap = "\n\n"
-			}
-			out := m.tabBar(TabAliases) + gap
-			if status != "" {
-				out += status + gap
-			}
-			out += listView
-			if len(detail) > 0 {
-				out += "\n" + dim.Render(strings.Join(detail, "\n"))
-			}
-			if warn != "" {
-				out += "\n" + dim.Render(warn)
-			}
-			if withHints {
-				out += "\n" + dim.Render(editorkit.FitHints(m.width, aliasesHints))
-			}
-			return out
+		hint := ""
+		if withHints {
+			hint = hints
 		}
+		return m.tableFrame(TabAliases, spaced, status, "", detail, warn, hint)
 	}
 	all, one := m.aliasDetail(false), m.aliasDetail(true)
-	var frames []tuilayout.ListFrame
-	for _, f := range []tuilayout.ListFrame{build(true, all, warn, true), build(false, all, warn, true)} {
-		if m.height <= 0 || m.height-(lipgloss.Height(f(""))-1) >= aliasesTableMin {
-			frames = append(frames, f)
-		}
-	}
+	frames := m.roomyFrames(aliasesTableMin, build(true, all, warn, true), build(false, all, warn, true))
 	return append(frames,
 		build(false, all, "", true),
 		build(false, one, "", true),
@@ -566,14 +544,7 @@ func (m *model) aliasesView() string {
 	if !al.loaded {
 		return m.tabBar(TabAliases) + "\n\n" + "Reading aliases..."
 	}
-	view := tuilayout.DrawnFrame(&al.list, m.height, m.aliasesFrames()...)(al.list.View())
-	status := m.aliasesStatus()
-	if status == "" || lipgloss.Height(view) <= m.height {
-		return view
-	}
-	// A status taller than the screen has it to itself, as on the Models tab.
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(m.tabBar(TabAliases), status, editorkit.FitHints(m.width, aliasesHints), m.width, m.height, dim)
+	return m.drawTable(TabAliases, &al.list, m.aliasesFrames(), m.aliasesStatus(), aliasesHints)
 }
 
 // aliasesPromptHints are the key hints under a y/N question.
@@ -581,7 +552,7 @@ var aliasesPromptHints = []string{"y yes · any other key no", "y · n"}
 
 // aliasPromptView is a question with the screen to itself.
 func (m *model) aliasPromptView(question string, hints []string) string {
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	return tuilayout.MessageAlone(m.tabBar(TabAliases), editorkit.WrapText(question, m.width), editorkit.FitHints(m.width, hints), m.width, m.height, dim)
 }
 
@@ -836,21 +807,15 @@ func (m *model) applyAliasSaved(msg aliasSavedMsg) tea.Cmd {
 		al.phase, al.form, al.targetsID = aliasesList, nil, ""
 	}
 	if msg.changed {
-		m.registryChanged = true
+		m.registryWritten(TabAliases)
 		al.status = "set " + visible(msg.id)
 		if msg.note != "" {
 			al.status += "\n" + visible(msg.note)
 		}
-		// The Models tab's rows are stale now (a model's alias guard): its
-		// next visit reads again.
-		m.models.asked = false
-		m.slots.asked = false
 	} else {
 		al.status = "no change: " + visible(msg.id)
 	}
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	return m.loadAliasesCmd()
@@ -867,13 +832,9 @@ func (m *model) applyAliasRemoved(msg aliasRemovedMsg) tea.Cmd {
 		m.refuseHeldQuit()
 		return m.loadAliasesCmd()
 	}
-	m.registryChanged = true
-	m.models.asked = false
-	m.slots.asked = false
+	m.registryWritten(TabAliases)
 	al.status = "removed " + visible(msg.id)
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	return m.loadAliasesCmd()

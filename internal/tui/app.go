@@ -219,15 +219,6 @@ type model struct {
 	repoRoot  string // cached from rowsLoadedMsg to avoid a second rev-parse
 	listError string // reload error shown above the list when ready
 
-	// fatalErr, when set, is paired with a tea.Quit return so the whole
-	// program exits; Run() below surfaces it as the function's returned
-	// error, matching the non-TUI path's exit-with-message behavior
-	// (cmd/wt-session/main.go's runLaunchPath). Nothing currently sets this
-	// field — enterModelPhase's route-backs return a status, never a
-	// fatal error — but it remains wired into Run() for any future
-	// genuinely-fatal condition.
-	fatalErr error
-
 	// agentErr is what running the launched agent returned (nil for an
 	// exit 0). Run() returns it once the post-exit flow has run, so cmd/wt-session
 	// exits with the agent's status as the non-TUI path does (#412).
@@ -308,7 +299,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // update is Update without the final list fit.
 func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case startStageMsg, startTickMsg, startDoneMsg:
+	case startStageMsg, startDoneMsg:
 		// The case list is exactly the set handleStartMsg handles, so it
 		// always has something to say.
 		return m.handleStartMsg(msg)
@@ -324,11 +315,7 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		if h := m.hold; h != nil && len(msg.ids) > 0 {
 			// Nothing will use the profile's models now, so they leave the
 			// client session (a command, never in Update).
-			ids := msg.ids
-			return m, func() tea.Msg {
-				dropAll(h, ids)
-				return nil
-			}
+			return m, dropAllCmd(h, msg.ids)
 		}
 		return m, nil
 	case catalogLoadedMsg, catalogFailedMsg:
@@ -445,10 +432,10 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 		return m, tea.Quit
 	case tea.KeyMsg:
 		// An in-flight start owns the keyboard: esc/q/ctrl+c cancel and a
-		// further press quits; every other key is ignored (before the picker
-		// wrap-around below, which must not move the cursor mid-start).
+		// further press quits; every other key is ignored (before the list
+		// below gets it, which must not move the cursor mid-start).
 		if m.phase == phaseStarting && m.start != nil {
-			return m.handleStartKey(msg)
+			return m.handleRemoteStartKey(msg)
 		}
 		// And the API path's launch prep, which nothing but esc and ctrl+c
 		// may interrupt.
@@ -488,34 +475,6 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			}
 			m.status = ""
 			return m, nil
-		}
-		// Model picker wrap-around: bubble/list does not wrap by default.
-		// Skip while the filter input is active (or has just been opened,
-		// which resets the cursor to index 0 via GoToStart) so "j"/"k"
-		// typed into a filter query reach the text input instead of being
-		// swallowed as navigation.
-		//
-		// Uses VisibleItems(), not Items(): bubbles/list v1.0.0's
-		// Index()/Select() are visible-item-coordinate once a filter is
-		// applied (FilterApplied, not just Filtering — this guard only
-		// skips Filtering), so the wrap edges must be computed in the
-		// same filtered coordinates the cursor moves in.
-		if m.phase == phaseModel && m.models.FilterState() != list.Filtering {
-			items := m.models.VisibleItems()
-			if len(items) > 1 {
-				switch msg.String() {
-				case "up", "k":
-					if m.models.Index() == 0 {
-						m.models.Select(len(items) - 1)
-						return m, nil
-					}
-				case "down", "j":
-					if m.models.Index() == len(items)-1 {
-						m.models.Select(0)
-						return m, nil
-					}
-				}
-			}
 		}
 		switch msg.String() {
 		case "q":
@@ -604,14 +563,14 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 						m.phase = phaseModel
 						return m, drop
 					case replaceProceedChoice:
-						return m.retryStart(m.replace.item, true, m.replace.others)
+						return m.beginRemoteStart(m.replace.item, true, m.replace.others)
 					case othersKeepChoice:
 						// #412: keep other providers' models; AllowReplace
 						// only for same-family occupants the dialog showed.
-						return m.retryStart(m.replace.item, m.replace.allow, othersPlan{answer: modelapi.OthersDecision{Decided: true}})
+						return m.beginRemoteStart(m.replace.item, m.replace.allow, othersPlan{answer: modelapi.OthersDecision{Decided: true}})
 					case othersStopChoice:
 						// Stop exactly the stoppable models the dialog showed.
-						return m.retryStart(m.replace.item, m.replace.allow, othersPlan{answer: modelapi.OthersDecision{Decided: true, Stop: m.replace.stop}})
+						return m.beginRemoteStart(m.replace.item, m.replace.allow, othersPlan{answer: modelapi.OthersDecision{Decided: true, Stop: m.replace.stop}})
 					}
 				}
 			case phaseNewWorktree:
@@ -690,7 +649,7 @@ func (m model) View() string {
 		if m.width <= 0 || m.height <= 0 {
 			return "start progress (waiting for window size)"
 		}
-		return clip(m.startingView(), m.width)
+		return clip(m.remoteStartingView(), m.width)
 	}
 	if m.phase == phaseLaunching && m.prep != nil {
 		if m.width <= 0 || m.height <= 0 {
@@ -782,12 +741,6 @@ func (m model) commitLaunch(cmd tea.Cmd) (model, tea.Cmd) {
 // (launchGate), not a screen here: the pick proceeds through the flow and the
 // gate speaks when the agent is about to run.
 func (m model) proceedFromSelectedPath() (model, tea.Cmd) {
-	return m.proceedWithPath()
-}
-
-// proceedWithPath is proceedFromSelectedPath: the flow continues to the agent
-// or the model screen.
-func (m model) proceedWithPath() (model, tea.Cmd) {
 	if m.initialAgent != "" {
 		m.agent = m.initialAgent
 		if agents.IsCommand(m.agent) {
@@ -806,13 +759,18 @@ func (m model) proceedWithPath() (model, tea.Cmd) {
 	// Clear any prior status so a stale error from a previous picker
 	// visit doesn't linger on the freshly rendered screen.
 	m.status = ""
+	m.showAgentPicker()
+	return m, nil
+}
+
+// showAgentPicker builds the agent+command list and moves to phaseAgent.
+func (m *model) showAgentPicker() {
 	items := buildAgentList(m.cfg)
 	m.agentList = list.New(items, themes.ListDelegate(m.theme), m.width-2, m.height-2)
 	m.agentList.Title = "Pick an agent or command"
 	m.agentList.SetShowStatusBar(false)
 	m.agentList.InfiniteScrolling = true // the cursor wraps at either edge (spec §6)
 	m.phase = phaseAgent
-	return m, nil
 }
 
 // enterModelPhaseForAgent loads the model server's catalog for m.agent under
@@ -869,12 +827,7 @@ func sayAfterGate(gate func() (bool, error), w io.Writer, line string) func() (b
 func (m model) routeBackToAgent(status string) (model, tea.Cmd) {
 	m.status = status
 	m.pinnedModel = ""
-	items := buildAgentList(m.cfg)
-	m.agentList = list.New(items, themes.ListDelegate(m.theme), m.width-2, m.height-2)
-	m.agentList.Title = "Pick an agent or command"
-	m.agentList.SetShowStatusBar(false)
-	m.agentList.InfiniteScrolling = true // the cursor wraps at either edge (spec §6)
-	m.phase = phaseAgent
+	m.showAgentPicker()
 	return m, nil
 }
 
@@ -989,7 +942,7 @@ func Run(yolo, allowReplace bool, others, agent, pinned, tags, family string, ex
 	// rather than a discarded buffer.
 	// Route output first: it belongs to the launch (or to the launch that
 	// never happened), so it goes above the summary and the survey.
-	flushRouteNotesAfterRun(finalModel, os.Stderr)
+	flushRouteNotesAfterRun(os.Stderr)
 	// The row session's end (RunCleanupList's, one pass and no re-entry):
 	// the `r`/`R` hand-off runs on the real terminal and the session's
 	// removal log prints however the session ended — the results screen's
@@ -1008,7 +961,7 @@ func Run(yolo, allowReplace bool, others, agent, pinned, tags, family string, ex
 }
 
 // runResult is what Run returns once the post-exit flow has run: the
-// program's own error, else the model's fatal error, else the error the
+// program's own error, else the error the
 // launched agent's run returned (an *exec.ExitError for a non-zero exit,
 // which cmd/wt-session turns into wt's own exit status, #412). It is extracted from
 // Run() so it is unit-testable without a real tea.Program/TTY.
@@ -1019,9 +972,6 @@ func runResult(final tea.Model, err error) error {
 	fm, ok := final.(model)
 	if !ok {
 		return nil
-	}
-	if fm.fatalErr != nil {
-		return fm.fatalErr
 	}
 	return fm.agentErr
 }
@@ -1087,7 +1037,7 @@ func finishRowSession(final tea.Model, progErr error) error {
 // said, and from here on lets it write straight to the terminal. It is
 // extracted from Run() so it is unit-testable without a real
 // tea.Program/TTY.
-func flushRouteNotesAfterRun(_ tea.Model, w io.Writer) {
+func flushRouteNotesAfterRun(w io.Writer) {
 	flushRouteNotes(w)
 	clientNotes.release(w)
 }

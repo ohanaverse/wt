@@ -56,12 +56,13 @@ func forDir(dir string, knownDirt *bool) (Target, error) {
 	}
 	t := rootTarget(primary)
 	t.Dir = resolved
-	t.Branch = branchOr(resolved)
-	// The probe takes the raw current branch, never branchOr's "(detached)"
+	branch := worktree.CurrentBranchAt(resolved)
+	t.Branch = sentinelBranch(branch)
+	// The probe takes the raw current branch, never sentinelBranch's "(detached)"
 	// display sentinel: git accepts a branch literally named (detached), and
 	// its upstream state must not reach a detached launch's warnings.
-	t.UpstreamGone = upstreamGone(resolved, worktree.CurrentBranchAt(resolved))
-	_, t.IsRoot = worktree.RootOf(resolved)
+	t.UpstreamGone = upstreamGone(resolved, branch)
+	t.IsRoot = worktree.SameCheckout(resolved, primary)
 	if knownDirt != nil {
 		t.Dirty = *knownDirt
 	} else {
@@ -127,14 +128,10 @@ func ForNew(repoRoot string, plan *worktree.Plan) (Target, error) {
 func rootTarget(primary string) Target {
 	raw := worktree.CurrentBranchAt(primary)
 	def := worktree.DefaultBranch(primary)
-	r := rootclaim.Root{Path: primary, Branch: sentinelBranch(raw), Default: def}
-	return Target{Default: def, RootBranch: r.Branch,
+	branch := sentinelBranch(raw)
+	return Target{Default: def, RootBranch: branch,
 		RootDrift: rootclaim.Drift(rootclaim.Site{Path: primary, Branch: raw}, def),
-		Hint:      rootclaim.Hint(r)}
-}
-
-func branchOr(dir string) string {
-	return sentinelBranch(worktree.CurrentBranchAt(dir))
+		Hint:      rootclaim.Hint(branch, def)}
 }
 
 // sentinelBranch is b as display text: "(detached)" when there is none. For

@@ -56,9 +56,6 @@ func stubRoutes(t *testing.T, res litellm.Result, err error) (*[]routeCall, *byt
 		if !o.NoRestart {
 			t.Error("applyAndReport must always defer ApplyChange's restart and run it asynchronously itself")
 		}
-		if o.ForceRestart {
-			t.Error("ForceRestart would make ApplyChange restart despite NoRestart, putting the bounce back on the caller's path")
-		}
 		var add []string
 		for _, m := range ch.Add {
 			add = append(add, m.ID)
@@ -325,7 +322,7 @@ type ctxKey struct{}
 // regression the async redesign introduced. Every real caller of the route
 // hook cancels its own ctx through a scoped `defer cancel()` the instant its
 // call returns — wt start's startSignalCtx, the TUI start flow's st.cancel,
-// the stop picker's and StopEntries' stopSignalCtx. That was harmless while
+// the stop picker's and StopEntries' signal context. That was harmless while
 // the restart ran synchronously (it finished before the caller returned), but
 // now it fires BEFORE the async restart starts. If the async phase inherited
 // that cancellation, wt would write config.yaml and the proxy would silently

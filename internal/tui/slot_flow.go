@@ -13,7 +13,6 @@ import (
 	"github.com/ohanaverse/wt/internal/catalog"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/config"
-	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/profiles"
 	"github.com/ohanaverse/wt/internal/usage"
 )
@@ -161,7 +160,7 @@ func prepRemoteSlot(ctx context.Context, id int, client ModelClient, hold *clien
 	if err := agents.CheckSlotPassthrough(agent, extraArgs); err != nil {
 		return remoteSlotPreparedMsg{id: id, row: row, err: err}
 	}
-	if err := runGuard(ctx, guard, GuardLaunch{Agent: agent, Slot: true, SlotProfile: &check.Profile}, slotRows(cat.Rows, check)); err != nil {
+	if err := runGuard(ctx, guard, GuardLaunch{Agent: agent, Slot: true, SlotProfile: &check.Profile}, catalog.SlotWireRows(cat.Rows, check)); err != nil {
 		return remoteSlotPreparedMsg{id: id, row: row, err: err}
 	}
 	ids := slotModelIDs(row)
@@ -179,22 +178,6 @@ func prepRemoteSlot(ctx context.Context, id int, client ModelClient, hold *clien
 		note = strings.Join(redirects, "\nwt: note: ")
 	}
 	return remoteSlotPreparedMsg{id: id, row: row, note: note}
-}
-
-// slotRows is the catalog rows of a slot profile's slot models, each once,
-// in FilledOrder: what the pre-launch guard judges for a slot launch.
-func slotRows(rows []modelapi.Row, c profiles.SlotCheck) []modelapi.Row {
-	byID := catalog.WireByID(rows)
-	var out []modelapi.Row
-	seen := map[string]bool{}
-	for _, s := range c.FilledOrder() {
-		id := c.Profile.Slots[s]
-		if r, ok := byID[id]; ok && !seen[id] {
-			seen[id] = true
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // slotModelIDs is the profile's distinct slot model ids, the default slot's
@@ -304,11 +287,7 @@ func (m model) launchRemoteSlot() (model, tea.Cmd) {
 		note := m.startNote
 		m.startNote = ""
 		m.status = withNote(note, "launch failed: "+cleanup.Flatten(err.Error()))
-		h, ids := m.hold, slotModelIDs(row)
-		return m, func() tea.Msg {
-			dropAll(h, ids)
-			return nil
-		}
+		return m, dropAllCmd(m.hold, slotModelIDs(row))
 	}
 	m.startNote = ""
 	queueLaunchNotes(m.agent, cmd, m.extraArgs)

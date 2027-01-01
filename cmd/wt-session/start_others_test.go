@@ -5,35 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/ohanaverse/wt/internal/lifecycle"
-	"github.com/ohanaverse/wt/internal/localmodels"
 )
-
-// othersFixture is the engine's refusal for a start of omlx/qwen3.8 beside
-// three other providers' models: an mtplx server (no figure), an ollama
-// model (9.6 GB loaded) and an mlx_lm_server pairing wt cannot stop.
-func othersFixture() *lifecycle.OccupiedError {
-	return &lifecycle.OccupiedError{Others: []lifecycle.Resident{
-		{Entry: localmodels.Entry{ProviderID: "mtplx", ModelID: "mtplx/qwen3.8-35b", ModelName: "qwen3.8-35b"}, Stoppable: true},
-		{Entry: localmodels.Entry{ProviderID: "ollama", ModelID: "ollama/gemma4:12b", ModelName: "gemma4:12b", LoadedSize: 9_600_000_000}, Stoppable: true},
-		{Entry: localmodels.Entry{ProviderID: "mlx_lm_server", ModelID: "mlx_lm_server/p", ModelName: "p"}},
-	}}
-}
-
-// othersQuestionWant is the question othersFixture asks, with mtplx's one
-// wt session.
-const othersQuestionWant = "starting omlx/qwen3.8 loads it beside models of other providers:\n" +
-	"  mtplx/qwen3.8-35b — memory use unknown (in use by 1 wt session(s))\n" +
-	"  ollama/gemma4:12b — 9.6 GB loaded\n" +
-	"  mlx_lm_server/p — memory use unknown; wt cannot stop it\n" +
-	"stop them first, keep them and start, or cancel? [s/k/N]"
-
-// othersAsk is one question the others prompt was asked.
-type othersAsk struct {
-	question string
-	canStop  bool
-}
 
 // stubOthersMode sets the --others mode for one test.
 func stubOthersMode(t *testing.T, mode string) {

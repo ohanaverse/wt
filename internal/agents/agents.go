@@ -298,7 +298,7 @@ type LaunchInfo struct {
 // ArgSetter drivers their args, build the command from route and append the
 // passthrough args (BuildLaunchCmdGateway's body after the route and the
 // sync).
-func launchWithRoute(d Driver, m config.Model, worktreePath string, yolo bool, route Route, extraArgs []string) (*exec.Cmd, LaunchInfo, error) {
+func launchWithRoute(agent string, d Driver, m config.Model, worktreePath string, yolo bool, route Route, extraArgs []string) (*exec.Cmd, LaunchInfo, error) {
 	var info LaunchInfo
 	// If the driver consumes args itself (e.g. shell), hand them over and
 	// clear the slice so they are not double-appended.
@@ -306,7 +306,7 @@ func launchWithRoute(d Driver, m config.Model, worktreePath string, yolo bool, r
 		as.SetArgs(extraArgs)
 		extraArgs = nil
 	}
-	cmd, lc, err := command(d, m, yolo, route, worktreePath)
+	cmd, lc, err := command(agent, d, m, yolo, route, worktreePath)
 	if err != nil {
 		return nil, info, err
 	}
@@ -326,7 +326,7 @@ func launchWithRoute(d Driver, m config.Model, worktreePath string, yolo bool, r
 // and ANTHROPIC_CUSTOM_HEADERS settled by launchEnv (NODE_EXTRA_CA_CERTS by
 // applyNodeCA), plus the driver's LaunchCmd, so BuildLaunchCmdGateway can report what the
 // driver decided (ModelFallback) alongside the exec.Cmd.
-func command(d Driver, m config.Model, yolo bool, r Route, workdir string) (*exec.Cmd, LaunchCmd, error) {
+func command(agent string, d Driver, m config.Model, yolo bool, r Route, workdir string) (*exec.Cmd, LaunchCmd, error) {
 	lc := d.Build(m, yolo, r)
 	bin, err := exec.LookPath(lc.Bin)
 	if err != nil {
@@ -339,7 +339,7 @@ func command(d Driver, m config.Model, yolo bool, r Route, workdir string) (*exe
 	if err != nil {
 		return nil, lc, err
 	}
-	env, err = applyNodeCA(driverName(d), r, lc.HeaderToken != "", env)
+	env, err = applyNodeCA(agent, r, lc.HeaderToken != "", env)
 	if err != nil {
 		return nil, lc, err
 	}
@@ -347,18 +347,6 @@ func command(d Driver, m config.Model, yolo bool, r Route, workdir string) (*exe
 	cmd.Env = env
 	SetDir(cmd, workdir)
 	return cmd, lc, nil
-}
-
-// driverName is the registered name of a Node driver (claude, pi), whose
-// launches may get NODE_EXTRA_CA_CERTS; "" for every other driver.
-func driverName(d Driver) string {
-	switch d.(type) {
-	case claudeDriver, *claudeDriver:
-		return "claude"
-	case piDriver, *piDriver:
-		return "pi"
-	}
-	return ""
 }
 
 // SetDir makes dir the working directory cmd runs in, PWD included. cmd's

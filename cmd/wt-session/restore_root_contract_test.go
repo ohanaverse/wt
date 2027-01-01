@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ohanaverse/wt/internal/jsonshape"
 	"github.com/ohanaverse/wt/internal/rescue"
 	"github.com/ohanaverse/wt/internal/rootmove"
 )
@@ -52,7 +53,7 @@ func TestRestoreRootFixturesMatchEnvelopeShape(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkJSONShape(t, name, raw, reflect.TypeFor[rootmove.Envelope]())
+		jsonshape.Check(t, name, raw, reflect.TypeFor[rootmove.Envelope]())
 		doc := readJSONFile(t, fx.path).(map[string]any)
 		if errs := checkAgainst(schema, doc, name); len(errs) > 0 {
 			t.Errorf("%s violates the schema:\n%s", name, strings.Join(errs, "\n"))

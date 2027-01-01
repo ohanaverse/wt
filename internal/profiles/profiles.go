@@ -3,7 +3,6 @@ package profiles
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
@@ -82,7 +81,7 @@ type fileSchema struct {
 	Profiles []Profile `toml:"profiles,omitempty"`
 }
 
-// Store is the in-memory result of Load.
+// Store is profiles.toml as ParseStore reads it.
 type Store struct {
 	Enabled  bool
 	Profiles []Profile
@@ -91,20 +90,6 @@ type Store struct {
 // Path returns the profiles.toml location, alongside config.Dir()'s
 // config.toml.
 func Path() string { return filepath.Join(config.Dir(), "profiles.toml") }
-
-// Load reads profiles.toml. A missing file is not an error: it returns
-// Store{Enabled: true} (profiles on, none defined yet), matching
-// config.Load's "empty Config if config.toml does not exist" convention.
-func Load() (Store, error) {
-	data, err := os.ReadFile(Path())
-	if os.IsNotExist(err) {
-		return Store{Enabled: true}, nil
-	}
-	if err != nil {
-		return Store{}, err
-	}
-	return ParseStore(data)
-}
 
 // ParseStore decodes profiles.toml's bytes, wherever they came from (this
 // machine's file, the model server's copy or the session's cache of it).

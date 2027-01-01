@@ -1,11 +1,6 @@
 package rescue
 
-import (
-	"bytes"
-	"encoding/json"
-
-	"github.com/ohanaverse/wt/internal/cleanup"
-)
+import "github.com/ohanaverse/wt/internal/cleanup"
 
 // EnvelopeVersion is the `version` of the rescue result document. Bump it for
 // any change a consumer could trip on; docs/contracts/rescue-result.schema.json
@@ -95,7 +90,7 @@ var Codes = []string{CodeNotWorktree, CodePrimary, CodeNothingToKeep, CodeGatesU
 func EncodeResult(o Outcome, m Meta) ([]byte, error) {
 	e := Envelope{Version: EnvelopeVersion, Repo: m.Repo, DryRun: m.DryRun,
 		Outcome: string(o.Status), Code: o.Code, Reason: cleanup.OneLine(o.Reason), Created: o.Created, BranchKept: o.BranchKept,
-		Completed: sanitised(o.Completed), Warnings: sanitised(o.Plan.Warnings)}
+		Completed: cleanup.OneLines(o.Completed), Warnings: cleanup.OneLines(o.Plan.Warnings)}
 	p := o.Plan
 	if p.Source.Path != "" {
 		e.Source = &SourceJSON{Path: p.Source.Path, Ref: p.Source.Ref, Head: p.Source.Head}
@@ -109,7 +104,7 @@ func EncodeResult(o Outcome, m Meta) ([]byte, error) {
 	if o.Record != nil {
 		e.Record = &RecordJSON{Ref: o.Record.Ref, Commit: o.Record.Commit}
 	}
-	return encode(e)
+	return cleanup.EncodeDocument(e)
 }
 
 // EncodeError is the document for a run that failed before any outcome.
@@ -118,25 +113,6 @@ func EncodeError(m Meta, err error) ([]byte, error) {
 	if err != nil {
 		msg = cleanup.OneLine(err.Error())
 	}
-	return encode(Envelope{Version: EnvelopeVersion, Repo: m.Repo, DryRun: m.DryRun,
+	return cleanup.EncodeDocument(Envelope{Version: EnvelopeVersion, Repo: m.Repo, DryRun: m.DryRun,
 		Completed: []string{}, Warnings: []string{}, Error: &ErrorJSON{Message: msg}})
-}
-
-func sanitised(ss []string) []string {
-	out := make([]string, 0, len(ss))
-	for _, s := range ss {
-		out = append(out, cleanup.OneLine(s))
-	}
-	return out
-}
-
-func encode(e Envelope) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetIndent("", "  ")
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(e); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
 }

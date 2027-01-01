@@ -362,6 +362,44 @@ func LeadingComments(src []byte) map[string]string {
 	return out
 }
 
+// startEntry starts the text a new entry is appended to: src, ending in a
+// newline and one blank line when it is not empty. lines are src's.
+func startEntry(src []byte, lines []line) *strings.Builder {
+	b := &strings.Builder{}
+	b.Write(src)
+	if len(src) > 0 {
+		if !bytes.HasSuffix(src, []byte("\n")) {
+			b.WriteString("\n")
+		}
+		if !isBlank(lines[len(lines)-1]) {
+			b.WriteString("\n")
+		}
+	}
+	return b
+}
+
+// applyLines rebuilds a file from lines: replace[i] stands in for line i,
+// drop[i] leaves it out and insert[i] is written after it. A nil map changes
+// nothing.
+func applyLines(lines []line, replace map[int]string, drop map[int]bool, insert map[int][]string) []byte {
+	var b strings.Builder
+	for i, l := range lines {
+		if r, ok := replace[i]; ok {
+			l = r
+		}
+		if !drop[i] {
+			b.WriteString(l)
+		}
+		if add := insert[i]; len(add) > 0 {
+			if !drop[i] && !strings.HasSuffix(l, "\n") {
+				b.WriteString("\n")
+			}
+			b.WriteString(strings.Join(add, ""))
+		}
+	}
+	return []byte(b.String())
+}
+
 // Add appends p as a new entry, preceded by comment (one "# " line per
 // line of it; "" writes none). Every byte of src is kept; one blank line
 // separates the new entry from what is above it, and the result ends in one
@@ -384,25 +422,8 @@ func Add(src []byte, p profiles.SlotProfile, comment string) ([]byte, error) {
 		}
 	}
 
-	var b strings.Builder
-	b.Write(src)
-	if len(src) > 0 {
-		if !bytes.HasSuffix(src, []byte("\n")) {
-			b.WriteString("\n")
-		}
-		if !isBlank(lines[len(lines)-1]) {
-			b.WriteString("\n")
-		}
-	}
-	if c := strings.TrimRight(comment, "\n"); c != "" {
-		for _, l := range strings.Split(c, "\n") {
-			if l == "" {
-				b.WriteString("#\n")
-			} else {
-				b.WriteString("# " + l + "\n")
-			}
-		}
-	}
+	b := startEntry(src, lines)
+	writeComment(b, comment)
 	b.WriteString("[[profile]]\n")
 	b.WriteString(keyLine("name", p.Name, 7))
 	b.WriteString(keyLine("agent", p.Agent, 7))
@@ -603,22 +624,7 @@ func Set(src []byte, name string, patch Patch) ([]byte, error) {
 		insert[at] = append(insert[at], newTables...)
 	}
 
-	var b strings.Builder
-	for i, l := range lines {
-		if r, ok := replace[i]; ok {
-			l = r
-		}
-		if !drop[i] {
-			b.WriteString(l)
-		}
-		if add := insert[i]; len(add) > 0 {
-			if !drop[i] && !strings.HasSuffix(l, "\n") {
-				b.WriteString("\n")
-			}
-			b.WriteString(strings.Join(add, ""))
-		}
-	}
-	return []byte(b.String()), nil
+	return applyLines(lines, replace, drop, insert), nil
 }
 
 // Remove deletes the one entry named name: the comment block directly above
@@ -722,14 +728,7 @@ func Repoint(src []byte, from, to string) (out []byte, changed []string, err err
 	if len(replace) == 0 {
 		return src, nil, nil
 	}
-	var b strings.Builder
-	for i, l := range lines {
-		if r, ok := replace[i]; ok {
-			l = r
-		}
-		b.WriteString(l)
-	}
-	return []byte(b.String()), changed, nil
+	return applyLines(lines, replace, nil, nil), changed, nil
 }
 
 // mentions reports whether any of lines holds s as a whole quoted string.

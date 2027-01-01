@@ -66,23 +66,6 @@ func TestEnsureForNameRejectsTraversal(t *testing.T) {
 	}
 }
 
-// EnsureForBranch must create a worktree for a brand-new branch in a
-// directory derived from the full name, flattened. This is the picker path
-// for a branch that doesn't exist yet.
-func TestEnsureForBranchNewBranch(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir)
-
-	path, _, err := EnsureForBranch(dir, "feature/x")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(dir, ".worktrees", "feature-x")
-	if path != want {
-		t.Fatalf("path = %q, want %q", path, want)
-	}
-}
-
 // setupRemote creates a bare remote at dir/remote.git, adds it as "origin",
 // and pushes a local branch to it as <remoteBranch>. The local branch is then
 // deleted so only the remote-tracking ref remains. Returns the remote dir.
@@ -252,10 +235,10 @@ func TestEnsureForNameSlashBranch(t *testing.T) {
 	}
 }
 
-// EnsureForBranch must create a worktree for an existing local branch that
+// EnsureForName must create a worktree for an existing local branch that
 // contains slashes in a directory derived from the full name, flattened —
 // the same rule as every other creation path.
-func TestEnsureForBranchLocalWithSlash(t *testing.T) {
+func TestEnsureForNameLocalWithSlash(t *testing.T) {
 	dir := t.TempDir()
 	gitInit(t, dir)
 
@@ -268,7 +251,7 @@ func TestEnsureForBranchLocalWithSlash(t *testing.T) {
 		t.Fatalf("git checkout main: %v\n%s", err, out)
 	}
 
-	path, _, err := EnsureForBranch(dir, "feature/x")
+	path, err := EnsureForName(dir, "feature/x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,8 +262,7 @@ func TestEnsureForBranchLocalWithSlash(t *testing.T) {
 }
 
 // refExists must report true for an existing local branch and false for a
-// missing one. This drives the local-vs-new decision in EnsureForName and
-// EnsureForBranch.
+// missing one. This drives the local-vs-new decision in EnsureForName.
 func TestBranchExists(t *testing.T) {
 	dir := t.TempDir()
 	gitInit(t, dir)
@@ -552,7 +534,7 @@ func TestWorktreeDirNameRejectsOverlongName(t *testing.T) {
 	}
 }
 
-// EnsureForName and EnsureForBranch must surface the too-long error before
+// EnsureForName must surface the too-long error before
 // running git, so the user is told to shorten the branch name and no
 // half-created branch is left behind.
 func TestEnsureRefusesOverlongBranchName(t *testing.T) {
@@ -561,9 +543,6 @@ func TestEnsureRefusesOverlongBranchName(t *testing.T) {
 	name := strings.Repeat("ab/", 100) + "x"
 	if _, err := EnsureForName(dir, name); err == nil || !strings.Contains(err.Error(), "255") {
 		t.Errorf("EnsureForName error = %v, want the 255-byte limit", err)
-	}
-	if _, _, err := EnsureForBranch(dir, name); err == nil || !strings.Contains(err.Error(), "255") {
-		t.Errorf("EnsureForBranch error = %v, want the 255-byte limit", err)
 	}
 	if refExists(dir, "refs/heads/"+name) {
 		t.Error("a branch was created despite the refusal")
@@ -849,43 +828,6 @@ func TestEnsureForNameDefaultBranchForms(t *testing.T) {
 	})
 }
 
-// EnsureForBranch — the picker's bare-branch path — must create the default
-// branch's worktree at .worktrees/<default> when the root checkout has moved
-// to another branch, exactly like any other branch (the old refusal is gone),
-// and a second call must reuse that worktree with no error and the same path.
-func TestEnsureForBranchCreatesDefaultBranchWorktree(t *testing.T) {
-	dir := t.TempDir()
-	gitInit(t, dir)
-	db := setupDefaultRemote(t, dir)
-
-	// Move the primary checkout off the default branch so nothing holds it.
-	cmd := exec.Command("git", "checkout", "-b", "topic")
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git checkout -b topic: %v\n%s", err, out)
-	}
-
-	path, _, err := EnsureForBranch(dir, db)
-	if err != nil {
-		t.Fatalf("EnsureForBranch(%q) = %v, want the default branch's worktree", db, err)
-	}
-	if want := filepath.Join(dir, ".worktrees", db); path != want {
-		t.Fatalf("path = %q, want %q", path, want)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("worktree not created: %v", err)
-	}
-	second, _, err := EnsureForBranch(dir, db)
-	if err != nil {
-		t.Fatalf("second EnsureForBranch(%q) = %v, want a reuse", db, err)
-	}
-	resolvedFirst, _ := filepath.EvalSymlinks(path)
-	resolvedSecond, _ := filepath.EvalSymlinks(second)
-	if resolvedFirst != resolvedSecond {
-		t.Fatalf("second call paths differ: %q vs %q", path, second)
-	}
-}
-
 // EnsureForName must materialize the default branch from a remote form of
 // ANY remote — the fork-workflow shape where it is reachable only as
 // upstream/<default> — landing at .worktrees/<default> like any
@@ -945,75 +887,31 @@ func TestEnsureForNameDefaultBranchAnyRemoteForm(t *testing.T) {
 	}
 }
 
-// EnsureForBranch must keep git's own error when the branch is already
-// checked out elsewhere (the default branch in the primary checkout here):
-// git alone refuses two worktrees on one branch, and its "already used by
-// worktree" message — surfaced verbatim, never wrapped away or replaced by a
-// friendlier refusal — is what tells the user where the branch lives. This is
-// exactly the case the removed default-branch refusal used to shadow.
-func TestEnsureForBranchAlreadyCheckedOutKeepsGitsError(t *testing.T) {
+// Plan.Ensure must keep git's own error when the branch was checked out
+// elsewhere after the plan was read: git alone refuses two worktrees on one
+// branch, and its "already used by worktree" message — surfaced verbatim,
+// never wrapped away or replaced by a friendlier refusal — is what tells the
+// user where the branch lives.
+func TestPlanEnsureAlreadyCheckedOutKeepsGitsError(t *testing.T) {
 	dir := t.TempDir()
 	gitInit(t, dir)
-	db := setupDefaultRemote(t, dir)
+	gitRun(t, dir, "branch", "topic")
 
-	_, _, err := EnsureForBranch(dir, db)
+	p, err := Resolve(dir, "topic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "worktree", "add", filepath.Join(t.TempDir(), "elsewhere"), "topic")
+
+	_, err = p.Ensure()
 	if err == nil {
-		t.Fatalf("EnsureForBranch(%q) = nil error, want git's refusal", db)
+		t.Fatal("Ensure = nil error, want git's refusal")
 	}
 	msg := err.Error()
 	// Git says "is already used by worktree at" since 2.35; older git said
 	// "is already checked out at".
 	if !strings.Contains(msg, "already used by worktree") && !strings.Contains(msg, "already checked out") {
 		t.Fatalf("error = %q, want git's own 'already used by worktree' message", msg)
-	}
-	if strings.Contains(msg, "default branch") {
-		t.Fatalf("error = %q, want no wt-style default-branch refusal in place of git's", msg)
-	}
-}
-
-// EnsureForBranch must report exactly what it made (Created) in each of its
-// cases — a brand-new branch (NewBranch), an existing local branch (checked
-// out as is) — and a reused worktree must report no creation at all. The
-// picker's launch line states "creates branch/worktree" from this and must
-// never claim a creation that did not happen. (Its remote-tracking case is
-// gone with the unreachable remote path, #588; the live tracking creations
-// go through Plan.Ensure, not this one-shot helper.)
-func TestEnsureForBranchDetail(t *testing.T) {
-	cases := []struct {
-		name string
-		arg  string
-		prep func(t *testing.T, dir string)
-		want Created
-	}{
-		{name: "new branch", arg: "feat", want: Created{Branch: "feat", NewBranch: true}},
-		{name: "existing local branch", arg: "topic", want: Created{Branch: "topic"},
-			prep: func(t *testing.T, dir string) {
-				if out, err := runGitCmd(dir, "branch", "topic"); err != nil {
-					t.Fatalf("git branch: %v\n%s", err, out)
-				}
-			}},
-		{name: "reused worktree", arg: "feat", want: Created{Branch: "feat"},
-			prep: func(t *testing.T, dir string) {
-				if _, _, err := EnsureForBranch(dir, "feat"); err != nil {
-					t.Fatal(err)
-				}
-			}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			gitInit(t, dir)
-			if c.prep != nil {
-				c.prep(t, dir)
-			}
-			_, got, err := EnsureForBranch(dir, c.arg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != c.want {
-				t.Errorf("made %+v, want %+v", got, c.want)
-			}
-		})
 	}
 }
 

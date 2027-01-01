@@ -552,9 +552,7 @@ func editModel(id string, fields modeladmin.Fields, approved []modeladmin.AliasS
 func (m *model) applyModelShrinkAsk(msg modelShrinkAskMsg) tea.Cmd {
 	mt := &m.models
 	mt.writing = false
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	if mt.form == nil || mt.phase != modelsForm {
@@ -597,7 +595,7 @@ func (m *model) modelShrinkView() string {
 		return m.tabBar(TabModels)
 	}
 	q := modeladmin.ModelShrinkQuestion(visible(ask.id), modeladmin.ModelShrinkSentences(ask.shrinks, ask.sessions, visible), "Save it anyway? [y/N]")
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	return tuilayout.MessageAlone(m.tabBar(TabModels), editorkit.WrapIndented(q, m.width), editorkit.FitHints(m.width, aliasesPromptHints), m.width, m.height, dim)
 }
 
@@ -688,16 +686,10 @@ func (m *model) applyModelSaved(msg modelSavedMsg) tea.Cmd {
 	// Made printable (visibleLines): the id and the notes are registry text.
 	mt.status = visibleLines(strings.Join(append([]string{verb + msg.id}, msg.notes...), "\n"))
 	mt.phase, mt.form = modelsList, nil
-	m.registryChanged = m.registryChanged || msg.changed
 	if msg.changed {
-		// The Aliases tab's snapshot lacks this model: its next visit reads
-		// again, so a target naming it is judged on the registry as it is.
-		m.aliases.asked = false
-		m.slots.asked = false
+		m.registryWritten(TabModels)
 	}
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	if !msg.changed {
@@ -807,7 +799,7 @@ func (m *model) modelFormLayout() modelFormLayout {
 		l.errBlock = themes.ErrorStyle(m.theme).Render(editorkit.WrapText(f.err, width))
 		l.foot = l.errBlock + "\n"
 	}
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	l.head = m.tabBar(TabModels) + "\n" + editorkit.WrapText(title, width) + "\n"
 	hints := dim.Render(editorkit.FitHints(m.width, modelFormHints))
 	// While the add form's Provider choice is the field being changed, a
@@ -872,7 +864,7 @@ func (m *model) modelFormView() string {
 	f := m.models.form
 	width := max(m.width, 1)
 	l := m.modelFormLayout()
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	if l.errorAlone {
 		return tuilayout.MessageAlone(m.tabBar(TabModels), l.errBlock, modelFormErrorHint, width, m.height, dim)
 	}

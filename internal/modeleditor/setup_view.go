@@ -9,7 +9,6 @@ import (
 	"github.com/ohanaverse/wt/internal/modelmode"
 	"github.com/ohanaverse/wt/internal/modelsetup"
 	"github.com/ohanaverse/wt/internal/modeview"
-	"github.com/ohanaverse/wt/internal/themes"
 	"github.com/ohanaverse/wt/internal/tuilayout"
 	"github.com/ohanaverse/wt/internal/urlrule"
 )
@@ -33,22 +32,21 @@ func (m *model) setupHints() []string {
 	case setupMenu:
 		return m.setupMenuHints()
 	case setupConfirm:
-		if st.prompt == promptGateway {
-			return []string{"y write · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
-		}
-		if st.prompt == promptRotate {
-			return []string{"y rotate · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
-		}
-		if st.prompt == promptRunUnused {
-			return []string{"y run · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
-		}
-		if st.prompt == promptReplaceRemote {
-			return []string{"y continue · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
-		}
 		if st.prompt == promptRemoveAgent {
 			return []string{"y remove · n keep · esc cancel · ctrl+c quit", "y · n · esc · ctrl+c quit"}
 		}
-		return []string{"y apply · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
+		verb := "apply"
+		switch st.prompt {
+		case promptGateway:
+			verb = "write"
+		case promptRotate:
+			verb = "rotate"
+		case promptRunUnused:
+			verb = "run"
+		case promptReplaceRemote:
+			verb = "continue"
+		}
+		return []string{"y " + verb + " · n/esc cancel · ctrl+c quit", "y · n/esc · ctrl+c quit"}
 	}
 	type hint struct{ key, label string }
 	var mode, keys, least []hint
@@ -403,7 +401,7 @@ func (m *model) setupBody(room int) string {
 	if fields := m.setupFieldLines(); len(fields) > 0 {
 		fieldLines = append([]string{""}, fields...)
 	}
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 
 	b := editorkit.Body{Head: head, Groups: groups, Choice: radios, Notes: notes, Fields: fieldLines}
 	return strings.Join(editorkit.FitBody(b, room, statusDropOrder, dim), "\n")
@@ -420,7 +418,7 @@ func (m *model) setupTabView() string {
 	if m.width <= 0 || m.height <= 0 {
 		return bar
 	}
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	switch {
 	case m.setup.phase == setupConfirm:
 		return m.setupPromptView(bar, dim)

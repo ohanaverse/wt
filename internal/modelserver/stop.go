@@ -124,29 +124,12 @@ func stopBlockers(cfg *config.Config, sessions *sessionreg.Registry, en localmod
 	fam := localmodels.Family(en.ProviderID)
 	var users []string
 	for id := range sessions.Live() {
-		if id == en.ModelID || modelFamily(cfg, id) == fam {
+		if id == en.ModelID || localmodels.ModelFamily(cfg, id) == fam {
 			users = append(users, sessions.Users(id)...)
 		}
 	}
 	slices.Sort(users)
 	return slices.Compact(users)
-}
-
-// modelFamily is the local provider family a session's model id belongs to:
-// the registry model's provider when the id is registered (a cloud model has
-// none: ""), else the id's own prefix, since a discovered id is
-// family-prefixed (config.DiscoveredModelID). The same rule as
-// internal/hoststop's stop state (modelFamily).
-func modelFamily(cfg *config.Config, id string) string {
-	if i := config.IndexModelByID(cfg.Models, id); i >= 0 {
-		m := cfg.Models[i]
-		if loc, err := cfg.ResolveLocation(m); err != nil || loc != config.LocationLocal {
-			return ""
-		}
-		return localmodels.Family(m.ProviderID)
-	}
-	prefix, _, _ := strings.Cut(id, "/")
-	return localmodels.Family(prefix)
 }
 
 func inUseMessage(en localmodels.Entry, n int) string {

@@ -72,7 +72,7 @@ func tablePicker(t *testing.T, width, height int) model {
 // given size, with the cursor on the second row.
 func pickerOver(t *testing.T, tbl modelTable, width, height int) model {
 	t.Helper()
-	ml := tableList(tbl, width-2, height-2)
+	ml := newTableList(tbl, themes.Default, width-2, height-2)
 	ml.Select(1)
 	m := model{phase: phaseModel, theme: themes.Default, agent: "claude", tag: "code", models: ml}
 	return resized(t, m, width, height)

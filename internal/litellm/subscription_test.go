@@ -129,7 +129,7 @@ func TestSubscriptionProviderWithBaseURLOrSecretRefused(t *testing.T) {
 				t.Errorf("subscription warnings = %q, want exactly one", ws)
 			}
 			a := config.Alias{ID: "alias/sub", Targets: []config.AliasTarget{{Model: subID, Order: 1}}}
-			rows, skips := DBModelsFromAlias(cfg, a, func(string) bool { return true }, "k")
+			rows, skips := cleanAliasRows(cfg, a, func(string) bool { return true }, "k")
 			if len(rows) != 0 || len(skips) != 1 || !skips[0].Frozen {
 				t.Errorf("alias over it: rows %d, skips %+v; want none and one frozen skip", len(rows), skips)
 			}
@@ -323,11 +323,11 @@ func TestSubscriptionRowsUnroutedWhenModelInfoUnreadable(t *testing.T) {
 func TestAliasOverSubscriptionFollowsItsRoute(t *testing.T) {
 	cfg := subscriptionConfig()
 	a := config.Alias{ID: "alias/sub", Targets: []config.AliasTarget{{Model: subID, Order: 1}}}
-	rows, skips := DBModelsFromAlias(cfg, a, func(string) bool { return false }, "k")
+	rows, skips := cleanAliasRows(cfg, a, func(string) bool { return false }, "k")
 	if len(rows) != 0 || len(skips) != 1 || skips[0].Frozen {
 		t.Fatalf("unrouted target: rows %d skips %+v; want no row and one skip that is not frozen", len(rows), skips)
 	}
-	rows, _ = DBModelsFromAlias(cfg, a, func(id string) bool { return id == subID }, "k")
+	rows, _ = cleanAliasRows(cfg, a, func(id string) bool { return id == subID }, "k")
 	if len(rows) != 1 || rows[0].Params["model"] != "anthropic/"+subID {
 		t.Fatalf("routed target: rows %+v; want one anthropic row", rows)
 	}

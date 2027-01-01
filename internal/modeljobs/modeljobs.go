@@ -88,19 +88,13 @@ func (m *Manager) Submit(kind, model string, run RunFunc) string {
 	return m.submitLocked(kind, model, model, run)
 }
 
-// SubmitOnce is Submit unless a job of the same kind for the same model is
-// queued or running: then it returns that job's id with existed true and run
-// is dropped. The check and the submit are one critical section, so two
-// callers racing for one model get one job. A caller that joins gets the
-// first request's job as it was asked: whatever the first request agreed to
-// (a start's allow_replace or others answer) governs it, and the joining
-// request's own answers are ignored.
-func (m *Manager) SubmitOnce(kind, model string, run RunFunc) (id string, existed bool) {
-	return m.SubmitOnceAs(kind, model, model, func(string) bool { return true }, run)
-}
-
-// SubmitOnceAs is SubmitOnce for a caller that records the name it was asked
-// for (Requested) and joins only a job whose recorded name join accepts. join
+// SubmitOnceAs is Submit unless a job of the same kind for the same model is
+// queued or running and join accepts the name it recorded (Requested): then it
+// returns that job's id with existed true and run is dropped. The check and
+// the submit are one critical section, so two callers racing for one model get
+// one job. A caller that joins gets the first request's job as it was asked:
+// whatever the first request agreed to (a start's allow_replace or others
+// answer) governs it, and the joining request's own answers are ignored. join
 // runs with the manager locked, so it must not call back into it.
 func (m *Manager) SubmitOnceAs(kind, model, requested string, join func(existingRequested string) bool, run RunFunc) (id string, existed bool) {
 	m.mu.Lock()

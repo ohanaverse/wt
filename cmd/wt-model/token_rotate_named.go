@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/modelsetup"
 	"github.com/ohanaverse/wt/internal/servestate"
@@ -38,12 +37,9 @@ func runTokenRotateNamed(ctx context.Context, h *host, rec servestate.Store, out
 	if o.NoRestart {
 		return exitcode.New(1, errors.New("--no-restart does not apply to --name: a named token is replaced without restarting the server"), false)
 	}
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{})
-	dir := namedTokenDir(st)
-	if dir == "" {
-		return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+	env, st, dir, err := h.observeTokenDir(ctx, rec, modelsetup.ServiceObserve{})
+	if err != nil {
+		return err
 	}
 
 	// The old value, for the report and the poll once it is gone; held in
@@ -91,20 +87,14 @@ func runTokenRotateNamed(ctx context.Context, h *host, rec servestate.Store, out
 	}
 	fmt.Fprintf(out, "  sessions     %s\n", revokeSessionsClause(st.Sessions, name))
 	fmt.Fprintln(out, "  restart      not needed: the server reads the directory within a second; a request already streaming finishes, the next one with the old value gets 401")
-	if st.Record.Seen && st.Record.Record.TokenDir == "" {
-		fmt.Fprintln(out, "  note         the running server's record names no token directory: it was started with --token-dir \"\" or by an older build, and will not read this one until it is restarted with this build")
-	}
+	printUnreadDirNote(out, st)
 	if o.DryRun {
 		fmt.Fprintln(out, "  dry run      nothing was changed")
 		return nil
 	}
 	if !o.Yes {
-		ok, err := h.confirmChange("rotate token " + name + ": holders of the old value get 401 on the next request")
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
+		if err := approve(h.confirmChange, "rotate token "+name+": holders of the old value get 401 on the next request", "--yes", "nothing was changed"); err != nil {
+			return err
 		}
 	}
 
@@ -112,7 +102,7 @@ func runTokenRotateNamed(ctx context.Context, h *host, rec servestate.Store, out
 	if err != nil {
 		return exitcode.New(1, err, false)
 	}
-	res, rotErr := tokenfile.Rotate(dir, name, tok, env.Host.Now())
+	res, rotErr := tokenfile.Rotate(dir, name, tok)
 	if rotErr != nil && res.Fingerprint == "" {
 		return exitcode.New(1, scrubToken(scrubToken(rotErr, tok), old), false)
 	}

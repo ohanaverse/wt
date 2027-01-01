@@ -413,14 +413,14 @@ func TestALoadingRowIsAStartRow(t *testing.T) {
 	}
 }
 
-// TestCatalogRowsWithoutInventoryEqualsModelRows pins that CatalogRows with a
-// nil Inventory is exactly catalog.ModelRows (each a catalog.ModelRow, the
+// TestCatalogRowsWithoutInventoryEqualsModelRow pins that CatalogRows with a
+// nil Inventory is exactly catalog.ModelRow over the models, in order (the
 // start CatalogRows refines from an inventory), for cloud, mapped, unmapped,
 // native and local models alike. A drift would make a row with no inventory
 // read disagree with ModelRow about a model's location or whether it can
 // launch. No picker builds rows this way any more (they show the model
-// server's rows); ModelRows is kept for this pin.
-func TestCatalogRowsWithoutInventoryEqualsModelRows(t *testing.T) {
+// server's rows).
+func TestCatalogRowsWithoutInventoryEqualsModelRow(t *testing.T) {
 	cfg := &config.Config{Providers: []config.Provider{
 		{ID: "openrouter", Location: config.LocationCloud, Auth: config.AuthConfig{Type: "api_key"}},
 		{ID: "acme", Location: config.LocationCloud, Auth: config.AuthConfig{Type: "api_key"}},
@@ -433,14 +433,17 @@ func TestCatalogRowsWithoutInventoryEqualsModelRows(t *testing.T) {
 		{ID: "omlx/a", ProviderID: "omlx", ModelName: "a"},
 	}
 	got := CatalogRows(CatalogInput{Config: cfg, Models: models, HideDiscovered: true})
-	want := catalog.ModelRows(cfg, models)
+	want := make([]catalog.Row, len(models))
+	for i, m := range models {
+		want[i] = catalog.ModelRow(cfg, m)
+	}
 	if len(got) != len(want) {
 		t.Fatalf("rows = %d, want %d", len(got), len(want))
 	}
 	for i := range want {
 		if got[i].Model.ID != want[i].Model.ID || got[i].Location != want[i].Location || got[i].Status != want[i].Status ||
 			got[i].Running != want[i].Running || got[i].Unmapped != want[i].Unmapped || got[i].Discovered != want[i].Discovered {
-			t.Errorf("row %d: CatalogRows %+v != ModelRows %+v", i, got[i], want[i])
+			t.Errorf("row %d: CatalogRows %+v != ModelRow %+v", i, got[i], want[i])
 		}
 	}
 }

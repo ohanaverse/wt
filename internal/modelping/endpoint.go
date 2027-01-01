@@ -12,8 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/urlrule"
 )
 
@@ -114,21 +114,7 @@ func Addr(rawURL string) string {
 	return UnparsedAddr
 }
 
-// Clean is s as one printable line: every control and bidi rune is dropped (a
-// tab, newline or carriage return becomes a space) and whitespace runs
-// collapse to one space. The server is a remote party (style guide M11), so
-// every string it sends passes through here before wt shows it. It mirrors
-// cleanup.Flatten, which this package cannot import (cleanup pulls in git);
-// a test in modelserver keeps the two equal.
-func Clean(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r == '\t' || r == '\n' || r == '\r' {
-			return ' '
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			return -1
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
-}
+// Clean is s as one printable line (modelapi.CleanLine). The server is a
+// remote party (style guide M11), so every string it sends passes through here
+// before wt shows it.
+func Clean(s string) string { return modelapi.CleanLine(s) }

@@ -1,64 +1,27 @@
 // Package rootclaim is what both launch paths (cmd/wt-session's plain terminal and the
-// picker) share around internal/sessionclaim: building this session's claim —
-// every launch's on the worktree it runs in (HoldLaunch), a root launch's on
-// the repository's root (the root-claim flavor) — and asking the person what
-// to do when another live session holds it. sessionclaim stays free of git;
-// the git questions are worktree's.
+// picker) share around internal/sessionclaim: building this session's claim on
+// the worktree it runs in (HoldLaunch) and asking the person what to do when
+// another live session holds it. sessionclaim stays free of git; the git
+// questions are worktree's.
 package rootclaim
 
 import (
 	"fmt"
 	"io"
 	"strings"
-
-	"github.com/ohanaverse/wt/internal/sessionclaim"
-	"github.com/ohanaverse/wt/internal/worktree"
 )
 
-// Root is a repository's root (the primary checkout) as a claim needs it.
-type Root struct {
-	Path      string // the primary checkout, symlinks resolved
-	CommonDir string // <git-common-dir>, where wt-sessions lives
-	Branch    string // the branch checked out there, "(detached)" when none
-	Default   string // the repository's default branch from origin/HEAD, "" when unknown
-}
-
-// Lookup reports the repository's root for dir. ok is false when dir is not a
-// repository's root (a linked worktree, a subdirectory, a bare repository, no
-// repository); then nothing else is set. err is a failure to read the common
-// directory, with ok true and Path set so a note can name the root.
-func Lookup(dir string) (r Root, ok bool, err error) {
-	path, ok := worktree.RootOf(dir)
-	if !ok {
-		return Root{}, false, nil
-	}
-	r = Root{Path: path}
-	if r.CommonDir, err = worktree.CommonDirAt(path); err != nil {
-		return r, true, err
-	}
-	if r.Branch = worktree.CurrentBranchAt(path); r.Branch == "" {
-		r.Branch = "(detached)"
-	}
-	r.Default = worktree.DefaultBranch(path)
-	return r, true, nil
-}
-
-// Hint is the one line that points at `wt restore-root` when the root r is on
-// a named branch other than its default, and "" otherwise: on the default, on
-// a detached HEAD (restore-root takes one since #584, but whether it needs
-// --branch NAME is not known here, so the hint stays silent), or when the default is unknown (origin/HEAD unset, a
-// declared limit: restore-root itself would still work there).
-func Hint(r Root) string {
-	if r.Default == "" || r.Branch == "(detached)" || r.Branch == r.Default {
+// Hint is the one line that points at `wt restore-root` when the root is on
+// branch, a named branch other than its default def, and "" otherwise: on the
+// default, on a detached HEAD (branch "(detached)"; restore-root takes one since
+// #584, but whether it needs --branch NAME is not known here, so the hint stays
+// silent), or when the default is unknown (origin/HEAD unset, a declared limit:
+// restore-root itself would still work there).
+func Hint(branch, def string) string {
+	if def == "" || branch == "(detached)" || branch == def {
 		return ""
 	}
-	return "run `wt restore-root` to move it and put the root back on " + r.Default
-}
-
-// Self is this process's claim on r for agent. err is a failure to read this
-// process's start time.
-func (r Root) Self(agent string) (sessionclaim.Claim, error) {
-	return sessionclaim.Self(r.Path, r.Branch, agent)
+	return "run `wt restore-root` to move it and put the root back on " + def
 }
 
 // AskContinue reads one line from in and reports whether to continue: an empty

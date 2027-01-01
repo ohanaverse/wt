@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/ohanaverse/wt/internal/exitcode"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/hoststop"
 )
 
@@ -453,7 +453,7 @@ func TestStopAllSettlesOneHaltsRestartBeforeTheNext(t *testing.T) {
 func liveStopState(t *testing.T, h *host) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	h.stopState = hoststop.ReadStopState
+	h.stopState = func(cfg *config.Config) hoststop.StopState { return hoststop.ReadStopStateSessions(cfg, nil) }
 }
 
 func localProvider(id, baseURL, modelDir string) config.Provider {

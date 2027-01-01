@@ -13,50 +13,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/ohanaverse/wt/internal/modelclient"
+	"github.com/ohanaverse/wt/internal/urlruletest"
 )
 
-// sessionHostileAtURLs is internal/modelclient's hostileAtURLs (a test file
-// there, which this package cannot import): urls that each hold an ASCII '@',
-// the bypasses of every span-cutting design the old model-server tab tried, with
-// distinctive user and password tokens no fixed text holds.
-var sessionHostileAtURLs = []string{
-	"u:SECRETPW@host:8787", "https://u:SECRETPW@host%zz", "https://u:SECRETPW@[::1",
-	"//USERX:PASSX@hq", "///USERX:PASSX@hq", "USERX:p/PASSX@hq", "USERX:p?PASSX@hq",
-	"USERX:p#PASSX@hq", "user9:p/ss9@h1", "user9:p?ss9@h1", "user9:p#ss9@h1",
-	"http:/USERX:PASSX@hq", "http:///USERX:PASSX@hq",
-	"http//USERX:PASSX@hq", "1http://USERX:PASSX@hq", "http:/\\USERX:PASSX@hq",
-	"http:/ /USERX:PASSX@hq",
-	"admin:s3cr://etQ@gpu.example:8787", "admin:hunter2://@gpu.example:8787",
-	"USERX:PASSX://@hq", " USERX:PASSX://@hq", "USERX2:PASSX2://@hq", "uq:p://q@h1",
-	"USERX:PASSX@gpu.example:8787", "https://USERX:PASSX@gpu.example:8787",
-	"https://USERX@gpu.example:8787", "USERX@hostq", "USERX:@hostq", "u:p@[::1]:8787",
-	"USERX:PASSX@[::1]:8787", "http://USERX:PASSX@[::1]:8787/",
-	"@", "@@", "@hostq", "USERX@", "USERX:PASSX@", "@USERX:PASSX",
-	"USERX:PASSX@hostq@other9", "USERX@PASSX@hostq", "a1@b2@c3@d4",
-	"USERX:PASS\tX@hostq", "USERX:PASSX\n@hostq", "USERX\n:PASSX@hostq\n",
-	"USERX:PASSX%40enc@hostq", "USERX%3APASSX@hostq", "http://USERX:PASSX%40w@hostq",
-	"http://USERX:p@PASSX/x@gpu.example", "USERX:p@PASSX/x@gpu.example:8787",
-	"https://USERX@PASSX?q@hostq", "USERX:PASSX@hostq:8787#fr@other9",
-	"http://hostq/path?x=a@b9", "hostq:8787/path?x=USERX@PASSX", "https://hostq:8787/a@b9",
-	"\\\\USERX:PASSX@hostq", "http:\\\\USERX:PASSX@hostq", "smbq:///USERX:PASSX@hostq",
-	"ftp://USERX:PASSX@hostq", "HTTP://USERX:PASSX@HOSTQ", "javascript://USERX:PASSX@hostq",
-	"http://USERX:PASSX@hostq?next=http://vq9:wq9@other9", "http://aq9/bq9://cq9@d19",
-	"aq9@bq9://cq9@d19", "USERX:PASSX@@hostq", "USERX:PASSX@:8787", "USERX:PASSX@/zz9",
-	"http://[USERX:PASSX@::1]:8787", "admin:s3cr://etQ@gpu.example:8787/v1?k=v#f",
-	"USERX:\xff\xfePASSX@hostq", "\xffUSERX@\xfe", "USERX:PASSX@host q",
-	"https://USERX:" + strings.Repeat("LONGPASSX", 400) + "@hostq:8787",
-	"https://USERX:" + "PASSX@" + strings.Repeat("longhostq.", 300) + "example",
-	"http://pw/@h", "SeCrEt://u:p@x", "http://%C3%A9%C3%A9/@x",
-}
-
-// sessionAtURLs is sessionHostileAtURLs plus '@' urls naming the fake
+// sessionAtURLs is urlruletest.ClientHostileAtURLs plus '@' urls naming the fake
 // server f, so a request built from one would reach it.
 func sessionAtURLs(f *fakeModelServer) []string {
 	addr := strings.TrimPrefix(f.URL, "http://")
 	return append([]string{
 		"http://USERX:PASSX@" + addr, "USERX:PASSX@" + addr, "http://USERX@" + addr + "/",
 		"http://" + addr + "/?k=USERX@PASSX", "http://hunter2:@" + addr,
-	}, sessionHostileAtURLs...)
+	}, urlruletest.ClientHostileAtURLs()...)
 }
 
 // atURLFixedTexts are the fixed sentences an '@' url may be replaced by;
@@ -71,12 +38,7 @@ func atURLLeak(raw, out string) string {
 		out = strings.ReplaceAll(out, fixed, "")
 	}
 	lower := strings.ToLower(out)
-	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
-		return strings.ContainsRune(":/?#@\\", r) || r == ' ' || r == '\t' || r == '\n' || r == '\r'
-	}) {
-		if len(tok) < 2 {
-			continue
-		}
+	for _, tok := range urlruletest.CredTokens(raw) {
 		forms := []string{tok}
 		if dec, err := neturl.PathUnescape(tok); err == nil && dec != tok && len(dec) >= 2 {
 			forms = append(forms, dec)
@@ -133,8 +95,8 @@ func atURLSource(t *testing.T, f *fakeModelServer, source, raw string) bool {
 // u:SECRETPW@host:8787 was pinged and its "not reachable" error and
 // --listen hint printed the password.
 func TestNoPieceOfAnAtURLReachesSessionOutput(t *testing.T) {
-	if len(sessionHostileAtURLs) < 40 {
-		t.Fatalf("only %d hostile urls", len(sessionHostileAtURLs))
+	if len(urlruletest.ClientHostileAtURLs()) < 40 {
+		t.Fatalf("only %d hostile urls", len(urlruletest.ClientHostileAtURLs()))
 	}
 	f := newFakeModelServer(t)
 	for _, raw := range sessionAtURLs(f) {

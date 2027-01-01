@@ -1,12 +1,16 @@
 // Package modeview words the model-server mode for a screen: the mode and
 // where it came from, the url, the token file, the server check, the
-// env-override line and the config problems, as editorkit lines. It is one
-// copy of those lines for every editor that shows them, and a session-safe
-// leaf: it reads only modelmode.State and links no admin package.
+// env-override line and the config problems, as editorkit lines, and the
+// plan-and-apply flow's texts (why a write is blocked, the plan to confirm,
+// why there is none, what an apply did). It is one copy of those for every
+// editor that shows them, and a session-safe leaf: it reads only modelmode's
+// types and links no admin package.
 package modeview
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/ohanaverse/wt/internal/editorkit"
@@ -170,4 +174,99 @@ func ProblemLines(st modelmode.State) []editorkit.Line {
 		lines = append(lines, editorkit.Line{Label: label, Text: editorkit.Scrub(p), Tone: editorkit.ToneBad})
 	}
 	return lines
+}
+
+// WriteBlocked is why a write key does nothing now, or "" when it may act:
+// the state not yet read, a config.toml that cannot be written over, or an
+// action still running.
+func WriteBlocked(st modelmode.State, loaded, busy bool) string {
+	switch {
+	case !loaded:
+		return "the model server's state is still being read; nothing was changed"
+	case st.Config.ParseErr != "":
+		return "config.toml at " + st.Config.Path + " does not parse, so nothing is written; fix it, then press r; nothing was changed"
+	case st.Config.TableErr != "":
+		return "[model-server] in " + st.Config.Path + " cannot be read, so nothing is written; fix it, then press r; nothing was changed"
+	case st.Config.RestErr != "":
+		return "config.toml at " + st.Config.Path + " has a key that cannot be read, so nothing is written; fix it, then press r; nothing was changed"
+	case busy:
+		return "wait: the last action is still running; nothing was changed"
+	}
+	return ""
+}
+
+// PlanText is the text the user confirms: the plan's Format, and a note when
+// the plan writes a url (Plan.WritesURL) over a stored one that held an '@'
+// (ConfigState.URLHadCredentials; Observe shows it only as a placeholder),
+// since the url written replaces it and its credentials are gone. Both are
+// data, not wording.
+func PlanText(st modelmode.State, format string, writesURL bool) string {
+	text := editorkit.Scrub(format)
+	if st.Config.URLHadCredentials && writesURL {
+		text += "the stored url's credentials are not kept: it contained an @, and the url above replaces it\n"
+	}
+	return text
+}
+
+// PlanError says why there is no plan: a refusal in its own words (each
+// reason already says nothing was changed).
+func PlanError(err error) string {
+	var ref *modelmode.RefusalError
+	if errors.As(err, &ref) {
+		return editorkit.Scrub(ref.Error())
+	}
+	return "no plan: " + editorkit.Scrub(err.Error()) + "; nothing was changed"
+}
+
+// ResultText says what an apply did: the progress lines, then what ran or
+// where it stopped and why, then the warnings. errText words an error the
+// caller knows better; nil, or "" from it, is the error's own scrubbed text.
+func ResultText(res modelmode.Result, progress []string, errText func(error) string) string {
+	var lines []string
+	for _, l := range progress {
+		lines = append(lines, editorkit.Scrub(l))
+	}
+	if res.Failed == nil && res.Err == nil {
+		if len(res.Done) == 0 {
+			lines = append(lines, "applied: nothing needed changing")
+		} else {
+			noun := "steps"
+			if len(res.Done) == 1 {
+				noun = "step"
+			}
+			lines = append(lines, "applied: "+strconv.Itoa(len(res.Done))+" "+noun+" done ("+stepKinds(res.Done)+")")
+		}
+	} else {
+		line := "not applied"
+		if res.Failed != nil {
+			line = "stopped at the " + string(res.Failed.Kind) + " step"
+		}
+		if res.Err != nil {
+			text := ""
+			if errText != nil {
+				text = errText(res.Err)
+			}
+			if text == "" {
+				text = editorkit.Scrub(res.Err.Error())
+			}
+			line += ": " + text
+		}
+		if len(res.Done) > 0 {
+			line += "; done before it: " + stepKinds(res.Done)
+		}
+		lines = append(lines, line+"; nothing after it was changed")
+	}
+	for _, w := range res.Warnings {
+		lines = append(lines, "warning: "+editorkit.Scrub(w))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// stepKinds lists steps by kind, for a status line.
+func stepKinds(steps []modelmode.Step) string {
+	var kinds []string
+	for _, s := range steps {
+		kinds = append(kinds, string(s.Kind))
+	}
+	return strings.Join(kinds, ", ")
 }

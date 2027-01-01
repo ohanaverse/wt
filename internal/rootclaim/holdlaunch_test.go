@@ -7,51 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
-
-// procStart returns pid's start time in epoch seconds — what a claim records
-// (docs/contracts/session-claims.md: equal to the real start within 5 s). A
-// fixture "other session" must read live under that rule, and rootclaim's
-// tests cannot fake sessionclaim's process seams (unexported, and this task
-// adds no exported ones), so the claim names a real child's real start time,
-// read from ps's lstart in the local zone.
-func procStart(t *testing.T, pid int) int64 {
-	t.Helper()
-	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month names for the parse
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ps lstart for %d: %v", pid, err)
-	}
-	start, err := time.ParseInLocation(time.ANSIC, strings.TrimSpace(string(out)), time.Local)
-	if err != nil {
-		t.Fatalf("parse lstart %q: %v", out, err)
-	}
-	return start.Unix()
-}
-
-// holderClaim spawns a short-lived real process and claims path for it under
-// commonDir — a fixture "other session" for HoldLaunch to report (or not),
-// one that reads live under the claim contract's liveness rule. The child and
-// its claim are cleaned up.
-func holderClaim(t *testing.T, commonDir, path, branch, agent string) sessionclaim.Claim {
-	t.Helper()
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	c := sessionclaim.Claim{PID: child.Process.Pid, Started: procStart(t, child.Process.Pid), Path: path, Branch: branch, Agent: agent}
-	release, err := sessionclaim.Hold(commonDir, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	return c
-}
 
 // parseClaim reads one claim file's key=value lines; the format is a
 // cross-repo contract (docs/contracts/session-claims.md).
@@ -119,8 +78,8 @@ func TestHoldLaunchWritesClaimKeyedByWorktreePath(t *testing.T) {
 func TestHoldLaunchReportsOthersOnSamePathOnly(t *testing.T) {
 	root, linked := linkedRepo(t)
 	commonDir := filepath.Join(root, ".git")
-	peer := holderClaim(t, commonDir, linked, "feat", "peer")
-	elsewhere := holderClaim(t, commonDir, root, "main", "peer-elsewhere")
+	peer := claimtest.HolderClaim(t, commonDir, linked, "feat", "peer")
+	elsewhere := claimtest.HolderClaim(t, commonDir, root, "main", "peer-elsewhere")
 	release, others, err := HoldLaunch(linked, "claude")
 	t.Cleanup(release)
 	if err != nil {
@@ -173,8 +132,8 @@ func TestHoldLaunchCountsClaimRecordedUnderSymlinkAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	aliased := filepath.Join(alias, filepath.Base(linked))
-	peer := holderClaim(t, commonDir, aliased, "feat", "peer")
-	holderClaim(t, commonDir, root, "main", "peer-elsewhere")
+	peer := claimtest.HolderClaim(t, commonDir, aliased, "feat", "peer")
+	claimtest.HolderClaim(t, commonDir, root, "main", "peer-elsewhere")
 	release, others, err := HoldLaunch(linked, "claude")
 	t.Cleanup(release)
 	if err != nil {

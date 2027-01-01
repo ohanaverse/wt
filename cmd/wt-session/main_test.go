@@ -1186,9 +1186,13 @@ env = { WT_TEST_TUI_PROFILE_APPLIED = "1" }
 	}
 	t.Cleanup(func() { tuiRun = oldTuiRun })
 
-	store, loadErr := profiles.Load()
-	if loadErr != nil {
-		t.Fatalf("profiles.Load() error = %v", loadErr)
+	data, readErr := os.ReadFile(profiles.Path())
+	if readErr != nil && !os.IsNotExist(readErr) {
+		t.Fatalf("read profiles.toml: %v", readErr)
+	}
+	store, parseErr := profiles.ParseStore(data)
+	if parseErr != nil {
+		t.Fatalf("profiles.ParseStore() error = %v", parseErr)
 	}
 	// The picker's table comes from the model server, so one is configured.
 	a := pointAtFake(t, newFakeModelServer(t), "")

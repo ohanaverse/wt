@@ -28,7 +28,7 @@ func newGateway(t *testing.T, up *httptest.Server) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gw := httptest.NewServer(New(Config{Upstream: u, UpstreamKey: testKey, Token: testToken, AllowPaths: InferencePaths}))
+	gw := httptest.NewServer(New(Config{Upstream: u, UpstreamKey: testKey, Tokens: defaultTokens(testToken), AllowPaths: InferencePaths}))
 	t.Cleanup(gw.Close)
 	return gw
 }
@@ -435,7 +435,7 @@ func TestGatewayEmptyAllowPathsDeniesAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, allow := range [][]string{nil, {}} {
-		gw := httptest.NewServer(New(Config{Upstream: u, UpstreamKey: testKey, Token: testToken, AllowPaths: allow}))
+		gw := httptest.NewServer(New(Config{Upstream: u, UpstreamKey: testKey, Tokens: defaultTokens(testToken), AllowPaths: allow}))
 		for _, p := range []string{"/v1/messages", "/v1/models", "/v1/files"} {
 			wantNotServed(t, do(t, "POST", gw.URL+p, map[string]string{"x-api-key": testToken}), p)
 		}

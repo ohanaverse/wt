@@ -54,7 +54,7 @@ func serverAlias(cfg *config.Config, id string) (config.Alias, bool) {
 // alias with exactly one local target, else id itself (an alias with several
 // local targets, #690, is keyed by its own id: it starts them all, so it
 // joins no single model's start). A start of alias/x and a start of its one
-// target then share one job (modeljobs.SubmitOnce), and Jobs.Pending(target)
+// target then share one job (modeljobs.SubmitOnceAs), and Jobs.Pending(target)
 // is true while either runs, which keeps auto-stop from forgetting the
 // target under the start; pendingStart covers the several-target case.
 func startKey(cfg *config.Config, id string) string {

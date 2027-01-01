@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/catalog"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/config"
@@ -271,9 +270,6 @@ type smokeTarget struct {
 	Row    catalog.Row
 	Agents []string
 }
-
-// Start reports whether the model is idle and must be started before testing.
-func (t smokeTarget) Start() bool { return t.Row.Action() == catalog.ActionStart }
 
 // filterOnlyAgents narrows eligible to the comma-separated --only list,
 // erroring before anything runs if a requested agent isn't eligible for
@@ -616,14 +612,7 @@ func resolveSmokeModelRemote(ctx context.Context, ms *modelSession, cfg *config.
 		case rerr != nil:
 			return smokeTarget{}, nil, nil, remoteExit(modelclient.Still(rerr, smokeStill))
 		case row.Action == modelapi.ActionBlock:
-			reason := row.BlockReason
-			if sub := subscriptionBlockedReason(ctx, ms, []modelapi.Row{row}); sub != "" {
-				reason = sub // decision 2: off and older read the same
-			}
-			if reason == "" {
-				reason = fmt.Sprintf("model %q is blocked", row.ID)
-			}
-			return smokeTarget{}, nil, nil, errors.New(reason)
+			return smokeTarget{}, nil, nil, errors.New(blockedRowReason(ctx, ms, row))
 		}
 		return smokeTarget{}, nil, nil, fmt.Errorf(
 			"model %q cannot be smoke-tested right now (no agent supports it, or its route is not set up — check `wt litellm status` on the model server host)", modelID)
@@ -762,7 +751,7 @@ func runSmokeRemote(cmd *cobra.Command, a *app, args []string, tf smokeToolFlags
 	}()
 
 	runID := smoke.NewRunID()
-	gw := agents.Gateway{Origin: ms.ep.Origin(), Token: ms.ep.Token, CAFile: ms.ep.CAFile}
+	gw := ms.gateway()
 	gwModels := catalog.NonNativeModels(catRows)
 	sctx, stopSignals := smokeSignalCtx()
 	defer stopSignals()

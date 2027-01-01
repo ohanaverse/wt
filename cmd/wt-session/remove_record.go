@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/removal"
 	"github.com/spf13/cobra"
 )
@@ -99,11 +101,7 @@ func executeRemoveRecords(cmd *cobra.Command, f removeFlags, args []string) erro
 	// No default branch only means nothing can be proven merged; a record's
 	// state does not depend on it.
 	if err != nil && !errors.Is(err, cleanup.ErrNoDefaultBranch) {
-		repo := snap.Repo
-		if repo == "" {
-			repo = cwd
-		}
-		return removeFail(out, f, repo, 1, err)
+		return removeFail(out, f, cmp.Or(snap.Repo, cwd), 1, err)
 	}
 	if snap.RecordsErr != "" {
 		return removeFail(out, f, snap.Repo, 1, fmt.Errorf("the rescue records could not be read: %s", snap.RecordsErr))
@@ -125,10 +123,10 @@ func executeRemoveRecords(cmd *cobra.Command, f removeFlags, args []string) erro
 	if runnable > 0 && !f.dryRun && !f.yes {
 		ask, answer := cmd.ErrOrStderr(), cmd.InOrStdin()
 		if !removeTTY(answer, ask) {
-			return removeFail(out, f, snap.Repo, 3, errors.New("approval missing: pass --yes (there is no terminal to ask); nothing was pruned"))
+			return removeFail(out, f, snap.Repo, 3, cli.ApprovalMissing("--yes", "nothing was pruned"))
 		}
 		if !promptRecords(ask, answer, items, runnable) {
-			return removeFail(out, f, snap.Repo, 3, errors.New("approval missing: declined; nothing was pruned"))
+			return removeFail(out, f, snap.Repo, 3, cli.Declined("nothing was pruned"))
 		}
 	}
 

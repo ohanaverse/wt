@@ -161,7 +161,7 @@ Exit codes:
 			// The pair is read as restart reads it (home first, the legacy
 			// [litellm] table its read-only fallback); no registry.
 			pair, perr := config.ResolveProxy()
-			return runLitellmList(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), listJSON, adminFromPair(pair.URL, pair.APIKey), perr)
+			return runLitellmList(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), listJSON, litellm.AdminFromPair(pair.URL, pair.APIKey), perr)
 		},
 	}
 	listC.Flags().BoolVar(&listJSON, "json", false, "print one JSON document (docs/contracts/litellm-cli.sample.json)")
@@ -247,14 +247,6 @@ func (h *host) runLitellmSync(out, errOut io.Writer, cfg *config.Config, asJSON,
 	return litellm.RunSync(out, errOut, cfg, h.probeInventory, h.adminFor(cfg), asJSON, dryRun)
 }
 
-// adminFromPair is the LiteLLM model-API client for the proxy pair (url and
-// master key, as `wt-model litellm set` stores them), or nil when either is
-// empty: then every route stays in config.yaml, as before #598. The key is
-// only ever sent as the Authorization header; nothing prints it.
-func adminFromPair(url, key string) *litellm.AdminClient {
-	return litellm.AdminFromPair(url, key)
-}
-
 // runLitellmStatus is `wt-model litellm status`: the shared status body
 // (config.ShowProxyStatus) — the pair as every reader resolves it, never the
 // key itself, with the fallback note on errOut when the legacy table supplied
@@ -308,7 +300,7 @@ func runLitellmList(ctx context.Context, out, errOut io.Writer, asJSON bool, adm
 	case admin != nil:
 		listed, lerr := admin.RouteList(ctx)
 		if lerr != nil {
-			fmt.Fprintf(errOut, "wt-model: warning: database routes not listed (%s); showing config.yaml only\n", strings.Join(strings.Fields(lerr.Error()), " "))
+			fmt.Fprintf(errOut, "wt-model: warning: database routes not listed (%s); showing config.yaml only\n", oneLineText(lerr.Error()))
 		}
 		for _, r := range listed {
 			rows = append(rows, rowJSON{ID: r.Name, Kind: r.Kind, Managed: true, Store: "db", Target: r.Target, Order: r.Order})

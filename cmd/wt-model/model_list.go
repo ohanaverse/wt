@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -87,10 +86,9 @@ func modelListCmd(h *host) *cobra.Command {
 // realScoresLoad is the host's scoresLoad: the scores file against cat. The
 // path is scores.Path over the home's [scoring] file, and the [scoring] table
 // is read on every call (config.ScoringSettings), so an edit shows on the next
-// listing, as it does on the next request of serve. config.ScoringFile drops
-// the table's warnings; this reads the settings itself so that a value it
-// refused is one note here (ruling R9): a warning, or a config.toml that does
-// not parse (the error is value-free), each prefixed "scores: ", ahead of the
+// listing, as it does on the next request of serve. A value it refused
+// is one note here (ruling R9): a warning, or a config.toml that does not
+// parse (the error is value-free), each prefixed "scores: ", ahead of the
 // file's own notes. Either way the default path takes over, as serve's does.
 func realScoresLoad(cat *identity.Catalog) scores.Result {
 	sh, warns, err := config.ScoringSettings()
@@ -184,13 +182,6 @@ func identityLookup(l identity.Loaded) func(providerID, modelName string) (name,
 	}
 }
 
-// runModelList is runModelListWith with no identity catalog: both identity
-// keys are "" and no note about rows without one is printed. Only tests call
-// it; the command goes through runModelListWith with the host's catalog.
-func runModelList(out, errOut io.Writer, probe func(*config.Config) localmodels.Snapshot, cfg *config.Config, asJSON bool, width int) error {
-	return runModelListWith(out, errOut, probe, cfg, asJSON, width, nil)
-}
-
 // runModelListWith prints the listing for cfg from one round of probe (the
 // host's probeInventory seam) at width (0: no limit). ids maps a row's
 // provider id and model name to its identity (identityLookup); nil means no
@@ -226,9 +217,7 @@ func runModelListWith(out, errOut io.Writer, probe func(*config.Config) localmod
 			}
 			doc.Models = append(doc.Models, jr)
 		}
-		enc := json.NewEncoder(out)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(doc); err != nil {
+		if err := writeIndentedJSON(out, doc); err != nil {
 			return err
 		}
 		noteMalformed(errOut, cfg)

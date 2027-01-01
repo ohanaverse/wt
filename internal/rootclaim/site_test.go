@@ -42,31 +42,22 @@ func TestLocateSiteLinkedWorktree(t *testing.T) {
 	}
 }
 
-// TestLocateSiteRootMatchesLookup checks LocateSite's answer for the root
-// checkout is the one Lookup has always given the launch paths — the same
-// path spelling (git's text and the resolved form name one checkout), the
-// same common directory, the same branch. The one deliberate difference is a
-// detached HEAD: Lookup labels it "(detached)" while Site.Branch is empty,
-// which the drift readers (a later task) read as detached.
-func TestLocateSiteRootMatchesLookup(t *testing.T) {
+// TestLocateSiteRoot checks LocateSite's answer for the root checkout: the
+// root's path, its common directory and its branch, the facts a root claim is
+// keyed and filled by. On a detached HEAD Site.Branch is empty, which the
+// drift readers read as detached.
+func TestLocateSiteRoot(t *testing.T) {
 	root, _ := linkedRepo(t)
+	want := Site{Path: root, CommonDir: filepath.Join(root, ".git"), Branch: "main"}
 	s, err := LocateSite(root)
-	if err != nil {
-		t.Fatalf("LocateSite(root) = %v", err)
-	}
-	r, ok, err := Lookup(root)
-	if err != nil || !ok {
-		t.Fatalf("Lookup(root) = %+v, %v, %v", r, ok, err)
-	}
-	if s.Path != r.Path || s.CommonDir != r.CommonDir || s.Branch != r.Branch {
-		t.Errorf("LocateSite(root) = %+v; want Lookup's path %s, common dir %s, branch %s", s, r.Path, r.CommonDir, r.Branch)
+	if err != nil || s != want {
+		t.Errorf("LocateSite(root) = %+v, %v; want %+v", s, err, want)
 	}
 	if out, err := exec.Command("git", "-C", root, "checkout", "-q", "--detach").CombinedOutput(); err != nil {
 		t.Fatalf("checkout --detach: %v\n%s", err, out)
 	}
 	s, err = LocateSite(root)
-	r, _, _ = Lookup(root)
-	if err != nil || s.Branch != "" || r.Branch != "(detached)" {
-		t.Errorf("detached: Site = %+v, %v; Lookup branch %q; want Site.Branch empty and Lookup (detached)", s, err, r.Branch)
+	if err != nil || s.Branch != "" {
+		t.Errorf("detached: Site = %+v, %v; want Site.Branch empty", s, err)
 	}
 }

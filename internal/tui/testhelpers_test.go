@@ -35,25 +35,7 @@ import (
 func compactModelList(t *testing.T, models []config.Model) list.Model {
 	t.Helper()
 	tbl := buildTable(tableInput{rows: rowsOf(nil, models), usage: newUsageStore()}, "")
-	return tableList(tbl, 78, 22)
-}
-
-// tableList is the production picker's list over tbl at the given size:
-// themes.ListDelegate at ShowDescription=false and Spacing 0, the header as the
-// list title via styleTableTitle, and no status bar.
-func tableList(tbl modelTable, width, height int) list.Model {
-	delegate := themes.ListDelegate(themes.Default)
-	delegate.ShowDescription = false
-	delegate.SetSpacing(0)
-	items := make([]list.Item, len(tbl.items))
-	for i, it := range tbl.items {
-		items[i] = it
-	}
-	ml := list.New(items, delegate, width, height)
-	ml.Title = tbl.header
-	styleTableTitle(&ml, themes.Default)
-	ml.SetShowStatusBar(false)
-	return ml
+	return newTableList(tbl, themes.Default, 78, 22)
 }
 
 // stubUsageStore swaps the newUsageStore seam to a Store rooted at a fresh

@@ -410,35 +410,16 @@ var modelsHints = []string{
 func (m *model) modelsFrames() []tuilayout.ListFrame {
 	id, path := m.modelsDetail()
 	status := m.modelsStatus()
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	hints := editorkit.FitHints(m.width, modelsHints)
 	build := func(spaced bool, detail []string, withHints bool) tuilayout.ListFrame {
-		return func(listView string) string {
-			gap := "\n"
-			if spaced {
-				gap = "\n\n"
-			}
-			out := m.tabBar(TabModels) + gap
-			if status != "" {
-				out += status + gap
-			}
-			out += listView
-			if len(detail) > 0 {
-				out += "\n" + dim.Render(strings.Join(detail, "\n"))
-			}
-			if withHints {
-				out += "\n" + dim.Render(editorkit.FitHints(m.width, modelsHints))
-			}
-			return out
+		hint := ""
+		if withHints {
+			hint = hints
 		}
+		return m.tableFrame(TabModels, spaced, status, "", detail, "", hint)
 	}
 	whole := slices.Concat(id, path)
-	var frames []tuilayout.ListFrame
-	for _, f := range []tuilayout.ListFrame{build(true, whole, true), build(false, whole, true)} {
-		// An empty list view still occupies one line, hence the -1.
-		if m.height <= 0 || m.height-(lipgloss.Height(f(""))-1) >= modelsTableMin {
-			frames = append(frames, f)
-		}
-	}
+	frames := m.roomyFrames(modelsTableMin, build(true, whole, true), build(false, whole, true))
 	frames = append(frames, build(false, id, true))
 	if r, ok := m.selectedModel(); ok && r.Pairing() {
 		short, _ := m.modelsDetailLines(false)
@@ -496,21 +477,7 @@ func (m *model) modelsView() string {
 	if !m.models.loaded {
 		return m.tabBar(TabModels) + "\n\n" + "Probing providers..."
 	}
-	view := tuilayout.DrawnFrame(&m.models.list, m.height, m.modelsFrames()...)(m.models.list.View())
-	status := m.modelsStatus()
-	if status == "" || m.height <= 0 || lipgloss.Height(view) <= m.height {
-		return view
-	}
-	// The status is so long that even the sparest frame is taller than the
-	// terminal (a refusal that ends with the registry's path, at 40x12).
-	// Bubble Tea would drop the view's top lines: the tab bar and the start
-	// of the very status that has to be read. So the status has the screen
-	// to itself, under the tab bar and over the hints, until the next key
-	// takes it down. A status too tall even for that loses lines from its
-	// middle, behind a marker that counts them, never the hints or its end:
-	// the end is the path of the file to fix (tuilayout.MessageAlone).
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(m.tabBar(TabModels), status, editorkit.FitHints(m.width, modelsHints), m.width, m.height, dim)
+	return m.drawTable(TabModels, &m.models.list, m.modelsFrames(), m.modelsStatus(), modelsHints)
 }
 
 // applyModels takes a probe's result: the rows replace the table, with the
@@ -777,7 +744,7 @@ func (m *model) modelsRemoveView() string {
 		}
 	}
 
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	hints := editorkit.FitHints(m.width, modelsHints)
 
 	// If the core message fits with room for the closing sentence and hints,
@@ -807,17 +774,13 @@ func (m *model) applyModelRemoved(msg modelRemovedMsg) tea.Cmd {
 		m.refuseHeldQuit()
 		return m.probeCmd()
 	}
-	m.registryChanged = true
-	m.aliases.asked = false // its snapshot still lists the model
-	m.slots.asked = false   // its next visit reads the registry and the file again
+	m.registryWritten(TabModels)
 	mt.status = "removed " + visible(msg.id)
 	if msg.note != "" {
 		// The path again: the prompt that showed it is gone.
 		mt.status += "; " + visibleLines(msg.note)
 	}
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	return m.probeCmd()

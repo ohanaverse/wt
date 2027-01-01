@@ -882,8 +882,7 @@ reader resolves it — the key is never printed, only masked.
   not a table at all (`scoring = 3`) gets one warning of the same kind. The
   warnings come from `config.ScoringSettings`: `wt-model model list` prints
   each as a `scores:` line on stderr (it reads `[scoring]` on every run, as
-  serve does on every request, so an edit needs no restart). `config.ScoringFile`,
-  the bare path, drops them, so a caller that can print uses the former.
+  serve does on every request, so an edit needs no restart).
   Serve prints nothing but tells sessions: while it ignores the setting, the
   scores status they read carries a fixed, path-free problem sentence (see the
   `scores` object below). `litellm set` and

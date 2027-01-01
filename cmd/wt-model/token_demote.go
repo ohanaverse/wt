@@ -202,12 +202,9 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 	if want.HeaderMode && want.Admin {
 		return exitcode.New(1, errors.New("--header-mode and --admin together keep both grants: there is nothing to demote (undo a demotion with 'wt-model token restore-default'); nothing was changed"), false)
 	}
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
-	dir := namedTokenDir(st)
-	if dir == "" {
-		return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+	env, st, dir, err := h.observeTokenDir(ctx, rec, modelsetup.ServiceObserve{SkipSessions: true})
+	if err != nil {
+		return err
 	}
 	hostPath := filepath.Join(dir, tokenfile.HostName)
 	defaultFile := st.Token.Path
@@ -359,12 +356,8 @@ func runTokenDemoteDefault(ctx context.Context, h *host, rec servestate.Store, o
 		if lose == "" {
 			lose = "nothing more (default is local-only, so it has no header mode)"
 		}
-		ok, err := h.confirmChange("demote default although these still use it and lose " + lose + ": " + strings.Join(where, "; "))
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
+		if err := approve(h.confirmChange, "demote default although these still use it and lose "+lose+": "+strings.Join(where, "; "), "--yes", "nothing was changed"); err != nil {
+			return err
 		}
 	}
 	if _, _, err := tokenfile.ReadDefaultGrants(dir); err != nil {
@@ -427,12 +420,9 @@ func lostGrants(want tokenfile.Grants) string {
 }
 
 func runTokenRestoreDefault(ctx context.Context, h *host, rec servestate.Store, out io.Writer, dry, yes bool) error {
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
-	dir := namedTokenDir(st)
-	if dir == "" {
-		return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+	env, st, dir, err := h.observeTokenDir(ctx, rec, modelsetup.ServiceObserve{SkipSessions: true})
+	if err != nil {
+		return err
 	}
 	cur, present, err := tokenfile.ReadDefaultGrants(dir)
 	if err != nil {
@@ -469,12 +459,8 @@ func runTokenRestoreDefault(ctx context.Context, h *host, rec servestate.Store, 
 		if local {
 			gives = "admin again (it stays local-only, with no header mode)"
 		}
-		ok, err := h.confirmChange("give default (the token file's token, which clients hold) " + gives)
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
+		if err := approve(h.confirmChange, "give default (the token file's token, which clients hold) "+gives, "--yes", "nothing was changed"); err != nil {
+			return err
 		}
 	}
 	if err := tokenfile.WriteDefaultGrants(dir, nil); err != nil {

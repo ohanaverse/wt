@@ -467,9 +467,7 @@ func (m *model) applySlotSaved(msg slotSavedMsg) tea.Cmd {
 	}
 	st.phase, st.form, st.keep = slotsList, nil, msg.keep
 	st.status = m.savedLine(msg.done, msg.backup, msg.path)
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	return m.loadSlotsCmd()

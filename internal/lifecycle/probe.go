@@ -19,7 +19,7 @@ import (
 	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
-// procWatch lets waitForModel notice that a serve process died mid-load.
+// procWatch lets waitReady notice that a serve process died mid-load.
 type procWatch interface {
 	exited() (done bool, err error)
 }
@@ -126,42 +126,6 @@ func (e *env) portClosedWithin(ctx context.Context, url, key string, timeout tim
 		}
 	}
 	return false, ctx.Err()
-}
-
-// waitForModel polls modelsURL until it lists model (lenient name match), the
-// serve process dies (when proc is given), or timeout passes. key, when there
-// is one, goes with each request as a Bearer token; a server that refuses it
-// (401/403) ends the wait at once with a *KeyRefusedError, since no amount of
-// polling changes that answer. With no key a refusal is polled through as
-// before.
-func (e *env) waitForModel(ctx context.Context, modelsURL, model string, proc procWatch, key string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if proc != nil {
-			if done, err := proc.exited(); done {
-				return fmt.Errorf("serve process exited during model load: %v", err)
-			}
-		}
-		ids, ferr := localmodels.FetchModelIDsKeyed(e.probeClient, modelsURL, key)
-		if key != "" && errors.Is(ferr, localmodels.ErrKeyRefused) {
-			return &KeyRefusedError{URL: modelsURL, KeySent: true, Detail: ferr.Error()}
-		}
-		for _, id := range ids {
-			if localmodels.NameMatches(id, model) {
-				return nil
-			}
-		}
-		if err := e.sleep(ctx, e.pollInterval); err != nil {
-			return err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return fmt.Errorf("timed out waiting for %s to serve %s", modelsURL, model)
 }
 
 // warmup forces model into memory: poll healthURL for liveness, then POST a

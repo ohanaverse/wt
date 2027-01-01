@@ -1,11 +1,9 @@
 package servestate
 
 import (
-	"errors"
 	"fmt"
-	"net"
-	"syscall"
 
+	"github.com/ohanaverse/wt/internal/modelmode"
 	"github.com/ohanaverse/wt/internal/modelping"
 	"github.com/ohanaverse/wt/internal/tlsfile"
 )
@@ -33,16 +31,8 @@ func (r Record) Endpoint(token string) (modelping.Endpoint, error) {
 }
 
 // DialAddr is the host:port a host command reaches a server bound to listen
-// at: loopback when its host is unspecified (0.0.0.0, [::]), else listen
-// itself.
-func DialAddr(listen string) string {
-	if host, port, err := net.SplitHostPort(listen); err == nil {
-		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-			return "127.0.0.1:" + port
-		}
-	}
-	return listen
-}
+// at (modelmode.DialAddr).
+func DialAddr(listen string) string { return modelmode.DialAddr(listen) }
 
 // DialURL is the plain-http url of DialAddr.
 func DialURL(listen string) string { return "http://" + DialAddr(listen) }
@@ -50,11 +40,5 @@ func DialURL(listen string) string { return "http://" + DialAddr(listen) }
 // DialURLTLS is the https url of DialAddr.
 func DialURLTLS(listen string) string { return "https://" + DialAddr(listen) }
 
-// PidAlive reports whether pid is a running process (EPERM means alive).
-func PidAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
+// PidAlive reports whether pid is a running process (modelmode.PidAlive).
+func PidAlive(pid int) bool { return modelmode.PidAlive(pid) }

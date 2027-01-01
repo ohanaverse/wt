@@ -54,12 +54,12 @@ func buildRecord(src sgit, p *Plan) (Record, error) {
 		}
 	}
 	msg := "wt rescue record\n\n" + strings.Join([]string{
-		"Wt-Version: 1",
-		"Wt-Source-Path: " + srcPath,
-		"Wt-Source-Ref: " + refName,
-		"Wt-Source-Head: " + p.Source.Head,
-		"Wt-Dest-Branch: " + destBranch,
-		"Wt-Dest-Path: " + p.DestPath,
+		cleanup.TrailerVersion + ": 1",
+		cleanup.TrailerSourcePath + ": " + srcPath,
+		cleanup.TrailerSourceRef + ": " + refName,
+		cleanup.TrailerSourceHead + ": " + p.Source.Head,
+		cleanup.TrailerDestBranch + ": " + destBranch,
+		cleanup.TrailerDestPath + ": " + p.DestPath,
 	}, "\n") + "\n"
 
 	itree, err := dirtsnap.IndexTree(src.dir, src.out, true)
@@ -82,10 +82,10 @@ func buildRecord(src sgit, p *Plan) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if len(w) < 16 {
+	if len(w) < cleanup.RecordIDLen {
 		return Record{}, fmt.Errorf("unexpected commit id %q", w)
 	}
-	return Record{Ref: RecordRefPrefix + w[:16], Commit: w}, nil
+	return Record{Ref: RecordRefPrefix + w[:cleanup.RecordIDLen], Commit: w}, nil
 }
 
 // createRecordRef creates the record's ref, the one ref write of a rescue.

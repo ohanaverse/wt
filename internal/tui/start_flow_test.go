@@ -100,8 +100,8 @@ func TestFlushRouteNotesAfterRunPrintsWhatIsLeft(t *testing.T) {
 	pendingRouteNotes = routeUpdatedLine
 
 	var out bytes.Buffer
-	flushRouteNotesAfterRun(model{}, &out)
-	flushRouteNotesAfterRun(nil, &out) // p.Run() can fail and return no model
+	flushRouteNotesAfterRun(&out)
+	flushRouteNotesAfterRun(&out)
 
 	if out.String() != routeUpdatedLine {
 		t.Fatalf("printed = %q, want the pending line once", out.String())

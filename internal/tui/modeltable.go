@@ -196,55 +196,70 @@ func buildTable(in tableInput, lastID string) modelTable {
 	return renderTable(rows, in.agent, nil, lastID)
 }
 
+// setScoresNote puts the catalog's scores problem on every item, as its mode
+// line's last rung; "" sets nothing.
+func (t modelTable) setScoresNote(note string) {
+	for _, it := range t.items {
+		it.scoresNote = note
+	}
+}
+
 // renderTable formats already-sorted rows. Columns are separated by two
 // spaces and padded to the widest cell (headings included) so the header and
 // every row line up; measured in runes so multi-byte names don't shift them.
 // refs is each row's count of the model server's client sessions (the
 // in-use column).
 func renderTable(rows []tableRow, agent string, refs map[string]int, lastID string) modelTable {
-	cost := make([]string, len(rows))
-	ctx := make([]string, len(rows))
-	fam := make([]string, len(rows))
-	c1, c7, c30 := make([]string, len(rows)), make([]string, len(rows)), make([]string, len(rows))
-	ctxW := len("CTX")
-	famW, idW, costW, w1, w7, w30 := len("FAMILY"), len("MODEL"), len("COST"), len("1D"), len("7D"), len("30D")
-	wS, wT := len("STATUS"), len("TIER")
-	tier := make([]string, len(rows))
-	timePriced, rated := false, false
 	// Every TIER cell right-aligns its display to the widest display in the
 	// table, so the scores line up on the right.
 	scoreW := scoreWidth(rows)
-	for i, r := range rows {
-		fam[i] = r.Model.Family
+	cellsOf := func(r tableRow) []string {
+		fam, loc := r.Model.Family, string(r.Location)
 		if r.Profile != nil {
-			fam[i] = "profile"
+			fam, loc = "profile", r.Profile.Loc
 		}
-		if fam[i] == "" {
-			fam[i] = "-"
+		if fam == "" {
+			fam = "-"
 		}
-		cost[i] = "-"
+		if loc == "" {
+			loc = "-"
+		}
+		cost := "-"
 		if !r.Discovered {
-			cost[i] = costCell(r)
-			timePriced = timePriced || r.timePriced()
+			cost = costCell(r)
 		}
-		// A slot-profile row's cell is "-": its slots' scores are on its
-		// slot line (slotLine). An unrated but scored row shows its display
-		// ("  9"), so the column is kept for it.
-		tier[i] = scoreOf(r).cell(scoreW)
-		rated = rated || tier[i] != "-"
-		wT = maxRunes(wT, tier[i])
-		ctx[i] = ctxCell(r)
-		ctxW = maxRunes(ctxW, ctx[i])
-		c1[i], c7[i], c30[i] = fmt.Sprint(r.counts.OneDay), fmt.Sprint(r.counts.SevenDay), fmt.Sprint(r.counts.ThirtyDay)
-		famW = maxRunes(famW, fam[i])
-		idW = maxRunes(idW, r.Model.ID)
-		costW = maxRunes(costW, cost[i])
-		w1, w7, w30 = maxRunes(w1, c1[i]), maxRunes(w7, c7[i]), maxRunes(w30, c30[i])
-		wS = maxRunes(wS, string(r.Status))
+		return []string{
+			colFamily: fam, colModel: r.Model.ID,
+			// A slot-profile row's cell is "-": its slots' scores are on its
+			// slot line (slotLine). An unrated but scored row shows its display
+			// ("  9"), so the column is kept for it.
+			colTier: scoreOf(r).cell(scoreW), colLoc: loc, colStatus: string(r.Status),
+			colRunning: runningText(r.Row), colCost: cost, colCtx: ctxCell(r),
+			col1D: fmt.Sprint(r.counts.OneDay), col7D: fmt.Sprint(r.counts.SevenDay), col30D: fmt.Sprint(r.counts.ThirtyDay),
+		}
 	}
-	costHead := "COST"
-	if timePriced && len(costLegend) <= costW {
-		costHead = costLegend
+	headings := []string{
+		colFamily: "FAMILY", colModel: "MODEL", colTier: "TIER", colLoc: "LOC", colStatus: "STATUS",
+		colRunning: "RUNNING", colCost: "COST", colCtx: "CTX", col1D: "1D", col7D: "7D", col30D: "30D",
+	}
+	widths := make([]int, len(headings))
+	for c, h := range headings {
+		widths[c] = len(h)
+	}
+	// LOC and RUNNING hold their longest value whatever the rows say.
+	widths[colLoc], widths[colRunning] = 5, 7
+	timePriced, rated := false, false
+	raw := make([][]string, len(rows))
+	for i, r := range rows {
+		raw[i] = cellsOf(r)
+		timePriced = timePriced || !r.Discovered && r.timePriced()
+		rated = rated || raw[i][colTier] != "-"
+		for c, cell := range raw[i] {
+			widths[c] = maxRunes(widths[c], cell)
+		}
+	}
+	if timePriced && len(costLegend) <= widths[colCost] {
+		headings[colCost] = costLegend
 	}
 	dropOrder := colDropOrder
 	if !rated {
@@ -252,33 +267,21 @@ func renderTable(rows []tableRow, agent string, refs map[string]int, lastID stri
 	}
 	// One layout for the header and every row. It starts with every column
 	// shown; whoever sizes the list narrows it (tuilayout.FitTo).
-	cols := tuilayout.NewColumns(
-		[]string{
-			padRunes("FAMILY", famW), padRunes("MODEL", idW), padRunes("TIER", wT), padRunes("LOC", 5), padRunes("STATUS", wS),
-			padRunes("RUNNING", 7), padRunes(costHead, costW), padRunes("CTX", ctxW),
-			padRunes("1D", w1), padRunes("7D", w7), padRunes("30D", w30),
-		},
-		[]int{famW, idW, wT, 5, wS, 7, costW, ctxW, w1, w7, w30},
-		rowPrefixWidth, dropOrder,
-	)
+	pad := func(cells []string) []string {
+		out := make([]string, len(cells))
+		for c, cell := range cells {
+			out[c] = padRunes(cell, widths[c])
+		}
+		return out
+	}
+	cols := tuilayout.NewColumns(pad(headings), widths, rowPrefixWidth, dropOrder)
 	header := cols.Header()
 
 	items := make([]*modelItem, 0, len(rows))
 	for i, r := range rows {
-		loc := string(r.Location)
-		if r.Profile != nil {
-			loc = r.Profile.Loc
-		}
-		if loc == "" {
-			loc = "-"
-		}
 		// The last padded column would leave trailing spaces; Columns.Line
 		// trims them.
-		cells := []string{
-			padRunes(fam[i], famW), padRunes(r.Model.ID, idW), padRunes(tier[i], wT), padRunes(loc, 5), padRunes(string(r.Status), wS),
-			padRunes(runningText(r.Row), 7), padRunes(cost[i], costW), padRunes(ctx[i], ctxW),
-			padRunes(c1[i], w1), padRunes(c7[i], w7), padRunes(c30[i], w30),
-		}
+		cells := pad(raw[i])
 		it := &modelItem{model: r.Model, line: cols.Line(cells), cells: cells, cols: cols, marked: lastID != "" && r.Model.ID == lastID, ref: refs[r.Model.ID], cost: costNote(r), window: windowNote(r), windowShort: windowShortNote(r), tier: scoreOf(r).notes()}
 		switch r.Action() {
 		case catalog.ActionBlock:

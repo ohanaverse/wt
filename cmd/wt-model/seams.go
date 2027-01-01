@@ -43,7 +43,7 @@ type seams struct {
 	// (localmodels.Inventory).
 	probeInventory func(*config.Config) localmodels.Snapshot
 	// adminFor is the LiteLLM model-API client a route write sends local
-	// routes through (litellm.Options.Admin, #598): adminFromPair over the
+	// routes through (litellm.Options.Admin, #598): litellm.AdminFromPair over the
 	// proxy pair cfg's load resolved, nil when either half is empty. testHost
 	// makes it nil, so no test reaches a proxy unless it hands in a fake.
 	adminFor func(*config.Config) *litellm.AdminClient
@@ -286,7 +286,7 @@ func newHost() *host {
 		},
 	}}
 	h.adminFor = func(cfg *config.Config) *litellm.AdminClient {
-		return adminFromPair(cfg.LitellmBaseURL(), cfg.LitellmAPIKey())
+		return litellm.AdminFromPair(cfg.LitellmBaseURL(), cfg.LitellmAPIKey())
 	}
 	h.ProxyEnv = litellm.LoadProxyEnv
 	h.ModelInfo = h.realModelInfo

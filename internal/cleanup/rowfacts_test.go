@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ohanaverse/wt/internal/claimtest"
 )
 
 // TestRowSessionsCountsHolders pins Row.Sessions: one live claim on a
@@ -19,7 +21,7 @@ func TestRowSessionsCountsHolders(t *testing.T) {
 	noGh(t)
 	wt := f.Worktree("topic")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	holderClaim(t, common, wt, "topic", "codex")
+	claimtest.HolderClaim(t, common, wt, "topic", "codex")
 	f.Branch("solo")
 
 	r := Classify(gather(t, f), Options{Now: later()})

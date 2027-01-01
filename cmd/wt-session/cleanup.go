@@ -5,9 +5,9 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
-	"github.com/ohanaverse/wt/internal/exitcode"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/removal"
 	"github.com/ohanaverse/wt/internal/rescue"
 	"github.com/ohanaverse/wt/internal/rootmove"
@@ -183,11 +184,7 @@ func executeCleanup(cmd *cobra.Command, a *app, f cleanupFlags) error {
 		// the filled snapshot — nothing removable from half-read rows.
 		snap, err := cleanupGatherFacts(cleanup.Git{Dir: cwd}, in)
 		if err != nil {
-			repo := snap.Repo
-			if repo == "" {
-				repo = cwd
-			}
-			return cleanupFail(out, f.json, repo, err)
+			return cleanupFail(out, f.json, cmp.Or(snap.Repo, cwd), err)
 		}
 		// --fetch is the terminal run's fetch-first mode: the same gate.
 		pruneAfterFetch(snap.CommonDir, f.fetch)
@@ -205,11 +202,7 @@ func executeCleanup(cmd *cobra.Command, a *app, f cleanupFlags) error {
 	}
 	snap, err := cleanupGather(cleanup.Git{Dir: cwd}, in)
 	if err != nil {
-		repo := snap.Repo
-		if repo == "" {
-			repo = cwd
-		}
-		return cleanupFail(out, f.json, repo, err)
+		return cleanupFail(out, f.json, cmp.Or(snap.Repo, cwd), err)
 	}
 	report := cleanupReport(a, snap, f.minAge, protErr)
 
@@ -341,24 +334,6 @@ func cleanupRemoveFuncs(a *app, snap cleanup.Snapshot, in cleanup.GatherInputs, 
 		}
 		return fresh, nil
 	}
-	// refetch is the list's `F`: every remote fetched once at the report's
-	// root (the same root this report was built from), then the re-read. A
-	// fetch failure is not this error — it travels in the report's Fetch
-	// field, which the header renders; this error is the re-read's own.
-	refetch := func() (cleanup.Report, error) {
-		in.Fetched = cleanup.RecordFetch(in.FetchRemotes, snap.Repo)
-		fresh, err := reGather()
-		if err != nil {
-			return cleanup.Report{}, err
-		}
-		return cleanupReport(a, fresh, minAge, protErr), nil
-	}
-	// detail reads one row's read-only listings for the detail screen (`i`):
-	// it runs where the list was built, so a worktree row's own path is what
-	// its git calls run in (cleanup.ReadRowDetail).
-	detail := func(row cleanup.Row) cleanup.RowDetail {
-		return cleanup.ReadRowDetail(cleanup.Git{Dir: in.CWD}, row)
-	}
 	// reread is the re-entry after a hand-off that already fetched: the
 	// re-read alone, its report carrying in.Fetched (that hand-off's fetch).
 	reread := func() (cleanup.Report, error) {
@@ -367,6 +342,20 @@ func cleanupRemoveFuncs(a *app, snap cleanup.Snapshot, in cleanup.GatherInputs, 
 			return cleanup.Report{}, err
 		}
 		return cleanupReport(a, fresh, minAge, protErr), nil
+	}
+	// refetch is the list's `F`: every remote fetched once at the report's
+	// root (the same root this report was built from), then the re-read. A
+	// fetch failure is not this error — it travels in the report's Fetch
+	// field, which the header renders; this error is the re-read's own.
+	refetch := func() (cleanup.Report, error) {
+		in.Fetched = cleanup.RecordFetch(in.FetchRemotes, snap.Repo)
+		return reread()
+	}
+	// detail reads one row's read-only listings for the detail screen (`i`):
+	// it runs where the list was built, so a worktree row's own path is what
+	// its git calls run in (cleanup.ReadRowDetail).
+	detail := func(row cleanup.Row) cleanup.RowDetail {
+		return cleanup.ReadRowDetail(cleanup.Git{Dir: in.CWD}, row)
 	}
 	if protErr != nil {
 		return tui.RemoveFuncs{Off: "removal refused: " + protErr.Error() + "; nothing was removed", Refetch: refetch, Reread: reread, Rescue: rescueRowFn, RestoreRoot: restoreRootFn, Detail: detail}
@@ -387,13 +376,7 @@ func cleanupRemoveFuncs(a *app, snap cleanup.Snapshot, in cleanup.GatherInputs, 
 		Run: func(items []removal.Item, progress func(removal.Outcome)) []removal.Outcome {
 			return eng.Run(items, progress)
 		},
-		Refresh: func() (cleanup.Report, error) {
-			fresh, err := reGather()
-			if err != nil {
-				return cleanup.Report{}, err
-			}
-			return cleanupReport(a, fresh, minAge, nil), nil
-		},
+		Refresh: reread,
 		Refetch: refetch,
 		Reread:  reread,
 	}

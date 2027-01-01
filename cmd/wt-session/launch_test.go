@@ -13,10 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/catalog"
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/initseed"
 	"github.com/ohanaverse/wt/internal/modelapi"
@@ -98,7 +98,7 @@ func TestLaunchCommandAgentRunsInWorktree(t *testing.T) {
 func TestRunAgentCmdPrintsSummary(t *testing.T) {
 	// Isolate XDG_CONFIG_HOME: runAgentCmd now reaches applyProfileForLaunch
 	// for a non-command, non-native model, which calls loadProfileStore
-	// (profiles.Load) and the config_content self-heal check — without
+	// (a profiles.toml read) and the config_content self-heal check — without
 	// this a test on a machine with a real ~/.config/agent-wt/profiles.toml
 	// could prompt on /dev/tty mid test-run or otherwise behave differently
 	// than intended (finding #7 of the final whole-branch review).
@@ -1262,26 +1262,6 @@ func readClaimFields(t *testing.T, path string) map[string]string {
 	return fields
 }
 
-// procStart returns pid's start time in epoch seconds — what a claim records
-// (docs/contracts/session-claims.md: equal to the real start within 5 s). A
-// fixture "other session" must read live under that rule, so this names a
-// real child's real start time, read from ps's lstart in the local zone —
-// never a manufactured timestamp the liveness check could disagree with.
-func procStart(t *testing.T, pid int) int64 {
-	t.Helper()
-	cmd := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month names for the parse
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ps lstart for %d: %v", pid, err)
-	}
-	start, err := time.ParseInLocation(time.ANSIC, strings.TrimSpace(string(out)), time.Local)
-	if err != nil {
-		t.Fatalf("parse lstart %q: %v", out, err)
-	}
-	return start.Unix()
-}
-
 // liveHolder spawns a short-lived real process and claims root's checkout for
 // it under the repository's wt-sessions — the fixture "other session" a launch
 // must warn about and never block on: one that reads live under the claim
@@ -1294,7 +1274,7 @@ func liveHolder(t *testing.T, root, agent string) int {
 	}
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
 	pid := child.Process.Pid
-	c := sessionclaim.Claim{PID: pid, Started: procStart(t, pid), Path: root, Branch: "main", Agent: agent}
+	c := sessionclaim.Claim{PID: pid, Started: claimtest.ProcStart(t, pid), Path: root, Branch: "main", Agent: agent}
 	release, err := sessionclaim.Hold(filepath.Join(root, ".git"), c)
 	if err != nil {
 		t.Fatal(err)

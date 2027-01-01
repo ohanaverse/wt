@@ -25,7 +25,7 @@ type stopHarness struct {
 	failOn string   // modelName whose stop fails
 	// cancelOn names a modelName whose stop cancels the picker's context, so a
 	// test can simulate Ctrl+C arriving while that stop was in flight; cancel is
-	// the CancelFunc for the context the test installed via stopSignalCtx.
+	// the CancelFunc for the context the test passes to stopEntries.
 	cancelOn string
 	cancel   context.CancelFunc
 	// cancelFails makes the cancelOn stop return the context's own error after
@@ -119,14 +119,7 @@ func (h *stopHarness) noticeCtx(ctx context.Context, n lifecycle.StopNotice) {
 func (h *stopHarness) deps() stopDeps {
 	return stopDeps{
 		inventory: func(*config.Config) localmodels.Snapshot { return h.snap },
-		counts: func(ids []string) map[string]int {
-			out := map[string]int{}
-			for _, id := range ids {
-				out[id] = h.counts[id]
-			}
-			return out
-		},
-		live: func() map[string]int { return h.counts },
+		sessions:  h.counts,
 		begin: func(_ context.Context, _ *config.Config, entries []localmodels.Entry) stopBatch {
 			h.begun = append(h.begun, entries...)
 			return &harnessBatch{h: h, answered: map[string]bool{}}

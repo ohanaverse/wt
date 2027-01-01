@@ -90,7 +90,7 @@ func aliasEnv(t *testing.T, registry string) (*host, *fakeModelAPI, string) {
 	fake, srv := newFakeModelAPI(t)
 	h := testHost()
 	realRouteSync(t, h)
-	h.adminFor = func(*config.Config) *litellm.AdminClient { return adminFromPair(srv.URL, "sk-test") }
+	h.adminFor = func(*config.Config) *litellm.AdminClient { return litellm.AdminFromPair(srv.URL, "sk-test") }
 	return h, fake, path
 }
 

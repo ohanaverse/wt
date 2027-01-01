@@ -7,6 +7,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"syscall"
 
 	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/rescue"
 	"github.com/ohanaverse/wt/internal/rootmove"
 	"github.com/ohanaverse/wt/internal/worktree"
@@ -212,11 +214,7 @@ func restoreRootRunReport(h hooks, answer io.Reader, out, errOut io.Writer, f re
 	// With no default branch the snapshot is still whole; Preflight refuses
 	// it as no_default_branch.
 	if err != nil && !errors.Is(err, cleanup.ErrNoDefaultBranch) {
-		repo := snap.Repo
-		if repo == "" {
-			repo = root
-		}
-		return restoreRootFail(out, f, repo, 1, err)
+		return restoreRootFail(out, f, cmp.Or(snap.Repo, root), 1, err)
 	}
 	if snap.Repo == "" {
 		snap.Repo = root
@@ -252,10 +250,10 @@ func restoreRootRunReport(h hooks, answer io.Reader, out, errOut io.Writer, f re
 	}
 	if !f.yes {
 		if !restoreRootTTY(answer, errOut) {
-			return restoreRootFail(out, f, snap.Repo, 3, errors.New("approval missing: pass --yes (there is no terminal to ask); nothing was changed"))
+			return restoreRootFail(out, f, snap.Repo, 3, cli.ApprovalMissing("--yes", "nothing was changed"))
 		}
 		if !promptRestoreRoot(errOut, answer, plan) {
-			return restoreRootFail(out, f, snap.Repo, 3, errors.New("approval missing: declined; nothing was changed"))
+			return restoreRootFail(out, f, snap.Repo, 3, cli.Declined("nothing was changed"))
 		}
 	} else {
 		// Nothing was shown or asked since Preflight read the root, so its

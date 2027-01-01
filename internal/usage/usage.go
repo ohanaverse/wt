@@ -3,13 +3,11 @@ package usage
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ohanaverse/wt/internal/config"
@@ -109,12 +107,8 @@ var now = time.Now
 // any existing events older than retentionWindow so the file doesn't grow
 // unbounded — only the trailing 30-day window is ever read by Counts/CountsForAgent.
 //
-// Concurrency: the read-prune-write critical section is guarded by a POSIX
-// advisory flock on a sidecar usage.jsonl.lock file in the same directory.
-// This serializes concurrent wt processes (e.g. two terminal launches in
-// the same config dir) so neither's just-recorded event is silently dropped
-// by the other's later rename. The sidecar pattern keeps the lock attached
-// to the file's location while the target file is renamed freely.
+// config.AppendHistory guards the read-prune-write with an flock on
+// usage.jsonl.lock, so two launches at once both keep their events.
 func (s *StoreImpl) RecordFor(agent, modelID string) error {
 	e := event{ModelID: modelID, Agent: agent, Timestamp: now().UTC()}
 	line, err := json.Marshal(e)
@@ -123,53 +117,14 @@ func (s *StoreImpl) RecordFor(agent, modelID string) error {
 	}
 	line = append(line, '\n')
 
-	path := s.path()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	lockPath := filepath.Join(filepath.Dir(path), "usage.jsonl.lock")
-	lock, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-
-	existing, _ := os.ReadFile(path)
-	kept, err := pruneOlderThan(existing, now().UTC(), retentionWindow)
-	if err != nil {
-		return err
-	}
-	return config.WriteFileAtomic(path, append(kept, line...), 0o600)
-}
-
-// pruneOlderThan returns the lines of data whose event timestamp is within
-// window of asOf. Lines that fail to parse as an event are dropped along
-// with expired ones. A scan error (e.g. a corrupt line exceeding bufio's
-// token limit) is surfaced rather than silently truncating the pruned
-// output, since the result overwrites the on-disk history in RecordFor.
-func pruneOlderThan(data []byte, asOf time.Time, window time.Duration) ([]byte, error) {
-	var out []byte
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	var asOf time.Time
+	return config.AppendHistory(s.path(), line, func(line []byte) bool {
+		if asOf.IsZero() {
+			asOf = now().UTC() // read once, inside the lock
+		}
 		var ev event
-		if err := json.Unmarshal(line, &ev); err != nil {
-			continue
-		}
-		if asOf.Sub(ev.Timestamp.UTC()) >= window {
-			continue
-		}
-		out = append(out, line...)
-		out = append(out, '\n')
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+		return json.Unmarshal(line, &ev) == nil && asOf.Sub(ev.Timestamp.UTC()) < retentionWindow
+	})
 }
 
 // Counts returns 1d/7d/30d counts per model across all agents (including

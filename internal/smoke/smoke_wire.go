@@ -29,26 +29,7 @@ import (
 // when its id is allowSubscription (`wt smoke <id> --subscription`, #597
 // decision 9); every other one that would have been a candidate is left out
 // and returned, sorted, in the second result.
-func CandidatesWire(rows []modelapi.Row, ags []config.Agent, allowSubscription string) ([]Candidate, []string) {
-	return walkWire(rows, ags, true, allowSubscription)
-}
-
-// EligibilityWire is Eligibility over the model server's rows: the deduped,
-// id-sorted models some non-command agent could launch as they are (no start
-// row), and per model id the sorted agents that could. Subscription rows
-// follow CandidatesWire's rule: only allowSubscription stays, the others
-// that would have been eligible are returned, sorted.
-func EligibilityWire(rows []modelapi.Row, ags []config.Agent, allowSubscription string) (models []config.Model, agentsForModel map[string][]string, droppedSubscription []string) {
-	agentsForModel = map[string][]string{}
-	cands, dropped := walkWire(rows, ags, false, allowSubscription)
-	for _, c := range cands {
-		models = append(models, c.Row.Model)
-		agentsForModel[c.Row.Model.ID] = c.Agents
-	}
-	return models, agentsForModel, dropped
-}
-
-func walkWire(rows []modelapi.Row, ags []config.Agent, includeStart bool, allowSubscription string) (cands []Candidate, droppedSubscription []string) {
+func CandidatesWire(rows []modelapi.Row, ags []config.Agent, allowSubscription string) (cands []Candidate, droppedSubscription []string) {
 	byID := map[string]*Candidate{}
 	dropped := map[string]bool{}
 	for _, a := range ags {
@@ -57,8 +38,7 @@ func walkWire(rows []modelapi.Row, ags []config.Agent, includeStart bool, allowS
 		}
 		for _, w := range catalog.EligibleWire(rows, a, "", "") {
 			r := catalog.FromWire(w)
-			act := r.Action()
-			if act == catalog.ActionBlock || (act == catalog.ActionStart && !includeStart) {
+			if r.Action() == catalog.ActionBlock {
 				continue
 			}
 			if catalog.UsesSubscription(w) && (allowSubscription == "" || w.ID != allowSubscription) {

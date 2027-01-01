@@ -339,7 +339,7 @@ var pformHints = []string{
 // has the screen to itself (the next key then only brings the fields back).
 func (m *model) pformRender(tab Tab, f *pform) (view string, errAlone bool) {
 	width := max(m.width, 1)
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	title := f.title
 	switch {
 	case f.saving && m.quitPending:
@@ -438,7 +438,7 @@ var pPromptHints = []string{"y yes · any other key no", "y · n"}
 
 // pPromptView is a question with the screen to itself.
 func (m *model) pPromptView(tab Tab, question string) string {
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	return tuilayout.MessageAlone(m.tabBar(tab), editorkit.WrapText(question, m.width), editorkit.FitHints(m.width, pPromptHints), m.width, m.height, dim)
 }
 
@@ -447,37 +447,16 @@ func (m *model) pPromptView(tab Tab, question string) string {
 // row's detail and the key hints. What a short terminal gives up, in order:
 // the blank lines, all but the detail's first line, the detail, the hints.
 func (m *model) pTabFrames(tab Tab, status string, head, detail, short []string, hints []string) []tuilayout.ListFrame {
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
 	headText := strings.Join(head, "\n")
+	hintLine := editorkit.FitHints(m.width, hints)
 	build := func(spaced bool, detail []string, withHints bool) tuilayout.ListFrame {
-		return func(listView string) string {
-			gap := "\n"
-			if spaced {
-				gap = "\n\n"
-			}
-			out := m.tabBar(tab) + gap
-			if status != "" {
-				out += status + gap
-			}
-			if headText != "" {
-				out += headText + "\n"
-			}
-			out += listView
-			if len(detail) > 0 {
-				out += "\n" + dim.Render(strings.Join(detail, "\n"))
-			}
-			if withHints {
-				out += "\n" + dim.Render(editorkit.FitHints(m.width, hints))
-			}
-			return out
+		hint := ""
+		if withHints {
+			hint = hintLine
 		}
+		return m.tableFrame(tab, spaced, status, headText, detail, "", hint)
 	}
-	var frames []tuilayout.ListFrame
-	for _, f := range []tuilayout.ListFrame{build(true, detail, true), build(false, detail, true)} {
-		if m.height <= 0 || m.height-(lipgloss.Height(f(""))-1) >= pTableMin {
-			frames = append(frames, f)
-		}
-	}
+	frames := m.roomyFrames(pTableMin, build(true, detail, true), build(false, detail, true))
 	return append(frames, build(false, short, true), build(false, nil, true), build(false, nil, false))
 }
 
@@ -489,12 +468,7 @@ func (m *model) pTabView(tab Tab, loaded bool, pt *pTable, frames []tuilayout.Li
 	if !loaded {
 		return m.tabBar(tab) + "\n\n" + reading
 	}
-	view := tuilayout.DrawnFrame(&pt.list, m.height, frames...)(pt.list.View())
-	if status == "" || lipgloss.Height(view) <= m.height {
-		return view
-	}
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-	return tuilayout.MessageAlone(m.tabBar(tab), status, editorkit.FitHints(m.width, hints), m.width, m.height, dim)
+	return m.drawTable(tab, &pt.list, frames, status, hints)
 }
 
 // pStatus is a profile tab's status block.
@@ -586,33 +560,6 @@ func parsePairs(field, s string) (map[string]string, error) {
 	return out, nil
 }
 
-// autoMatchValue is an automatic profile's match condition as the table
-// shows it (`wt-model profile list`'s words).
-func autoMatchValue(p profiles.Profile) string {
-	switch p.Match {
-	case "location":
-		return "location=" + p.Location
-	case "provider":
-		return "provider=" + p.Provider
-	case "model":
-		return "model=" + p.Model
-	}
-	return fmt.Sprintf("match=%q (invalid)", p.Match)
-}
-
-// matchField is the value of p's own match tier.
-func matchField(p profiles.Profile) string {
-	switch p.Match {
-	case "location":
-		return p.Location
-	case "provider":
-		return p.Provider
-	case "model":
-		return p.Model
-	}
-	return ""
-}
-
 // mechanisms names the mechanisms p uses, in short.
 func mechanisms(p profiles.Profile) string {
 	var out []string
@@ -690,7 +637,7 @@ func (m *model) applyProfiles(msg profilesLoadedMsg) {
 		if err := profileadmin.CheckAuto(i, p); err != nil {
 			status, pr.problems[i] = "error", visibleLines(err.Error())
 		}
-		rows[i] = []string{visible(p.Agent), visible(autoMatchValue(p)), mechanisms(p), status}
+		rows[i] = []string{visible(p.Agent), visible(p.MatchText()), mechanisms(p), status}
 	}
 	pr.table = buildPTable(m.theme, []string{"AGENT", "MATCH", "MECHANISMS", "STATUS"}, rows, pcMatch, []int{pcMech})
 	pr.table.selectIdx(at)
@@ -731,7 +678,7 @@ func (m *model) profileDetail(short bool) []string {
 		return nil
 	}
 	p := pr.store.Profiles[i]
-	lines := editorkit.Flow([]string{"profiles.toml[" + strconv.Itoa(i) + "]", "agent " + visible(p.Agent), visible(autoMatchValue(p))}, " · ", m.width)
+	lines := editorkit.Flow([]string{"profiles.toml[" + strconv.Itoa(i) + "]", "agent " + visible(p.Agent), visible(p.MatchText())}, " · ", m.width)
 	if short {
 		return lines[:1]
 	}
@@ -787,7 +734,7 @@ func (m *model) profilesView() string {
 		q := "Remove profiles.toml[" + strconv.Itoa(pr.remove) + "]"
 		if pr.remove < len(pr.store.Profiles) {
 			p := pr.store.Profiles[pr.remove]
-			q += " (agent " + visible(p.Agent) + ", " + visible(autoMatchValue(p)) + ")"
+			q += " (agent " + visible(p.Agent) + ", " + visible(p.MatchText()) + ")"
 		}
 		return m.pPromptView(TabProfiles, q+" from the wt-model home's profiles.toml? Every session stops applying it. [y/N]")
 	case profilesForm:
@@ -947,9 +894,7 @@ func (m *model) applyProfileSaved(msg profileSavedMsg) tea.Cmd {
 	}
 	pr.phase, pr.form, pr.keep = profilesList, nil, msg.keep
 	pr.status = m.savedLine(msg.done, msg.backup, msg.path)
-	if m.quitPending {
-		m.quitPending = false
-		_, cmd := m.quit()
+	if cmd, ok := m.heldQuit(); ok {
 		return cmd
 	}
 	return m.loadProfilesCmd()
@@ -970,7 +915,7 @@ func (m *model) openProfileForm(idx int) {
 	f := newPForm(idx >= 0, title, profileFormLabels)
 	f.set(pfAgent, p.Agent, strings.Join(agentcaps.Names(), ", "))
 	f.set(pfMatch, p.Match, "location, provider or model")
-	f.set(pfValue, matchField(p), "the location, provider or model id it matches")
+	f.set(pfValue, p.MatchField(), "the location, provider or model id it matches")
 	env, envLock := pairsText(p.Env)
 	f.set(pfEnv, env, "KEY=VALUE, KEY=VALUE")
 	f.locked[pfEnv] = envLock

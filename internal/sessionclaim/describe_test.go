@@ -10,7 +10,7 @@ import (
 
 // TestOthersReadsLiveClaimsWithoutWriting checks Others reports the live
 // claims on the path, skips this process's own and another path's, and
-// changes nothing on disk: the ask before Join's write is the launch
+// changes nothing on disk: the ask before Hold's write is the launch
 // confirmation (rootclaim.AskContinue via launchwarn.Check) on whichever
 // launch path runs.
 func TestOthersReadsLiveClaimsWithoutWriting(t *testing.T) {

@@ -8,23 +8,26 @@ import (
 )
 
 // RecordRefPrefix is where wt rescue keeps its records: one ref per rescue,
-// named by the first 16 hex digits of the record commit. It repeats the
-// constant in internal/rescue, which this package cannot import.
+// named by the first RecordIDLen hex digits of the record commit.
 const RecordRefPrefix = "refs/wt/rescued/"
 
-// The trailer keys a record commit carries (see internal/rescue).
+// RecordIDLen is how many leading digits of the record commit name its ref.
+const RecordIDLen = 16
+
+// The trailer keys a record commit carries: internal/rescue writes them and
+// ListRecords reads them.
 const (
-	trailerVersion    = "Wt-Version"
-	trailerSourcePath = "Wt-Source-Path"
-	trailerSourceRef  = "Wt-Source-Ref"
-	trailerSourceHead = "Wt-Source-Head"
-	trailerDestBranch = "Wt-Dest-Branch"
-	trailerDestPath   = "Wt-Dest-Path"
+	TrailerVersion    = "Wt-Version"
+	TrailerSourcePath = "Wt-Source-Path"
+	TrailerSourceRef  = "Wt-Source-Ref"
+	TrailerSourceHead = "Wt-Source-Head"
+	TrailerDestBranch = "Wt-Dest-Branch"
+	TrailerDestPath   = "Wt-Dest-Path"
 )
 
 // recordKeys are the trailers read after the version, in field order.
 var recordKeys = []string{
-	trailerSourcePath, trailerSourceRef, trailerSourceHead, trailerDestBranch, trailerDestPath,
+	TrailerSourcePath, TrailerSourceRef, TrailerSourceHead, TrailerDestBranch, TrailerDestPath,
 }
 
 // RescueRecord is one parsed record: the ref, its commit and the trailer
@@ -47,7 +50,7 @@ func ListRecords(g Git) ([]RescueRecord, error) {
 	atom := func(key string) string {
 		return "%(trailers:key=" + key + ",valueonly,unfold)%00"
 	}
-	format := "%(refname)%00%(objectname)%00%(objecttype)%00" + atom(trailerVersion)
+	format := "%(refname)%00%(objectname)%00%(objecttype)%00" + atom(TrailerVersion)
 	for _, k := range recordKeys {
 		format += atom(k)
 	}
@@ -147,7 +150,7 @@ type RecordRow struct {
 	Reason  string
 }
 
-// RecordID is the short id of a record ref: the first recordIDLen digits of
+// RecordID is the short id of a record ref: the first RecordIDLen digits of
 // its name after RecordRefPrefix.
 func RecordID(ref string) string { return strings.TrimPrefix(ref, RecordRefPrefix) }
 

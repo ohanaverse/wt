@@ -134,7 +134,7 @@ func TestListShowsStoreColumn(t *testing.T) {
 	litellmEnv(t, listFixtureYAML)
 	_, srv := newFakeModelAPI(t, "omlx/qwen")
 	var out, errOut bytes.Buffer
-	if err := runLitellmList(t.Context(), &out, &errOut, false, adminFromPair(srv.URL, "sk-test"), nil); err != nil {
+	if err := runLitellmList(t.Context(), &out, &errOut, false, litellm.AdminFromPair(srv.URL, "sk-test"), nil); err != nil {
 		t.Fatal(err)
 	}
 	const want = "ID               STORE  OWNER\n" +
@@ -154,7 +154,7 @@ func TestListShowsAMigratedCloudRowAsDB(t *testing.T) {
 	litellmEnv(t, "model_list:\n  - model_name: hand/cloud\n    litellm_params: {model: openrouter/hand}\n")
 	_, srv := newFakeModelAPI(t, "openrouter/x/y")
 	var out, errOut bytes.Buffer
-	if err := runLitellmList(t.Context(), &out, &errOut, false, adminFromPair(srv.URL, "sk-test"), nil); err != nil {
+	if err := runLitellmList(t.Context(), &out, &errOut, false, litellm.AdminFromPair(srv.URL, "sk-test"), nil); err != nil {
 		t.Fatal(err)
 	}
 	const want = "ID              STORE  OWNER\n" +
@@ -196,7 +196,7 @@ func TestListShowsAliasTargetAndOrder(t *testing.T) {
 	litellmEnv(t, listFixtureYAML)
 	srv := listFixtureAPI(t)
 	var out, errOut bytes.Buffer
-	if err := runLitellmList(t.Context(), &out, &errOut, false, adminFromPair(srv.URL, "sk-test"), nil); err != nil {
+	if err := runLitellmList(t.Context(), &out, &errOut, false, litellm.AdminFromPair(srv.URL, "sk-test"), nil); err != nil {
 		t.Fatal(err)
 	}
 	const want = "ID               STORE  OWNER         TARGET          ORDER\n" +
@@ -218,7 +218,7 @@ func TestListJSONCarriesKindTargetOrder(t *testing.T) {
 	litellmEnv(t, listFixtureYAML)
 	srv := listFixtureAPI(t)
 	var out, errOut bytes.Buffer
-	if err := runLitellmList(t.Context(), &out, &errOut, true, adminFromPair(srv.URL, "sk-test"), nil); err != nil {
+	if err := runLitellmList(t.Context(), &out, &errOut, true, litellm.AdminFromPair(srv.URL, "sk-test"), nil); err != nil {
 		t.Fatal(err)
 	}
 	var doc struct {
@@ -264,7 +264,7 @@ func TestListJSONCarriesStore(t *testing.T) {
 	litellmEnv(t, listFixtureYAML)
 	srv := listFixtureAPI(t)
 	var out, errOut bytes.Buffer
-	if err := runLitellmList(t.Context(), &out, &errOut, true, adminFromPair(srv.URL, "sk-test"), nil); err != nil {
+	if err := runLitellmList(t.Context(), &out, &errOut, true, litellm.AdminFromPair(srv.URL, "sk-test"), nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile("../../docs/contracts/litellm-cli.sample.json")
@@ -297,7 +297,7 @@ func TestListWorksFromTheFileWhenTheAPIIsDown(t *testing.T) {
 	fake, srv := newFakeModelAPI(t, "omlx/qwen")
 	fake.down = true
 	var out, errOut bytes.Buffer
-	if err := runLitellmList(t.Context(), &out, &errOut, false, adminFromPair(srv.URL, "sk-secret-key"), nil); err != nil {
+	if err := runLitellmList(t.Context(), &out, &errOut, false, litellm.AdminFromPair(srv.URL, "sk-secret-key"), nil); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "omlx/qwen") || !strings.Contains(out.String(), "ollama/gemma:9b  file   wt") {
@@ -386,7 +386,7 @@ func TestSyncDryRunReadsTheDatabaseAndWritesNothing(t *testing.T) {
 		"general_settings:\n  cancel_on_disconnect: true\n  store_model_in_db: true\n"+
 		"router_settings:\n  optional_pre_call_checks: [session_affinity]\n  deployment_affinity_ttl_seconds: 14400\n  session_affinity_repin_on_failover: true\n")
 	h := testHost()
-	h.adminFor = func(*config.Config) *litellm.AdminClient { return adminFromPair(srv.URL, "sk-test") }
+	h.adminFor = func(*config.Config) *litellm.AdminClient { return litellm.AdminFromPair(srv.URL, "sk-test") }
 	stubProbeInventory(h, localmodels.Snapshot{
 		Providers: map[string]localmodels.Status{"ollama": localmodels.StatusOK},
 		Entries: []localmodels.Entry{{

@@ -83,24 +83,6 @@ type Options struct {
 	// (and performs) the restart itself, so several route changes in one
 	// operation cost one bounce.
 	NoRestart bool
-	// ForceRestart restarts the proxy even when this call changed nothing —
-	// the settling restart for a run of earlier NoRestart writes.
-	ForceRestart bool
-	// DeferMissingAdd asks the write not to build a missing AddMissingOnly
-	// row, but to name it in Result.Missing instead. Building a cloud row
-	// resolves the provider's secret_ref, and an exec: ref runs its helper
-	// synchronously, bounded only by execSecretTimeout — a wait the TUI
-	// picker's update goroutine cannot pay (it is also the goroutine that
-	// repaints the screen and answers keys, #253). The caller owes a second
-	// attempt through the same change where waiting is affordable, or the
-	// route stays missing. A row that is already there is skipped before the
-	// deferral (Change.AddMissingOnly) and is never reported as missing.
-	//
-	// A write that defers a row writes nothing at all: the whole change is the
-	// second attempt's, the repairs every write makes included. Saving those
-	// here would restart the proxy for them and then again, seconds later, for
-	// the row.
-	DeferMissingAdd bool
 	// reportOllamaServe asks the write to also collect the rows LiteLLM starts
 	// its own `ollama serve` for (Result.ollamaServe; Sync publishes them in
 	// Result.Warnings). Unexported, and set by Sync alone: the scan is per-write
@@ -123,11 +105,6 @@ type Options struct {
 	// (config.yaml cannot remove a database row); a database row whose route
 	// config.yaml serves after the write is deleted (the file wins).
 	Admin *AdminClient
-	// DBCtx, when set, is the context the database half's deadline starts
-	// from instead of Ctx; Ctx still bounds the config.yaml lock wait. For a
-	// caller whose Ctx is cancelled on purpose to try the lock exactly once,
-	// which would otherwise fail every API call and fall back to the file. Ignored without Admin.
-	DBCtx context.Context
 	// AliasesRemoved says the registry write this sync follows removed
 	// aliases (`wt-model alias rm`): their database rows are now orphans
 	// only a full sync with the database half deletes, so a Sync whose
@@ -196,12 +173,6 @@ type Result struct {
 	Outcomes []Outcome
 	Changed  bool
 	Warnings []string
-	// Missing names the AddMissingOnly adds the write did not build because
-	// Options.DeferMissingAdd asked it not to. Empty for every other caller:
-	// a write without that option builds the row, or reports why it could not
-	// in Outcomes. When it is not empty nothing was written: Outcomes is empty
-	// and Changed is false.
-	Missing []string
 	// Via is "db" when the local rows of this write went through the model
 	// API (Options.Admin set and usable), "file" otherwise.
 	Via string
@@ -282,18 +253,11 @@ func DiscoveredModel(providerID, artifact string) config.Model {
 // provider: discovered ids are exactly "<family>/<artifact>", and a row of a
 // deleted local overlay keeps its provider prefix.
 func RowFamily(cfg *config.Config, id string) string {
-	if i := config.IndexModelByID(cfg.Models, id); i >= 0 {
-		m := cfg.Models[i]
-		if loc, err := cfg.ResolveLocation(m); err != nil || loc != config.LocationLocal {
-			return ""
-		}
-		return localmodels.Family(m.ProviderID)
-	}
-	prefix, _, ok := strings.Cut(id, "/")
-	if !ok {
+	// An unregistered id with no "/" names no provider prefix.
+	if config.IndexModelByID(cfg.Models, id) < 0 && !strings.Contains(id, "/") {
 		return ""
 	}
-	return localmodels.Family(prefix)
+	return localmodels.ModelFamily(cfg, id)
 }
 
 // OllamaAPIBase is the address wt gives an ollama row: the registry ollama
@@ -360,17 +324,8 @@ type plannedRemove struct {
 //     discovered siblings included — plus the family's registry local ids,
 //     marked or legacy-unmarked. Never an unmarked row that is not a registry
 //     id, and never an id in Add.
-//   - AddMissingOnly — Add writes a model only when config.yaml has no row of
-//     that name at all; a row that is there, marked or not, is left exactly as
-//     it is and its model is not even built. For a repair that must not stand
-//     in for sync: building a cloud row resolves its provider's secret_ref,
-//     which fails in a shell that does not hold the key (the proxy's plist
-//     does) and can run an exec: helper — neither is owed for a route that is
-//     already in place, and a key that differs in this shell must not replace
-//     the one sync wrote.
 type Change struct {
 	Add            []config.Model
-	AddMissingOnly bool
 	Remove         []string
 	RemoveFamilies []string
 }
@@ -384,10 +339,6 @@ type Change struct {
 // changed. With Options.Admin set, the local rows go through the model API
 // instead (dbRoutes.route), costing no write and no restart.
 func ApplyChange(cfg *config.Config, ch Change, o Options) (Result, error) {
-	// Collected by the plan, under the lock, and published on the Result below.
-	// A caller that asked for the deferral is told what it owes a second
-	// attempt for; dropping an id here would lose the route.
-	var missing []string
 	// aliasNote is decision 4's line when there is no database half at all
 	// (Options.Admin nil) and the change touches an alias target.
 	var aliasNote string
@@ -410,26 +361,6 @@ func ApplyChange(cfg *config.Config, ch Change, o Options) (Result, error) {
 		for _, m := range ch.Add {
 			adding[m.ID] = true
 			if !isRegistryID(cfg, m.ID) && f.hasUnmarkedRow(m.ID) {
-				continue
-			}
-			if ch.AddMissingOnly && f.row(m.ID) != nil {
-				continue
-			}
-			// The row is missing and building it can run the provider's exec:
-			// secret_ref helper synchronously. A caller that cannot afford that
-			// wait (the picker's update goroutine, #253) defers the build and
-			// makes it again through this same call where waiting is possible.
-			if ch.AddMissingOnly && o.DeferMissingAdd {
-				missing = append(missing, m.ID)
-				continue
-			}
-			// A cloud row sync moved to the database has no file row, but it
-			// is there all the same: the launch ensure must not write a file
-			// twin of it (and restart the proxy for it). The lookup is a
-			// network call, so it comes after the deferral above: the picker's
-			// update goroutine never makes it, and the retry that does skips
-			// the row.
-			if ch.AddMissingOnly && RowFamily(cfg, m.ID) == "" && db.holds(f, m.ID) {
 				continue
 			}
 			row, err := prepareModel(cfg, m)
@@ -468,16 +399,11 @@ func ApplyChange(cfg *config.Config, ch Change, o Options) (Result, error) {
 				}
 			}
 		}
-		// A deferred row holds the whole write: see Options.DeferMissingAdd.
-		if len(missing) > 0 {
-			return add, rm, true
-		}
-		// The alias half (#596) follows a change of an alias's target, never
-		// the launch-time ensure (AddMissingOnly: it must not re-resolve an
-		// alias's cloud keys). aliasing is the caller's view; a listed alias
-		// row of a changed target also counts (that cfg may predate the alias),
-		// and the half itself plans from the registry re-read under this lock.
-		aliasing := !ch.AddMissingOnly && touchesAlias(cfg, ch)
+		// The alias half (#596) follows a change of an alias's target. aliasing
+		// is the caller's view; a listed alias row of a changed target also
+		// counts (that cfg may predate the alias), and the half itself plans
+		// from the registry re-read under this lock.
+		aliasing := touchesAlias(cfg, ch)
 		if db == nil || !db.gate(f) {
 			if aliasing {
 				reason := aliasNoAdmin
@@ -522,7 +448,7 @@ func ApplyChange(cfg *config.Config, ch Change, o Options) (Result, error) {
 			}
 			fileAdd = db.route(cfg, f, add, names, nil, false)
 		}
-		if !ch.AddMissingOnly && (aliasing || db.listedAliasTargets(changedIDs(cfg, ch))) {
+		if aliasing || db.listedAliasTargets(changedIDs(cfg, ch)) {
 			db.aliasHalf(o, f, fileAdd, rm, func(reg *config.Config) map[string]bool { return aliasesTouching(reg, ch) },
 				func(reg *config.Config) func(string) bool { return changedIDs(reg, ch) }, false)
 		}
@@ -538,7 +464,6 @@ func ApplyChange(cfg *config.Config, ch Change, o Options) (Result, error) {
 	if len(subRefused) > 0 {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("Claude subscription models (%s) were not routed: only a sync, which checks the proxy for subscription hazards, routes them ('wt-model litellm sync')", strings.Join(subRefused, ", ")))
 	}
-	res.Missing = missing
 	return res, nil
 }
 
@@ -558,8 +483,8 @@ func touchesLocal(cfg *config.Config, ch Change, add []plannedAdd, rm []plannedR
 // changed.
 //
 // plan's third result holds the write: the document is left exactly as it was
-// read — nothing applied, repaired or saved, so nothing restarted — for a
-// caller that will make the whole change again (Options.DeferMissingAdd).
+// read — nothing applied, repaired or saved, so nothing restarted. A Sync whose
+// context was cancelled holds its write this way.
 //
 // proxyURL is the proxy the default restart (RestartAndWait) waits for.
 func applyPlanned(plan func(*File) (add []plannedAdd, remove []plannedRemove, hold bool), o Options, ollamaBase, proxyURL string) (Result, error) {
@@ -634,7 +559,7 @@ func applyPlanned(plan func(*File) (add []plannedAdd, remove []plannedRemove, ho
 	if err != nil {
 		return Result{}, err
 	}
-	if (res.Changed && !o.NoRestart) || o.ForceRestart {
+	if res.Changed && !o.NoRestart {
 		restart := o.Restart
 		if restart == nil {
 			restart = func() []string { return RestartAndWait(proxyURL) }
@@ -692,28 +617,33 @@ func applyTo(f *File, add []plannedAdd, remove []plannedRemove, ollamaBase strin
 	return out, nil
 }
 
-// routeableModels lists the registry models whose location resolves to loc —
-// one filter for both halves of the set Sync manages. Skips native models and
-// native providers (prepareModel rejects those the same way), fails closed on a
-// dangling provider_id (ResolveLocation errors), and requires a LiteLLM
-// mapping.
+// routeableAs says whether m is a model LiteLLM can route at loc: not native,
+// its provider present and not native, its location resolving to loc (a
+// dangling provider_id or unresolvable location fails closed), and a LiteLLM
+// mapping for the provider (prepareModel rejects the others the same way).
+func routeableAs(cfg *config.Config, m config.Model, loc config.Location) bool {
+	if m.Native {
+		return false
+	}
+	p := cfg.ProviderByID(m.ProviderID)
+	if p == nil || p.Auth.Type == "native" {
+		return false
+	}
+	if l, err := cfg.ResolveLocation(m); err != nil || l != loc {
+		return false
+	}
+	_, ok := PolicyFor(m.ProviderID)
+	return ok
+}
+
+// routeableModels lists the registry models that are routeableAs loc — one
+// filter for both halves of the set Sync manages.
 func routeableModels(cfg *config.Config, loc config.Location) []config.Model {
 	var out []config.Model
 	for _, m := range cfg.Models {
-		if m.Native {
-			continue
+		if routeableAs(cfg, m, loc) {
+			out = append(out, m)
 		}
-		p := cfg.ProviderByID(m.ProviderID)
-		if p == nil || p.Auth.Type == "native" {
-			continue
-		}
-		if l, err := cfg.ResolveLocation(m); err != nil || l != loc {
-			continue
-		}
-		if _, ok := PolicyFor(m.ProviderID); !ok {
-			continue
-		}
-		out = append(out, m)
 	}
 	return out
 }
@@ -804,35 +734,22 @@ type SyncPlan struct {
 // whose id starts with a local family prefix (e.g. "ollama/x:cloud") reads as
 // that family's row, so it stays while the family is untrusted and goes on
 // the next sync whose probe is healthy.
-func planSync(cfg *config.Config, f *File, localIn []config.Model, o Options) (SyncPlan, map[string]*yaml.Node) {
-	return planSyncWithDB(cfg, f, localIn, o, nil)
-}
-
-// planSyncWithDB is planSync that also weighs the database's wt rows. dbRows
-// are those rows, one per route name (nil without Options.Admin): they count
+//
+// The database's wt rows are weighed too. dbRows are those rows, one per route name (nil without Options.Admin): they count
 // as marked rows for ownership, freezing, Recheck and removal exactly like
 // config.yaml's, but not for the value comparison
 // with the file's row (rowsPerID, f.row), so a desired route that lives only
 // in the database is always in plan.Add — the database side compares it by
 // hash (PlanDB) and writes it only when it differs.
-func planSyncWithDB(cfg *config.Config, f *File, localIn []config.Model, o Options, dbRows []RowInfo) (SyncPlan, map[string]*yaml.Node) {
+func planSync(cfg *config.Config, f *File, localIn []config.Model, o Options, dbRows []RowInfo) (SyncPlan, map[string]*yaml.Node) {
 	localModels := LocalModels(cfg)
-	untouchedFam := map[string]bool{}
-	for _, fam := range o.UntouchedFamilies {
-		// RowFamily is "" for every cloud and hand-aliased row: an empty
-		// entry would freeze all of them, so it names no family.
-		if fam != "" {
-			untouchedFam[fam] = true
-		}
-	}
 	// A subscription model the proxy cannot carry safely (a hazard, a
 	// provider row with a base_url or secret_ref) is managed but not
 	// desired: no row is added and wt's old row goes. One whose check could
 	// not look is held: not desired and frozen, so the row it has stays.
 	subOff, subHold, subWarnings := subscriptionUnrouted(cfg, o.subscription)
-	frozen := func(id string) bool {
-		return slices.Contains(o.Untouched, id) || untouchedFam[RowFamily(cfg, id)] || subHold[id]
-	}
+	untouched := untouchedIn(o, cfg)
+	frozen := func(id string) bool { return untouched(id) || subHold[id] }
 	managed := map[string]bool{}
 	var desired []config.Model
 	for _, m := range CloudModels(cfg) {
@@ -1098,6 +1015,36 @@ func providerCredErr(cfg *config.Config, m config.Model, memo map[string]error) 
 	return err
 }
 
+// openPlan is the prologue PlanSync and DesiredIDs share: it reads config.yaml
+// without the lock, refuses what the real sync refuses, and plans. It writes
+// nothing. It forces o.Recheck off and sets o.subscription on the caller's
+// options, which the alias preview reads after it. The caller closes db
+// (nil-safe).
+func openPlan(cfg *config.Config, local []config.Model, o *Options) (f *File, db *dbRoutes, dbRows []RowInfo, plan SyncPlan, built map[string]*yaml.Node, err error) {
+	// No config.yaml lock is held here, and Recheck is defined as Sync's
+	// under-the-lock re-verification; a dry run reports the plan built from
+	// the caller's original probe, or it could not agree with the real sync.
+	// Forced off so the exported dry run cannot run lock-less recheck
+	// semantics however it is called.
+	o.Recheck = nil
+	if f, err = Open(o.path()); err != nil {
+		return
+	}
+	// The dry run refuses what the real sync refuses (applyPlanned).
+	if err = checkRegistryPairing(*o); err != nil {
+		return
+	}
+	if err = f.checkModelList(); err != nil {
+		return
+	}
+	// With Options.Admin the database's wt rows join the plan exactly as Sync
+	// lists them (List only: a dry run writes nothing anywhere).
+	db, dbRows = readOnlyDB(*o, f)
+	o.subscription = gateSubscription(cfg, f, *o, db)
+	plan, built = planSync(cfg, f, local, *o, dbRows)
+	return
+}
+
 // PlanSync reports what Sync would change without writing (`sync --dry-run`).
 // Like Sync it refuses a config.yaml whose model_list is not a list, so the two
 // can never disagree: a dry run neither promises a plan the real sync would not
@@ -1106,29 +1053,11 @@ func providerCredErr(cfg *config.Config, m config.Model, memo map[string]error) 
 // model_list, or a no-op sync would flip File.Changed and write the file and
 // restart the proxy.
 func PlanSync(cfg *config.Config, local []config.Model, o Options) (SyncPlan, error) {
-	// PlanSync holds no config.yaml lock, and Recheck is defined as Sync's
-	// under-the-lock re-verification; a dry run reports the plan built from
-	// the caller's original probe, or it could not agree with the real sync.
-	// Forced off so the exported dry run cannot run lock-less recheck
-	// semantics however it is called.
-	o.Recheck = nil
-	f, err := Open(o.path())
+	f, db, dbRows, plan, built, err := openPlan(cfg, local, &o)
 	if err != nil {
 		return SyncPlan{}, err
 	}
-	// The dry run refuses what the real sync refuses (applyPlanned).
-	if err := checkRegistryPairing(o); err != nil {
-		return SyncPlan{}, err
-	}
-	if err := f.checkModelList(); err != nil {
-		return SyncPlan{}, err
-	}
-	// With Options.Admin the database's wt rows join the plan exactly as Sync
-	// lists them (List only: a dry run writes nothing anywhere).
-	db, dbRows := readOnlyDB(o, f)
 	defer db.close()
-	o.subscription = gateSubscription(cfg, f, o, db)
-	plan, built := planSyncWithDB(cfg, f, local, o, dbRows)
 	viaDB := db.preview(cfg, f, &plan, built)
 	// The write also fills an empty api_base on ollama rows, and those can be
 	// rows the user wrote by hand, so a dry run says which. They are found by
@@ -1268,7 +1197,7 @@ func Sync(cfg *config.Config, local []config.Model, o Options) (Result, error) {
 			dbRows = db.routeRows()
 		}
 		o.subscription = gateSubscription(cfg, f, o, db)
-		p, built := planSyncWithDB(cfg, f, local, o, dbRows)
+		p, built := planSync(cfg, f, local, o, dbRows)
 		plan = p
 		// The plan already built every changed row while comparing it with the
 		// row on disk; hand the rows through so the write path does not

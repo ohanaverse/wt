@@ -12,9 +12,6 @@ import (
 // engine works, so a multi-minute warmup keeps showing signs of life.
 var startProgressInterval = 10 * time.Second
 
-// confirmReplace is a test seam over the y/N prompt on /dev/tty.
-var confirmReplace = promptReplace
-
 // osStderr is the progress stream, a seam so tests can capture it.
 var osStderr io.Writer = os.Stderr
 
@@ -32,15 +29,4 @@ func promptReplace(question string) (bool, error) {
 // drive it without a terminal.
 func askYesNo(r io.Reader) (bool, error) {
 	return cli.ReadYesNo(r, false)
-}
-
-// askReplace resolves a replacement question: with a TTY it asks on
-// /dev/tty; without one it refuses and names the flag that would opt in, so a
-// scripted launch tells the operator what to add instead of hanging or
-// guessing.
-func askReplace(question string) (bool, error) {
-	if !stdinTTY() {
-		return false, cli.ErrNoTerminal
-	}
-	return confirmReplace(question)
 }

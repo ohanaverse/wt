@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"slices"
 	"testing"
 
@@ -72,3 +73,10 @@ func stubConfirmRemove(h *host, answer bool) *string {
 }
 
 func sp(s string) *string { return &s }
+
+// runModelList is runModelListWith with no identity catalog: both identity
+// keys are "" and no note about rows without one is printed. The command goes
+// through runModelListWith with the host's catalog.
+func runModelList(out, errOut io.Writer, probe func(*config.Config) localmodels.Snapshot, cfg *config.Config, asJSON bool, width int) error {
+	return runModelListWith(out, errOut, probe, cfg, asJSON, width, nil)
+}

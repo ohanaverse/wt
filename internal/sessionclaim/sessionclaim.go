@@ -38,7 +38,7 @@ const startTolerance = 5
 // Procs is the per-call seam for process facts: whether a pid runs, when it
 // started, and who its parent is. A nil field means the real implementation, so
 // the zero value Procs{} is production and the package-level functions (Self,
-// Join, Hold, Others, AncestorHolds, Holders, Prune) are one-line wrappers over
+// Hold, Others, AncestorHolds, Holders, Prune) are one-line wrappers over
 // it. A test builds a Procs with fakes instead of swapping package state, so
 // tests run in parallel and leak nothing.
 type Procs struct {
@@ -219,65 +219,7 @@ func (pr Procs) live(c Claim) (alive, known bool) {
 // withLock runs fn holding an exclusive flock on dir/.lock, so two wt
 // processes launching at once cannot both see an empty directory.
 func withLock(dir string, fn func() error) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	lock, err := os.OpenFile(filepath.Join(dir, ".lock"), os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	return fn()
-}
-
-// Join checks commonDir/wt-sessions for live claims on c.Path, deleting stale
-// ones, and claims the path for c. With no live others the check and the
-// write happen under one lock, so of two launches at once only one sees an
-// empty directory. With live others it releases the lock, calls ask (which
-// may wait on the person for as long as it likes without blocking other
-// launches), and a false answer writes nothing; a true one locks again and
-// writes, without asking again. c is written atomically and release removes
-// it. release is never nil, so a caller may defer it even when err is set.
-func Join(commonDir string, c Claim, ask func(others []Claim) bool) (release func(), others []Claim, err error) {
-	return Procs{}.Join(commonDir, c, ask)
-}
-
-// Join is the package-level Join with pr's process facts.
-func (pr Procs) Join(commonDir string, c Claim, ask func(others []Claim) bool) (release func(), others []Claim, err error) {
-	release = func() {}
-	dir := filepath.Join(commonDir, "wt-sessions")
-	mine := filepath.Join(dir, strconv.Itoa(c.PID))
-	write := func() error {
-		if err := config.WriteFileAtomic(mine, c.encode(), 0o644); err != nil {
-			return err
-		}
-		release = func() { _ = os.Remove(mine) }
-		return nil
-	}
-	// The parent chain costs a `ps` per generation, so it is walked before the
-	// lock, not under it, and only when there is a claim file to compare with.
-	var parents map[int]bool
-	if hasClaims(dir) {
-		parents = pr.ancestors()
-	}
-	err = withLock(dir, func() error {
-		var err error
-		if others, err = pr.scan(dir, c, parents, true); err != nil || len(others) > 0 {
-			return err
-		}
-		return write()
-	})
-	if err != nil || len(others) == 0 || !ask(others) {
-		return release, others, err
-	}
-	// write sets release, so read it after the call: operand evaluation order
-	// between a variable and a call is unspecified.
-	err = withLock(dir, write)
-	return release, others, err
+	return config.WithFileLock(filepath.Join(dir, ".lock"), fn)
 }
 
 // Hold claims c's path in commonDir/wt-sessions for this process without
@@ -320,7 +262,7 @@ func (pr Procs) Hold(commonDir string, c Claim) (release func(), err error) {
 
 // Others returns the live claims in commonDir/wt-sessions on c.Path other than
 // c's own, without taking the lock or changing anything: a caller that must
-// ask before it claims (the picker's screen) reads first and joins after.
+// ask before it claims (the picker's screen) reads first and holds after.
 // No wt-sessions directory means no others.
 func Others(commonDir string, c Claim) ([]Claim, error) { return Procs{}.Others(commonDir, c) }
 
@@ -389,7 +331,7 @@ type claimEntry struct {
 
 // readClaims reads every claim file in dir (files named by a pid; .lock and
 // rename temp files are skipped). It is the one directory walk the package
-// shares — scan (which serves Others, Join, Hold and Prune), Holders,
+// shares — scan (which serves Others, Hold and Prune), Holders,
 // AncestorHolds and Prune's own before/after reads (the comparison that
 // decides what the prune deletes) must agree on what a claim file is.
 func readClaims(dir string) ([]claimEntry, error) {

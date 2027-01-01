@@ -170,12 +170,15 @@ func timeJSON(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func marshal(e Envelope) ([]byte, error) {
+// EncodeDocument is v as the result documents are written (this package's,
+// removal's, rescue's and rootmove's): two-space indent, no HTML escaping, a
+// trailing newline.
+func EncodeDocument(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(e); err != nil {
+	if err := enc.Encode(v); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -253,7 +256,7 @@ func Encode(r Report) ([]byte, error) {
 		}
 		e.Records = append(e.Records, rj)
 	}
-	return marshal(e)
+	return EncodeDocument(e)
 }
 
 // EncodeError renders the failure envelope: the same document with Error
@@ -264,7 +267,7 @@ func EncodeError(repo string, err error) ([]byte, error) {
 	if err != nil {
 		msg = err.Error()
 	}
-	return marshal(Envelope{
+	return EncodeDocument(Envelope{
 		Version: EnvelopeVersion,
 		Repo:    repo,
 		Rows:    []RowJSON{},

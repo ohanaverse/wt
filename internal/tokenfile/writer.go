@@ -89,6 +89,12 @@ func checkName(name string) error {
 	return nil
 }
 
+// validValue reports whether token may be written as a token's value: long
+// enough, one line, no leading or trailing space.
+func validValue(token string) bool {
+	return !Short(token) && !strings.ContainsAny(token, "\r\n") && strings.TrimSpace(token) == token
+}
+
 // namedForms returns the paths of name's token files that exist, the plain one
 // first.
 func namedForms(dir, name string) ([]string, error) {
@@ -149,6 +155,16 @@ func checkDir(dir string) error {
 		return fmt.Errorf("token directory %s %s", dir, msg)
 	}
 	return nil
+}
+
+// existingDir is checkDir for an operation on name's existing token: a missing
+// directory is ErrNotFound.
+func existingDir(dir, name string) error {
+	err := checkDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %q (no token directory %s)", ErrNotFound, name, dir)
+	}
+	return err
 }
 
 // ensureDir creates dir at 0700 when absent, else requires it to pass dirProblem.
@@ -319,7 +335,7 @@ func add(dir, name, token string, g Grants, now time.Time, hk writeHooks) (AddRe
 	if IsHost(name) {
 		g = HostGrants() // pinned whatever the caller asked
 	}
-	if Short(token) || strings.ContainsAny(token, "\r\n") || strings.TrimSpace(token) != token {
+	if !validValue(token) {
 		return AddResult{}, fmt.Errorf("token for %q is shorter than %d characters, has a line break or has leading or trailing space", name, MinLength)
 	}
 	if err := ensureDir(dir); err != nil {
@@ -379,10 +395,7 @@ func revoke(dir, name string, hk writeHooks) (RevokeResult, error) {
 	if err := checkName(name); err != nil {
 		return RevokeResult{}, err
 	}
-	if err := checkDir(dir); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return RevokeResult{}, fmt.Errorf("%w: %q (no token directory %s)", ErrNotFound, name, dir)
-		}
+	if err := existingDir(dir, name); err != nil {
 		return RevokeResult{}, err
 	}
 	unlock, err := lockDir(dir)
@@ -458,10 +471,7 @@ func inspectRotate(dir, name string) (rotateState, error) {
 	if err := checkName(name); err != nil {
 		return rotateState{}, err
 	}
-	if err := checkDir(dir); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return rotateState{}, fmt.Errorf("%w: %q (no token directory %s)", ErrNotFound, name, dir)
-		}
+	if err := existingDir(dir, name); err != nil {
 		return rotateState{}, err
 	}
 	return inspectRotateLocked(dir, name)
@@ -519,21 +529,18 @@ func CheckRotate(dir, name string) (RotateResult, error) {
 // (ErrNotFound), a token file the reader would reject, a malformed index
 // (nothing written), a value equal to the old one and an invalid new value.
 // The error never holds a token value.
-func Rotate(dir, name, newToken string, now time.Time) (RotateResult, error) {
-	return rotate(dir, name, newToken, now, writeHooks{})
+func Rotate(dir, name, newToken string) (RotateResult, error) {
+	return rotate(dir, name, newToken, writeHooks{})
 }
 
-func rotate(dir, name, newToken string, _ time.Time, hk writeHooks) (RotateResult, error) {
+func rotate(dir, name, newToken string, hk writeHooks) (RotateResult, error) {
 	if err := checkName(name); err != nil {
 		return RotateResult{}, err
 	}
-	if Short(newToken) || strings.ContainsAny(newToken, "\r\n") || strings.TrimSpace(newToken) != newToken {
+	if !validValue(newToken) {
 		return RotateResult{}, fmt.Errorf("new token for %q is shorter than %d characters, has a line break or has leading or trailing space", name, MinLength)
 	}
-	if err := checkDir(dir); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return RotateResult{}, fmt.Errorf("%w: %q (no token directory %s)", ErrNotFound, name, dir)
-		}
+	if err := existingDir(dir, name); err != nil {
 		return RotateResult{}, err
 	}
 	unlock, err := lockDir(dir)

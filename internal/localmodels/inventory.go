@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -200,6 +201,24 @@ func UnregisteredAnswering(cfg *config.Config, client *http.Client, snap Snapsho
 // server, so they share the "omlx" family. The table is internal/provider's.
 func Family(providerID string) string { return provider.FamilyOf(providerID) }
 
+// ModelFamily is the local provider family a session's model id belongs to:
+// the registry model's provider when the id is registered (a cloud model has
+// no local server: ""), else the id's own prefix, since a discovered model's
+// id is family-prefixed (config.DiscoveredModelID). "" when wt has no probe
+// for it. Both stop paths (internal/hoststop, internal/modelserver) decide
+// which sessions use a server by it.
+func ModelFamily(cfg *config.Config, id string) string {
+	if i := config.IndexModelByID(cfg.Models, id); i >= 0 {
+		m := cfg.Models[i]
+		if loc, err := cfg.ResolveLocation(m); err != nil || loc != config.LocationLocal {
+			return ""
+		}
+		return Family(m.ProviderID)
+	}
+	prefix, _, _ := strings.Cut(id, "/")
+	return Family(prefix)
+}
+
 // Families lists every probe family wt knows, sorted.
 func Families() []string { return provider.Families() }
 
@@ -306,44 +325,20 @@ func (s *source) knowsArtifacts() bool {
 }
 
 func (s *source) isRunning(name string) bool {
-	switch s.family {
-	case "ollama":
-		for _, l := range s.loaded {
-			if OllamaNameMatches(l, name) {
-				return true
-			}
-		}
-	case "omlx", "mtplx":
-		for _, l := range s.loaded {
-			if NameMatches(l, name) {
-				return true
-			}
-		}
-	case "mlx_lm_server":
-		// One target+draft pairing per process. The served name is the
-		// target string the server was started with, which wt often cannot
-		// reconstruct, so try a name match first; failing that, a non-empty
-		// /v1/models identifies the model only if it is the family's sole
-		// registered one. With several registered pairings we cannot tell
-		// which is serving, so none is reported Running.
-		for _, l := range s.loaded {
-			if NameMatches(l, name) {
-				return true
-			}
-		}
-		return len(s.loaded) > 0 && s.registered == 1
-	default:
-		// Any other served-only family wt can start (rec) serves one model
-		// under its own name: running when a served id name-matches it.
-		if servedOnly(s.family) {
-			for _, l := range s.loaded {
-				if NameMatches(l, name) {
-					return true
-				}
-			}
-		}
+	match := NameMatches
+	if s.family == "ollama" {
+		match = OllamaNameMatches
 	}
-	return false
+	if slices.ContainsFunc(s.loaded, func(l string) bool { return match(l, name) }) {
+		return true
+	}
+	// mlx_lm_server runs one target+draft pairing per process. The served name
+	// is the target string the server was started with, which wt often cannot
+	// reconstruct, so the name match above is tried first; failing that, a
+	// non-empty /v1/models identifies the model only if it is the family's sole
+	// registered one. With several registered pairings we cannot tell which is
+	// serving, so none is reported Running.
+	return s.family == "mlx_lm_server" && len(s.loaded) > 0 && s.registered == 1
 }
 
 // isLoading reports whether the model name denotes is mid-load: the omlx pool

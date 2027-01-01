@@ -290,8 +290,9 @@ func AliasTargetsEqual(cfg *config.Config, id string, targets []config.AliasTarg
 // filledOrders is ts with every omitted order filled with its 1-based
 // position, in a new slice in ts's own order: the one reading of an omitted
 // order for the edits (ResolveRequest), the sync (SyncFrom, syncSource,
-// SyncPlan), the review rows (TargetReviews) and the comparisons
-// (effectiveTargets).
+// SyncPlan), the review rows (TargetReviews), the listings (AliasViews,
+// AliasesTOML, AliasTargetsText) and the comparisons (effectiveTargets,
+// SameTargetList).
 func filledOrders(ts []config.AliasTarget) []config.AliasTarget {
 	out := slices.Clone(ts)
 	for i := range out {
@@ -300,6 +301,13 @@ func filledOrders(ts []config.AliasTarget) []config.AliasTarget {
 		}
 	}
 	return out
+}
+
+// SameTargetList is true when two target lists are one list: the same models
+// in the same list order with the same orders, an order left out read as its
+// position. Unlike AliasTargetsEqual, the list order counts.
+func SameTargetList(a, b []config.AliasTarget) bool {
+	return slices.Equal(filledOrders(a), filledOrders(b))
 }
 
 // effectiveTargets is ts with every omitted order filled in with the 1-based
@@ -486,14 +494,10 @@ func AliasesTOML(cfg *config.Config) (text string, skipped []SkippedAlias, err e
 			continue
 		}
 		targets := make([]any, 0, len(a.Targets))
-		for i, t := range cfg.AliasTargets(a) {
-			order := t.Order
-			if order < 1 {
-				order = i + 1
-			}
+		for _, t := range filledOrders(cfg.AliasTargets(a)) {
 			row := tomlw.NewTable()
 			row.Set("model", t.Model)
-			row.Set("order", int64(order))
+			row.Set("order", int64(t.Order))
 			targets = append(targets, row)
 		}
 		row := tomlw.NewTable()
@@ -571,12 +575,7 @@ type AliasView struct {
 func AliasViews(cfg *config.Config) []AliasView {
 	out := make([]AliasView, 0, len(cfg.Aliases))
 	for _, a := range cfg.Aliases {
-		v := AliasView{ID: a.ID, RedirectTo: a.RedirectTo, Targets: slices.Clone(cfg.AliasTargets(a))}
-		for i := range v.Targets {
-			if v.Targets[i].Order < 1 {
-				v.Targets[i].Order = i + 1
-			}
-		}
+		v := AliasView{ID: a.ID, RedirectTo: a.RedirectTo, Targets: filledOrders(cfg.AliasTargets(a))}
 		w, limiting := windows.Alias(cfg, a)
 		v.Context, v.Limiting = w.Tokens, limiting
 		if w.Tokens > 0 {
@@ -745,12 +744,8 @@ func ParseAliasTargets(cfg *config.Config, specs []string) ([]config.AliasTarget
 func AliasTargetsText(cfg *config.Config, a config.Alias) string {
 	ts := cfg.AliasTargets(a)
 	parts := make([]string, 0, len(ts))
-	for i, t := range ts {
-		order := t.Order
-		if order < 1 {
-			order = i + 1
-		}
-		parts = append(parts, t.Model+":"+strconv.Itoa(order))
+	for _, t := range filledOrders(ts) {
+		parts = append(parts, t.Model+":"+strconv.Itoa(t.Order))
 	}
 	return strings.Join(parts, ", ")
 }

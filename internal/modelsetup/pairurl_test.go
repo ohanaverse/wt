@@ -14,6 +14,7 @@ import (
 	"github.com/ohanaverse/wt/internal/litellm"
 	"github.com/ohanaverse/wt/internal/modelclient"
 	"github.com/ohanaverse/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/urlruletest"
 )
 
 // wantNotCheckedPairAtURL pins the fixed text every LiteLLM network check
@@ -148,7 +149,7 @@ func pieceShown(raw, got, baseline string) string {
 		got = strings.ReplaceAll(got, fixed, "")
 	}
 	lower, base := strings.ToLower(got), strings.ToLower(baseline)
-	for _, tok := range credTokens(raw) {
+	for _, tok := range urlruletest.CredTokens(raw) {
 		forms := []string{tok}
 		if dec, err := neturl.PathUnescape(tok); err == nil && dec != tok && len(dec) >= 2 {
 			forms = append(forms, dec)
@@ -181,14 +182,14 @@ func pieceShown(raw, got, baseline string) string {
 // the fixed sentence; and a plan that writes the pair writes that clean url,
 // never the '@' one.
 func TestNoPieceOfAnAtPairURLReachesAnyOutput(t *testing.T) {
-	if len(hostileAtURLs) < 60 {
-		t.Fatalf("only %d hostile urls", len(hostileAtURLs))
+	if len(urlruletest.HostileAtURLs()) < 60 {
+		t.Fatalf("only %d hostile urls", len(urlruletest.HostileAtURLs()))
 	}
 	baseline, bf, _ := pairSurfaces(t, "http://localhost:4000")
 	if !bf.called("Net.Get http://localhost:4000/health/liveliness") {
 		t.Fatalf("the plain pair url was not probed; the property would hold vacuously: %q", bf.calls)
 	}
-	for _, raw := range hostileAtURLs {
+	for _, raw := range urlruletest.HostileAtURLs() {
 		got, of, envs := pairSurfaces(t, raw)
 		for name, text := range got {
 			if piece := pieceShown(raw, text, baseline[name]); piece != "" {
@@ -228,7 +229,7 @@ func TestNoPieceOfAnAtPairURLReachesAnyOutput(t *testing.T) {
 // the fixed not-checked sentence with no status, while the file checks that
 // need no url (restart owed, plist mode) still run.
 func TestObserveHidesAnAtPairURLAndChecksNothingOfIt(t *testing.T) {
-	for _, raw := range append([]string{modelclient.HiddenURL}, hostileAtURLs...) {
+	for _, raw := range append([]string{modelclient.HiddenURL}, urlruletest.HostileAtURLs()...) {
 		f, st := pairObserve(t, raw)
 		if st.Pair.URL != modelclient.HiddenURL || !st.Pair.KeySet || st.Pair.Err != "" {
 			t.Errorf("%q: Pair = %+v, want the url hidden and the key set", raw, st.Pair)

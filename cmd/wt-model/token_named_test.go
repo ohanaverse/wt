@@ -531,3 +531,18 @@ func TestTokenAddHostAsksBeyondLoopback(t *testing.T) {
 		t.Fatalf("--yes: %v", err)
 	}
 }
+
+// TestListenIsLoopback checks which listen addresses the token commands take
+// for loopback: an address that is not surely loopback (empty, unparseable, or
+// a spelling of localhost other than the exact word) must still ask before the
+// header mode is granted, so each of those reads as false.
+func TestListenIsLoopback(t *testing.T) {
+	for addr, want := range map[string]bool{
+		"127.0.0.1:8787": true, "[::1]:8787": true, "[::ffff:127.0.0.1]:8787": true, "localhost:8787": true,
+		"LocalHost:8787": false, "0.0.0.0:8787": false, ":8787": false, "gpu.example:8787": false, "127.0.0.1": false, "": false,
+	} {
+		if got := listenIsLoopback(addr); got != want {
+			t.Errorf("listenIsLoopback(%q) = %v; want %v", addr, got, want)
+		}
+	}
+}

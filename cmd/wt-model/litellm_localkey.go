@@ -75,7 +75,7 @@ func localKeyAdmin() (*litellm.AdminClient, error) {
 	if err != nil {
 		return nil, config.ConfigError(err)
 	}
-	admin := adminFromPair(pair.URL, pair.APIKey)
+	admin := litellm.AdminFromPair(pair.URL, pair.APIKey)
 	if admin == nil {
 		return nil, errors.New("the LiteLLM proxy url and key are not both set — run 'wt-model litellm set --url URL --api-key KEY'")
 	}

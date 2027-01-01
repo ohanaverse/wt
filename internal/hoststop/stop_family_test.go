@@ -14,7 +14,7 @@ import (
 )
 
 // TestStopStateCountsSessionsFamilyWide verifies the stop state counts the
-// live wt sessions of a provider family from every live session (stopDeps.live), not
+// live wt sessions of a provider family from every live session (stopDeps.sessions), not
 // from the candidates: a model that is not running, an omlx-6bit row, and a
 // discovered model no registry lists all count under their family, while a
 // cloud model of the same provider and another family's sessions do not. The
@@ -58,8 +58,10 @@ func TestStopStateCountsSessionsFamilyWide(t *testing.T) {
 	if o := st.Families["ollama"]; o.Untrusted || o.Down || o.Sessions != 0 {
 		t.Errorf("ollama = %+v, want trusted, up, and no session from a cloud model", o)
 	}
-	if got := strings.Join(st.Unknown(), ","); got != "omlx" {
-		t.Errorf("Unknown = %q, want omlx alone: a refused port is known to serve nothing", got)
+	// Untrusted and not down is "wt cannot tell": omlx alone is that here,
+	// since a refused port is known to serve nothing (mtplx above).
+	if fs := st.Families["omlx"]; !fs.Probed || !fs.Untrusted || fs.Down {
+		t.Errorf("omlx = %+v, want probed, untrusted and not down", fs)
 	}
 }
 
@@ -89,7 +91,7 @@ func TestStopStateMarksOnlyProbedFamilies(t *testing.T) {
 	// is not probed at all (nothing is dialed here).
 	d := h.deps()
 	d.inventory = localmodels.Inventory
-	d.live = func() map[string]int { return nil }
+	d.sessions = nil
 	st = stopState(&config.Config{Providers: []config.Provider{{ID: "mtplx"}}}, d)
 	if fs, ok := st.Families["mtplx"]; ok || fs.Probed {
 		t.Errorf("mtplx = %+v (present %v), want no entry for a row the inventory does not probe", fs, ok)
@@ -142,7 +144,7 @@ func TestStopStateReadsThePidfileOnlyBehindARefusedPort(t *testing.T) {
 // TestProcessSeamsAreClosedInThisPackage pins what TestMain arms: the mtplx
 // pidfile is a scratch path and the process-table read fails, even with a
 // live pid in that pidfile. A test here that reaches the production stop
-// state (ReadStopState, PickerWith) would otherwise read the developer's
+// state (ReadStopStateSessions) would otherwise read the developer's
 // mtplx pidfile and inspect their processes; this is the test that fails when
 // lifecycle.IsolateProcessesForTest() is dropped from TestMain.
 func TestProcessSeamsAreClosedInThisPackage(t *testing.T) {
@@ -234,19 +236,14 @@ func TestStopStateAsksTheMachineOnlyWhereItCanHelp(t *testing.T) {
 }
 
 // TestDefaultStopDepsReadTheGivenSessions pins that the host stop's session
-// counts are the ones the caller read from the model server: counts answers
-// for the ids asked, live for every id, and nil means no session anywhere.
+// counts are the ones the caller read from the model server, every id of them,
+// and that nil means no session anywhere.
 func TestDefaultStopDepsReadTheGivenSessions(t *testing.T) {
 	d := defaultStopDeps(map[string]int{"omlx/a": 2, "omlx/b": 1})
-	got := d.counts([]string{"omlx/a", "omlx/zzz"})
-	if len(got) != 1 || got["omlx/a"] != 2 {
-		t.Errorf("counts = %v, want only omlx/a:2", got)
+	if d.sessions["omlx/a"] != 2 || d.sessions["omlx/b"] != 1 || len(d.sessions) != 2 {
+		t.Errorf("sessions = %v", d.sessions)
 	}
-	if live := d.live(); live["omlx/b"] != 1 || len(live) != 2 {
-		t.Errorf("live = %v", live)
-	}
-	none := defaultStopDeps(nil)
-	if n := len(none.counts([]string{"omlx/a"})); n != 0 || len(none.live()) != 0 {
-		t.Errorf("nil sessions: counts %d, live %v", n, none.live())
+	if none := defaultStopDeps(nil); len(none.sessions) != 0 {
+		t.Errorf("nil sessions: %v", none.sessions)
 	}
 }

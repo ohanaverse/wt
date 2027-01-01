@@ -29,16 +29,20 @@ func (d *RegistryDoc) validateTouched() error {
 			return fmt.Errorf("%w: provider %q: %w", ErrRegistryInvalid, rowID(row), err)
 		}
 	}
+	if len(d.touchedProviders)+len(d.touchedModels)+len(d.touchedAliases) == 0 {
+		return nil
+	}
+	after := d.refConfig()
 	for _, row := range d.touchedModels {
 		if err := validateModelRow(row); err != nil {
 			return fmt.Errorf("%w: model %q: %w", ErrRegistryInvalid, rowID(row), err)
 		}
 		// Its message names the model itself, as Config.Validate's does.
-		if err := d.validateModelRefs(row); err != nil {
+		if err := validateModelRefs(after, row); err != nil {
 			return fmt.Errorf("%w: %w", ErrRegistryInvalid, err)
 		}
 	}
-	return d.validateAliases()
+	return d.validateAliases(after)
 }
 
 // validateAliases holds the aliases this write touched to every alias rule
@@ -49,11 +53,7 @@ func (d *RegistryDoc) validateTouched() error {
 // Exclusive family (#690).
 // Such an alias is refused only for a fault the write gave it; one it
 // already had (a hand edit elsewhere) is not this write's doing.
-func (d *RegistryDoc) validateAliases() error {
-	if len(d.touchedAliases)+len(d.touchedModels)+len(d.touchedProviders) == 0 {
-		return nil
-	}
-	after := d.refConfig()
+func (d *RegistryDoc) validateAliases(after *Config) error {
 	for _, row := range d.touchedAliases {
 		if err := d.validateAliasRow(after, row); err != nil {
 			return fmt.Errorf("%w: %w", ErrRegistryInvalid, err)
@@ -138,23 +138,18 @@ func rowValue(row *tomlw.Table, key string) any {
 // provider, model_name, context_window and location, and every alias (decodeAliasRow). Native-ness is
 // derived as the loader derives it.
 func (d *RegistryDoc) refConfig() *Config {
-	str := func(t *tomlw.Table, key string) string {
-		v, _ := t.Get(key)
-		s, _ := v.(string)
-		return s
-	}
 	cfg := &Config{}
 	for _, p := range d.rows("providers") {
-		prov := Provider{ID: rowID(p), Location: Location(str(p, "location"))}
+		prov := Provider{ID: rowID(p), Location: Location(p.GetString("location"))}
 		if auth, ok := p.Get("auth"); ok {
 			if t, isTable := auth.(*tomlw.Table); isTable {
-				prov.Auth.Type = str(t, "type")
+				prov.Auth.Type = t.GetString("type")
 			}
 		}
 		cfg.Providers = append(cfg.Providers, prov)
 	}
 	for _, m := range d.rows("models") {
-		mod := Model{ID: rowID(m), ProviderID: str(m, "provider_id"), ModelName: str(m, "model_name"), Location: Location(str(m, "location"))}
+		mod := Model{ID: rowID(m), ProviderID: m.GetString("provider_id"), ModelName: m.GetString("model_name"), Location: Location(m.GetString("location"))}
 		// The window the shrink check of an alias write reads inside the lock
 		// (#689); a value that is not a whole non-negative number is no window.
 		switch w := rowValue(m, "context_window").(type) {
@@ -184,20 +179,12 @@ var ErrNoProviderRow = errors.New("names no provider row")
 // "cloud". Without them `wt-model model edit --location mars` would be written, and
 // every wt command would then refuse to run until the file was fixed by hand.
 // ResolveLocation is the judge, as everywhere else; it is asked over the
-// document's provider rows as they are after apply, so a provider row seeded
-// in the same write counts. Errors are marked ErrRegistryEntry like
-// Config.Validate's, so the repair hint names registry.toml.
-func (d *RegistryDoc) validateModelRefs(row *tomlw.Table) error {
-	str := func(t *tomlw.Table, key string) string {
-		v, _ := t.Get(key)
-		s, _ := v.(string)
-		return s
-	}
-	cfg := &Config{}
-	for _, p := range d.rows("providers") {
-		cfg.Providers = append(cfg.Providers, Provider{ID: rowID(p), Location: Location(str(p, "location"))})
-	}
-	m := Model{ID: rowID(row), ProviderID: str(row, "provider_id"), Location: Location(str(row, "location"))}
+// document's provider rows as they are after apply (cfg, from refConfig), so a
+// provider row seeded in the same write counts. Errors are marked
+// ErrRegistryEntry like Config.Validate's, so the repair hint names
+// registry.toml.
+func validateModelRefs(cfg *Config, row *tomlw.Table) error {
+	m := Model{ID: rowID(row), ProviderID: row.GetString("provider_id"), Location: Location(row.GetString("location"))}
 	if cfg.ProviderByID(m.ProviderID) == nil {
 		return registryEntryError(fmt.Errorf("model %q: provider_id %q %w", m.ID, m.ProviderID, ErrNoProviderRow))
 	}

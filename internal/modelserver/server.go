@@ -252,7 +252,7 @@ func (s *Server) routes() http.Handler {
 	root.Handle("/control/v1/", requireToken(s.o.Tokens, controlErrors(ctl)))
 	// The gateway authenticates itself; it is not wrapped again.
 	root.Handle("/v1/", modelgateway.New(modelgateway.Config{
-		Upstream: s.o.Upstream, UpstreamKey: s.o.UpstreamKey, Token: s.o.Token, Tokens: s.o.Tokens,
+		Upstream: s.o.Upstream, UpstreamKey: s.o.UpstreamKey, Tokens: s.o.Tokens,
 		AllowPaths:         modelgateway.InferencePaths,
 		SubscriptionSwitch: &s.subscription,
 		Local:              s.local,
@@ -394,11 +394,10 @@ func unknownModel(id string) string { return fmt.Sprintf("unknown model %q", id)
 
 // refuseNotLocal answers 404 when the caller's token is local-only and judge
 // says no to id, and reports whether it did.
-func (s *Server) refuseNotLocal(w http.ResponseWriter, r *http.Request, id string, judge func(localSet, string) bool) bool {
+func (s *Server) refuseNotLocal(w http.ResponseWriter, r *http.Request, cfg *config.Config, id string, judge func(localSet, string) bool) bool {
 	if !grantsOf(r.Context()).LocalOnly {
 		return false
 	}
-	cfg := s.d.Config()
 	if needsRead(cfg, id) && judge(newLocalSet(cfg, s.d.Inventory(cfg)), id) {
 		return false
 	}
@@ -412,11 +411,10 @@ func (s *Server) refuseNotLocal(w http.ResponseWriter, r *http.Request, id strin
 // local model that fails the rule is not refused, since one that does not exist
 // is not either: it is blanked, which matches no loaded model and leaves the
 // start the same work to do.
-func (s *Server) refuseHiddenStops(w http.ResponseWriter, r *http.Request, stop []string) bool {
+func (s *Server) refuseHiddenStops(w http.ResponseWriter, r *http.Request, cfg *config.Config, stop []string) bool {
 	if !grantsOf(r.Context()).LocalOnly {
 		return false
 	}
-	cfg := s.d.Config()
 	for i, id := range stop {
 		switch {
 		case residentVisible(cfg, id):
@@ -458,10 +456,12 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, modelapi.CodeForbiddenScope, modelapi.MsgForbiddenScope)
 		return
 	}
-	if req.Others != nil && s.refuseHiddenStops(w, r, req.Others.Stop) {
+	// One load, so the refusals and the job key judge one registry.
+	cfg := s.d.Config()
+	if req.Others != nil && s.refuseHiddenStops(w, r, cfg, req.Others.Stop) {
 		return
 	}
-	if s.refuseNotLocal(w, r, req.Model, localSet.Usable) {
+	if s.refuseNotLocal(w, r, cfg, req.Model, localSet.Usable) {
 		return
 	}
 	// A start of a model whose start is already queued or running joins that
@@ -470,7 +470,6 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	// first one's route restart. An alias's start is keyed by its local
 	// target (startKey), so it joins a start of that model and the reverse.
 	// Restricted and unrestricted starts never share a job (joinStart).
-	cfg := s.d.Config()
 	localOnly := grantsOf(r.Context()).LocalOnly
 	requested := req.Model
 	if localOnly {
@@ -496,7 +495,7 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, modelapi.CodeBadRequest, "model is required")
 		return
 	}
-	if s.refuseNotLocal(w, r, req.Model, localSet.Allowed) {
+	if grantsOf(r.Context()).LocalOnly && s.refuseNotLocal(w, r, s.d.Config(), req.Model, localSet.Allowed) {
 		return
 	}
 	id := s.jobs.Submit("stop", req.Model, s.invalidatingRouted(s.d.StopJob(req, s.sessions)))

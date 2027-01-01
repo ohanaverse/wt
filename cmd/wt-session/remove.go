@@ -4,6 +4,7 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/removal"
 	"github.com/spf13/cobra"
 )
@@ -168,11 +170,7 @@ func executeRemove(cmd *cobra.Command, a *app, f removeFlags, args []string) err
 	in.OriginRows = slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "origin/") })
 	snap, err := cleanup.Gather(cleanup.Git{Dir: cwd}, in)
 	if err != nil {
-		repo := snap.Repo
-		if repo == "" {
-			repo = cwd
-		}
-		return removeFail(out, f, repo, 1, err)
+		return removeFail(out, f, cmp.Or(snap.Repo, cwd), 1, err)
 	}
 	copts := cleanup.Options{Now: removeNow(), MinAge: f.minAge}
 	report := cleanup.Classify(snap, copts)
@@ -196,10 +194,10 @@ func executeRemove(cmd *cobra.Command, a *app, f removeFlags, args []string) err
 	if runnable > 0 && !f.dryRun && !f.yes {
 		ask, answer := cmd.ErrOrStderr(), cmd.InOrStdin()
 		if !removeTTY(answer, ask) {
-			return removeFail(out, f, snap.Repo, 3, errors.New("approval missing: pass --yes (there is no terminal to ask); nothing was removed"))
+			return removeFail(out, f, snap.Repo, 3, cli.ApprovalMissing("--yes", "nothing was removed"))
 		}
 		if !promptRemove(ask, answer, items, runnable) {
-			return removeFail(out, f, snap.Repo, 3, errors.New("approval missing: declined; nothing was removed"))
+			return removeFail(out, f, snap.Repo, 3, cli.Declined("nothing was removed"))
 		}
 	}
 

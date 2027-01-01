@@ -60,9 +60,6 @@ type dbRoutes struct {
 	// listed.
 	current []DBModel
 	listed  bool
-	// listTried is set by the first list(), so a write that looks early (the
-	// launch ensure, holds) and again later lists once and keeps one answer.
-	listTried bool
 	// deployments is every deployment the same listing showed (any
 	// owner's), for the write's subscription check (gateSubscription), so
 	// one write lists /model/info once.
@@ -125,10 +122,7 @@ func newDBRoutes(o Options) *dbRoutes {
 	if o.Admin == nil {
 		return nil
 	}
-	base := o.DBCtx
-	if base == nil {
-		base = o.Ctx
-	}
+	base := o.Ctx
 	if base == nil {
 		base = context.Background()
 	}
@@ -175,10 +169,6 @@ func (d *dbRoutes) gate(f *File) bool {
 // list reads the database; a failure gives up the database path (the caller
 // then reports what it cost through unlisted).
 func (d *dbRoutes) list() bool {
-	if d.listTried {
-		return d.listed
-	}
-	d.listTried = true
 	rows, err := d.admin.listRows(d.context())
 	if err != nil {
 		d.reason = oneLine(err)
@@ -186,19 +176,6 @@ func (d *dbRoutes) list() bool {
 	}
 	d.current, d.deployments, d.listed = dbModelsOf(rows), deploymentsOf(rows), true
 	return true
-}
-
-// holds reports whether the database already serves id as a wt row, looking
-// (gate, then one listing) when this write has not yet. It is the launch
-// ensure's question (AddMissingOnly): a cloud model whose row is in the
-// database is sync's and is neither built nor compared, as a file row is. A
-// closed gate or a failed listing answers false, and the write goes on to
-// report them exactly as it would have. nil-safe.
-func (d *dbRoutes) holds(f *File, id string) bool {
-	if d == nil || !d.gate(f) || !d.list() {
-		return false
-	}
-	return slices.ContainsFunc(d.owned(), func(m DBModel) bool { return m.ID == DBID(id) })
 }
 
 // holdCloud takes out of add the cloud routes that live in neither store as
@@ -246,22 +223,7 @@ func dbEligible(cfg *config.Config, id string) bool {
 		return true
 	}
 	i := config.IndexModelByID(cfg.Models, id)
-	if i < 0 {
-		return false
-	}
-	m := cfg.Models[i]
-	if m.Native {
-		return false
-	}
-	p := cfg.ProviderByID(m.ProviderID)
-	if p == nil || p.Auth.Type == "native" {
-		return false
-	}
-	if loc, err := cfg.ResolveLocation(m); err != nil || loc != config.LocationCloud {
-		return false
-	}
-	_, ok := PolicyFor(m.ProviderID)
-	return ok
+	return i >= 0 && routeableAs(cfg, cfg.Models[i], config.LocationCloud)
 }
 
 func oneLine(err error) string {
@@ -273,7 +235,7 @@ func oneLine(err error) string {
 func (d *dbRoutes) owned() []DBModel {
 	var out []DBModel
 	for _, m := range d.current {
-		if isManagedDB(m) && strings.HasPrefix(m.ID, DBIDPrefix) {
+		if isModelDB(m) {
 			out = append(out, m)
 		}
 	}
@@ -682,7 +644,7 @@ func readOnlyDB(o Options, f *File) (*dbRoutes, []RowInfo) {
 	return d, d.routeRows()
 }
 
-// preview turns a plan made with the database's rows (planSyncWithDB) into
+// preview turns a plan made with the database's rows (planSync) into
 // what the real Sync would do with them, writing nothing: route's decisions
 // replayed without its API calls. It returns the ids of the adds the
 // database would carry (they never reach config.yaml), and on the plan:

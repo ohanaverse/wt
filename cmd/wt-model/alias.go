@@ -457,59 +457,17 @@ func (h *host) runAliasSet(ctx context.Context, out, errOut io.Writer, rec serve
 	if loadErr != nil {
 		return config.ConfigError(loadErr)
 	}
-	var err error
 	req := modeladmin.AliasRequest{ID: strings.TrimSpace(id), ContextWindow: window}
 	if len(specs) == 0 {
 		// A window-only set: the alias must exist and keeps its targets.
 		req.KeepTargets = true
-		if req, err = modeladmin.KeepStoredTargets(cfg, req); err != nil {
+	} else {
+		var err error
+		if req.Targets, err = modeladmin.ParseAliasTargets(cfg, specs); err != nil {
 			return err
 		}
-	} else if req.Targets, err = modeladmin.ParseAliasTargets(cfg, specs); err != nil {
-		return err
 	}
-	if err := modeladmin.CheckAlias(cfg, req); err != nil {
-		return err
-	}
-	// The shrink guard (decision 7) reads the same cfg the check did; the
-	// write checks the request again against the file under its lock. The rule
-	// itself is modeladmin.AliasWindowChange's, shared with the Aliases tab.
-	wc := modeladmin.AliasWindowChange(cfg, req)
-	oldW, newW, shrinks := wc.Old, wc.New, wc.Shrinks
-	if dryRun {
-		// The write's own apply over a detached copy of the registry, so the
-		// dry run refuses what the real run refuses (an alias malformed
-		// outside the targets, which the rewrite keeps), in the same words,
-		// and says `no change` where the real run would, with no note.
-		plain := req
-		plain.Guard = nil
-		changed, err := modeladmin.PlanAliasesAs([]modeladmin.AliasRequest{plain}, "set")
-		if err != nil {
-			return err
-		}
-		if len(changed) == 0 {
-			fmt.Fprintf(out, "no change: %s\n", req.ID)
-			fmt.Fprintln(out, "dry run: nothing was changed")
-			return nil
-		}
-		printOverrideNotes(errOut, cfg, req)
-		return h.printAliasDryRun(out, wc)
-	}
-	if err := h.askShrink(ctx, errOut, rec, req.ID, wc, acceptSmaller); err != nil {
-		return err
-	}
-	req.Guard = modeladmin.ShrinkGuard(req, acceptSmaller, shrinks, oldW, newW)
-	changed, err := modeladmin.SetAlias(req)
-	if err != nil {
-		return err
-	}
-	if !changed {
-		fmt.Fprintf(out, "no change: %s\n", req.ID)
-		return nil
-	}
-	fmt.Fprintf(out, "set alias: %s\n", req.ID)
-	printOverrideNotes(errOut, cfg, req)
-	return h.syncAndWarn(out, errOut, nil)
+	return h.runAliasEdit(ctx, out, errOut, rec, cfg, req, acceptSmaller, dryRun, false, nil)
 }
 
 // printOverrideNotes says, for each request that leaves its alias with a
@@ -768,17 +726,8 @@ func (h *host) runAliasApply(ctx context.Context, out, errOut io.Writer, rec ser
 		}
 		question := "Applying " + path + " makes " + strconv.Itoa(len(shrinking)) + " alias window(s) smaller:\n  " +
 			strings.Join(sentences, "\n  ") + "\nApply it anyway?"
-		ok, err := h.confirmRemove(question)
-		if errors.Is(err, cli.ErrNoTerminal) {
-			for _, s := range sentences {
-				fmt.Fprintf(errOut, "wt-model: note: %s\n", s)
-			}
-		}
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--accept-smaller-window", "nothing was changed")
-		}
-		if !ok {
-			return cli.Declined("nothing was changed")
+		if err := h.approveShrink(errOut, question, sentences); err != nil {
+			return err
 		}
 	}
 	writes := make([]modeladmin.AliasRequest, 0, len(items))
@@ -821,22 +770,14 @@ func aliasApplyError(path string, err error) error {
 	return fmt.Errorf("%s: %w; nothing was changed", path, err)
 }
 
-// printAliasDryRun is `alias set --dry-run`: the targets, the window change
-// and each database row the write's sync would plan for the alias, as id,
-// target, order and h8 — never its params (a cloud target's row holds its
-// resolved key). A local target is live only while it runs (the inventory
-// probe says), so a stopped one plans no row and says so; a Claude
+// printAliasDryRunBlock is one alias's block of `alias set --dry-run` and
+// `alias apply --dry-run` (each prints its own footer): the targets, the
+// window change and each database row the write's sync would plan for the
+// alias, as id, target, order and h8 — never its params (a cloud target's row
+// holds its resolved key). A local target is live only while it runs (the
+// inventory probe says), so a stopped one plans no row and says so; a Claude
 // subscription target is live only while the write's subscription check is
 // clean, and is skipped with the check's own reason otherwise.
-func (h *host) printAliasDryRun(out io.Writer, wc modeladmin.WindowChange) error {
-	h.printAliasDryRunBlock(out, wc)
-	fmt.Fprintln(out, "dry run: nothing was changed")
-	return nil
-}
-
-// printAliasDryRunBlock is printAliasDryRun without its footer, so `alias
-// apply --dry-run` can print one block per changed alias and one footer for
-// the whole file.
 //
 // Each window is marked with a * when it rests on the default, as the list's
 // CONTEXT column marks it.
@@ -974,12 +915,8 @@ func (h *host) runAliasRm(ctx context.Context, out, errOut io.Writer, rec serves
 		}
 	}
 	if !yes {
-		ok, err := h.confirmRemove(fmt.Sprintf("Remove %d alias(es) from the registry (%s)? Their LiteLLM routes go with them.", len(ids), strings.Join(ids, ", ")))
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was removed")
-		}
-		if !ok {
-			return cli.Declined("nothing was removed")
+		if err := approve(h.confirmRemove, fmt.Sprintf("Remove %d alias(es) from the registry (%s)? Their LiteLLM routes go with them.", len(ids), strings.Join(ids, ", ")), "--yes", "nothing was removed"); err != nil {
+			return err
 		}
 	}
 	return h.removeAliasesAndSync(out, errOut, ids)
@@ -1031,12 +968,8 @@ func (h *host) runAliasRmFinished(ctx context.Context, out, errOut io.Writer, re
 		return nil
 	}
 	if !yes {
-		ok, err := h.confirmRemove(fmt.Sprintf("Remove %d finished redirect(s) from the registry (%s)? Their LiteLLM routes go with them.", len(ids), strings.Join(ids, ", ")))
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was removed")
-		}
-		if !ok {
-			return cli.Declined("nothing was removed")
+		if err := approve(h.confirmRemove, fmt.Sprintf("Remove %d finished redirect(s) from the registry (%s)? Their LiteLLM routes go with them.", len(ids), strings.Join(ids, ", ")), "--yes", "nothing was removed"); err != nil {
+			return err
 		}
 	}
 	return h.removeAliasesAndSync(out, errOut, ids)

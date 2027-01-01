@@ -439,7 +439,7 @@ func (s startSync) run(ctx context.Context, cfg *config.Config, errOut io.Writer
 	if _, err := os.Stat(litellm.DefaultPath()); errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	admin := adminFromPair(cfg.LitellmBaseURL(), cfg.LitellmAPIKey())
+	admin := litellm.AdminFromPair(cfg.LitellmBaseURL(), cfg.LitellmAPIKey())
 	if admin == nil {
 		fmt.Fprintf(errOut, startSyncSkipped, "the LiteLLM proxy pair is not set")
 		return
@@ -452,7 +452,7 @@ func (s startSync) run(ctx context.Context, cfg *config.Config, errOut io.Writer
 	_, lerr := admin.List(lctx)
 	cancel()
 	if lerr != nil {
-		fmt.Fprintf(errOut, startSyncSkipped, "its database routes could not be listed ("+strings.Join(strings.Fields(lerr.Error()), " ")+")")
+		fmt.Fprintf(errOut, startSyncSkipped, "its database routes could not be listed ("+oneLineText(lerr.Error())+")")
 		return
 	}
 	desired, o, probeWarns := litellm.SyncInputs(cfg, s.probe)
@@ -620,7 +620,7 @@ func serverOptions(listen, token string, idle time.Duration, upstream *url.URL, 
 // localKeyCheck loads the local key and checks it with the proxy serve
 // forwards to, with the main key as the admin credential.
 func localKeyCheck(upstream *url.URL, upstreamKey string) func(context.Context) (string, error) {
-	admin := adminFromPair(upstream.String(), upstreamKey)
+	admin := litellm.AdminFromPair(upstream.String(), upstreamKey)
 	return func(ctx context.Context) (string, error) {
 		if admin == nil {
 			return "", errors.New("the local key cannot be checked: the LiteLLM proxy pair is not set")

@@ -599,12 +599,12 @@ func openRegular(p string) (*os.File, int64, ScanStatus, error) {
 // ReadCapped reads the first max bytes of a regular file (ScanSkipped with
 // exactly max bytes for a larger one).
 func (osScan) ReadCapped(p string, max int64) ([]byte, ScanStatus, error) {
-	f, _, st, err := openRegular(p)
+	f, size, st, err := openRegular(p)
 	if err != nil {
 		return nil, st, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	data, err := readSized(f, size, max+1)
 	if err != nil {
 		return nil, ScanFailed, err
 	}
@@ -630,7 +630,16 @@ func (osScan) ReadTail(p string, max int64) ([]byte, error) {
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(io.LimitReader(f, max))
+	return readSized(f, size-start, max)
+}
+
+// readSized reads at most limit bytes of r, sizing the buffer once from size,
+// the file's size when it was opened: the scan reads many large transcripts
+// inside a fixed time budget. A file that grew or shrank is still read right.
+func readSized(r io.Reader, size, limit int64) ([]byte, error) {
+	buf := bytes.NewBuffer(make([]byte, 0, min(size, limit)+bytes.MinRead))
+	_, err := buf.ReadFrom(io.LimitReader(r, limit))
+	return buf.Bytes(), err
 }
 
 func absentOrFailed(err error) ScanStatus {

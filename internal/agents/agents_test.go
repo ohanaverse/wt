@@ -387,7 +387,7 @@ func TestCommand(t *testing.T) {
 	m := cloudModel("test-model")
 	workdir := "/tmp"
 
-	cmd, _, err := command(d, m, false, directRoute(m), workdir)
+	cmd, _, err := command("pi", d, m, false, directRoute(m), workdir)
 	if err != nil {
 		// pi may not be installed; that's fine, just verify the error is clear.
 		if !strings.Contains(err.Error(), "not installed") {
@@ -413,7 +413,7 @@ func TestCommandClearsInheritedEnv(t *testing.T) {
 	t.Setenv("ANTHROPIC_BASE_URL", "http://localhost:11434")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "ollama")
 
-	cmd, _, err := command(clearEnvDriver{}, config.Model{}, false, directRoute(config.Model{}), "/tmp")
+	cmd, _, err := command("", clearEnvDriver{}, config.Model{}, false, directRoute(config.Model{}), "/tmp")
 	if err != nil {
 		t.Fatalf("command: %v", err)
 	}
@@ -513,7 +513,7 @@ func TestCommandPrintsWarning(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stderr = w
-	_, _, cmdErr := command(warnDriver{}, config.Model{}, false, directRoute(config.Model{}), "/tmp")
+	_, _, cmdErr := command("", warnDriver{}, config.Model{}, false, directRoute(config.Model{}), "/tmp")
 	w.Close()
 	os.Stderr = old
 	if cmdErr != nil {
@@ -837,7 +837,7 @@ func TestIssueFor(t *testing.T) {
 // the caller's directory instead of the worktree it was launched in.
 func TestCommandSetsPWDToTheWorkdir(t *testing.T) {
 	t.Setenv("PWD", "/stale/caller")
-	cmd, _, err := command(clearEnvDriver{}, config.Model{}, false, directRoute(config.Model{}), "/work/tree")
+	cmd, _, err := command("", clearEnvDriver{}, config.Model{}, false, directRoute(config.Model{}), "/work/tree")
 	if err != nil {
 		t.Fatal(err)
 	}

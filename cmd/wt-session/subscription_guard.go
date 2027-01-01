@@ -281,23 +281,6 @@ func launchProfileKeysFor(agent string, m config.Model, cfg *config.Config, pp *
 	return launchProfileKeys(rp)
 }
 
-// slotRowsOf is the catalog rows of a slot profile's slot models, in
-// FilledOrder (a model in several slots once): what the guard judges for a
-// slot launch.
-func slotRowsOf(rows []modelapi.Row, c profiles.SlotCheck) []modelapi.Row {
-	byID := catalog.WireByID(rows)
-	var out []modelapi.Row
-	seen := map[string]bool{}
-	for _, s := range c.FilledOrder() {
-		id := c.Profile.Slots[s]
-		if r, ok := byID[id]; ok && !seen[id] {
-			seen[id] = true
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // headerModeProfileErr is the appliers' backstop (#597, decision 7): a
 // header-mode command whose launch profile would replace the merged header
 // or displace the checked login is refused, naming the key, never a value.

@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/charmbracelet/bubbles/list"
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,20 +22,17 @@ func (m *model) recordRouteNotes(notes string) {
 }
 
 // startState is the in-flight start job (phaseStarting, remote_start.go):
-// which row, when it began, how to cancel it, and the channel carrying its
-// messages.
+// which row, how to cancel it, and the channel carrying its messages.
 type startState struct {
 	id   int
 	item *modelItem
 	// allow and others are what this attempt was given (AllowReplace and the
 	// others plan), so a refusal's dialog knows which questions are still
 	// open and what its retry carries.
-	allow      bool
-	others     othersPlan
-	began      time.Time
-	cancel     context.CancelFunc
-	cancelling bool
-	ch         <-chan tea.Msg
+	allow  bool
+	others othersPlan
+	cancel context.CancelFunc
+	ch     <-chan tea.Msg
 	// quitting is set once a key asked wt to quit. tea.Quit is a command:
 	// its QuitMsg comes back through the message channel, so the start's
 	// startDoneMsg can still be delivered in between, and a successful one
@@ -129,7 +125,6 @@ type startDoneMsg struct {
 	// registered first was refused ("" when it was taken).
 	note string
 }
-type startTickMsg struct{ id int }
 
 type replaceChoice int
 
@@ -174,11 +169,6 @@ func buildOthersChoices(id string, sameFamily, othersListed bool, stoppable int)
 	return items
 }
 
-// retryStart starts the refused row again with the answers the user gave.
-func (m model) retryStart(it *modelItem, allow bool, others othersPlan) (model, tea.Cmd) {
-	return m.beginRemoteStart(it, allow, others)
-}
-
 // waitForStart turns the next channel message into a tea message; it must be
 // re-armed after every stage message until startDoneMsg arrives.
 func waitForStart(ch <-chan tea.Msg) tea.Cmd {
@@ -189,10 +179,6 @@ func waitForStart(ch <-chan tea.Msg) tea.Cmd {
 		}
 		return msg
 	}
-}
-
-func startTick(id int) tea.Cmd {
-	return tea.Tick(time.Second, func(time.Time) tea.Msg { return startTickMsg{id: id} })
 }
 
 // othersPlan is how one start attempt answers the question about other
@@ -223,14 +209,8 @@ func (m model) othersFor(pinned bool) othersPlan {
 	return othersPlan{}
 }
 
-// handleStartKey handles keys in phaseStarting: the start job's own keys
-// (handleRemoteStartKey: detach, cancel, quit).
-func (m model) handleStartKey(msg tea.KeyMsg) (model, tea.Cmd) {
-	return m.handleRemoteStartKey(msg)
-}
-
 // handleStartMsg processes the start flow's messages. Its callers route only
-// startStageMsg/startTickMsg/startDoneMsg here, so every type it can receive is
+// startStageMsg/startDoneMsg here, so every type it can receive is
 // one it handles; a message whose id no longer matches m.start is a stale
 // message from a superseded run and is dropped. So is every message for a
 // start the user quit out of (startState.quitting): its result would launch.
@@ -247,11 +227,6 @@ func (m model) handleStartMsg(msg tea.Msg) (model, tea.Cmd) {
 			m = m.remoteProgress(msg.job)
 		}
 		return m, waitForStart(m.start.ch)
-	case startTickMsg:
-		if m.start == nil || msg.id != m.start.id || m.phase != phaseStarting {
-			return m, nil
-		}
-		return m, startTick(msg.id)
 	case startDoneMsg:
 		if m.start == nil || msg.id != m.start.id {
 			return m, nil
@@ -269,10 +244,4 @@ func withNote(note, status string) string {
 		return status
 	}
 	return note + "\n" + status
-}
-
-// startingView is phaseStarting's screen: the start job's progress
-// (remoteStartingView).
-func (m model) startingView() string {
-	return m.remoteStartingView()
 }

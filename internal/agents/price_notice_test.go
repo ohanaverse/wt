@@ -1,8 +1,6 @@
 package agents
 
 import (
-	"io"
-	"os"
 	"testing"
 	"time"
 )
@@ -46,23 +44,4 @@ func TestPriceNoticeShowsTheLocalDate(t *testing.T) {
 	if got, want := PriceNotice(last, true, now), "wt: token pricing last refreshed 2026-10-03 — run 'wt-model cloud-sync'"; got != want {
 		t.Errorf("PriceNotice = %q, want %q", got, want)
 	}
-}
-
-// captureStdout returns what fn printed to os.Stdout.
-func captureStdout(t *testing.T, fn func()) string {
-	t.Helper()
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stdout
-	os.Stdout = w
-	defer func() { os.Stdout = orig }()
-	fn()
-	w.Close()
-	out, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(out)
 }

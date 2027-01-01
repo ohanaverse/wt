@@ -14,7 +14,7 @@ import (
 // row per live target: the target's own row with model_name set to the alias
 // id and litellm_params.order set to the target's order. They live in an id
 // space and under a marker of their own so the model-row path (PlanDB,
-// ApplyDB, dbRoutes.owned and routeRows, AdminClient.Routes) of this binary
+// ApplyDB, dbRoutes.owned and routeRows, RouteList's model rows) of this binary
 // and of every shipped phase 1 binary never sees them: no wt_managed key,
 // and an id that does not start with DBIDPrefix.
 const (
@@ -48,7 +48,7 @@ type AliasSkip struct {
 	Frozen         bool
 }
 
-// DBModelsFromAlias builds the database rows of alias a: one per live
+// dbModelsFromAlias builds the database rows of alias a: one per live
 // target, built as that target's model row is (prepareModel, then
 // ensureRowParams and DBModelFromRow), with model_name the alias id,
 // litellm_params.order the target's order (targets with equal order share
@@ -64,19 +64,12 @@ type AliasSkip struct {
 // whose id is not "alias/<name>", has every target skipped Frozen. Rows come
 // in target order.
 //
-// A Claude subscription target is built as with a clean subscription check;
-// the alias half of a write passes its own check's answer (dbModelsFromAlias).
-func DBModelsFromAlias(cfg *config.Config, a config.Alias, live func(id string) bool, hashKey string) ([]DBModel, []AliasSkip) {
-	return dbModelsFromAlias(cfg, a, live, hashKey, aliasSubClean)
-}
-
-// dbModelsFromAlias is DBModelsFromAlias under the write's subscription
-// check: a Claude subscription target's rows go under a blocked check (never
-// Frozen: a seen hazard must not leave a keyless anthropic/ row live, a
-// faulty provider row included), are kept as they are under a check that
-// could not look (Frozen), and otherwise are built like any target (a faulty
-// provider row alone is Frozen, phase 2's rule) and live only while the
-// model's own row is routed.
+// sub is the write's subscription check: a Claude subscription target's rows go
+// under a blocked check (never Frozen: a seen hazard must not leave a keyless
+// anthropic/ row live, a faulty provider row included), are kept as they are
+// under a check that could not look (Frozen), and otherwise are built like any
+// target (a faulty provider row alone is Frozen, phase 2's rule) and live only
+// while the model's own row is routed.
 func dbModelsFromAlias(cfg *config.Config, a config.Alias, live func(id string) bool, hashKey string, sub aliasState) ([]DBModel, []AliasSkip) {
 	name, isAlias := strings.CutPrefix(a.ID, config.AliasIDPrefix)
 	if a.Malformed != "" || !isAlias || name == "" || strings.Contains(name, "/") {
@@ -211,13 +204,8 @@ type AliasDBPlan struct {
 	Aliases []AliasRowPlan
 }
 
-// Empty reports whether the plan changes nothing.
-func (p AliasDBPlan) Empty() bool {
-	return !slices.ContainsFunc(p.Aliases, func(a AliasRowPlan) bool { return !a.empty() })
-}
-
 // PlanAliasDB compares desired (rows keyed by in-scope alias id, as
-// DBModelsFromAlias builds them) with the database's alias rows. Only current
+// dbModelsFromAlias builds them) with the database's alias rows. Only current
 // rows that are IsAliasDB and whose id has the alias-row shape are looked at,
 // grouped by the alias their id names: a model row, a LiteLLM UI row, or a
 // row under the prefix without the marker is never planned.

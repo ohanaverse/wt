@@ -384,8 +384,8 @@ func TestObserveHonoursACancelledContext(t *testing.T) {
 
 // TestObserveFindsTheModelBinaryBesideWtThenOnPath pins the Tools lookup
 // order and that the path is reported as found (Binary, PATH and uid are the
-// admin half — ToolsState; Home stays in the session half, modelmode's
-// HostState).
+// admin half — ToolsState; Home stays in the session half,
+// modelmode.HostState).
 func TestObserveFindsTheModelBinaryBesideWtThenOnPath(t *testing.T) {
 	f := newFakeEnv(t)
 	f.env["PATH"] = "/usr/bin"

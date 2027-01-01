@@ -18,19 +18,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func matchValueForDisplay(p profiles.Profile) string {
-	switch p.Match {
-	case "location":
-		return "location=" + p.Location
-	case "provider":
-		return "provider=" + p.Provider
-	case "model":
-		return "model=" + p.Model
-	default:
-		return fmt.Sprintf("match=%q (invalid)", p.Match)
-	}
-}
-
 // printVisible prints one display line of profile text, formatted, with
 // every character that is not a visible one spelled out (cli.VisibleID): the
 // text is the model server's (the host's file), and TOML lets an ESC or a CR
@@ -92,7 +79,7 @@ func profileCmd(a *app) *cobra.Command {
 				fmt.Fprintln(out, "(no profiles defined)")
 			} else {
 				for _, p := range a.profiles.Profiles {
-					printVisible(out, "%s: match=%s %s", p.Agent, p.Match, matchValueForDisplay(p))
+					printVisible(out, "%s: match=%s %s", p.Agent, p.Match, p.MatchText())
 				}
 				if a.profilesValidateErr != nil {
 					printVisible(out, "warning: %s failed validation — profiles are disabled for every launch: %v", a.profileFile("profiles.toml"), a.profilesValidateErr)

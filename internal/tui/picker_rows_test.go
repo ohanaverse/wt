@@ -172,8 +172,7 @@ func TestPickerLoadsRowsFromCleanupAndRendersRootDefaultAndHeld(t *testing.T) {
 		t.Errorf("view still draws the held tag:\n%s", v)
 	}
 	// Enter on the held root and on the default branch's bare row each emit
-	// a selectedEntryMsg for that row. (Launching the default branch's bare
-	// row still errors in EnsureForBranch until Part 2 removes the refusal.)
+	// a selectedEntryMsg for that row.
 	for _, name := range []string{"drift", "main"} {
 		mm := pickerCursorTo(t, m, name)
 		if _, sel := pickerEnter(t, mm); sel.entry.Branch != name {

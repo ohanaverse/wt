@@ -3,14 +3,11 @@ package worktree
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -94,17 +91,9 @@ type Entry struct {
 	Branch string // branch name; "(detached)" for detached worktrees
 	Path   string // worktree path; empty for bare branches
 
-	// RemoteRepo is the owner/repo of a remote-branch row's remote, and
-	// RemoteBranch the branch without its remote prefix. Both are empty for
-	// any other row and when the remote is unknown.
-	RemoteRepo   string
+	// RemoteBranch is a remote-branch row's branch without its remote
+	// prefix. The picker sets it; Enumerate leaves it empty.
 	RemoteBranch string
-
-	// TrackRepo is the owner/repo of the remote a worktree or local-branch
-	// row's branch pushes to, else the one it tracks (`git for-each-ref`'s
-	// push and upstream remote names). Empty for a remote-branch row, for a
-	// branch with neither, and when that remote names no repository.
-	TrackRepo string
 
 	// Root is true only for the repository's primary checkout (the first
 	// entry of `git worktree list`); never set in a bare repository.
@@ -198,30 +187,23 @@ func listWorktrees(dir, cwdRoot string) ([]Entry, error) {
 }
 
 // listBranches returns local and remote-tracking branch short names in one
-// git for-each-ref call, and for each local branch the remote it pushes to,
-// else the one it tracks (absent when it has neither). Remote entries skip
-// the synthetic */HEAD ref.
-func listBranches(dir string) (local, remote []string, trackRemote map[string]string, err error) {
+// git for-each-ref call. Remote entries skip the synthetic */HEAD ref.
+func listBranches(dir string) (local, remote []string, err error) {
 	// NUL-separated: git ref names can legally contain "|" (and most other
 	// punctuation), but never NUL, so %00 is the only delimiter guaranteed
 	// not to collide with a branch name.
-	out, err := runGit(dir, "for-each-ref", "--format=%(refname:short)%00%(refname)%00%(push:remotename)%00%(upstream:remotename)", "refs/heads", "refs/remotes/")
+	out, err := runGit(dir, "for-each-ref", "--format=%(refname:short)%00%(refname)", "refs/heads", "refs/remotes/")
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, err
 	}
-	trackRemote = map[string]string{}
 	for _, line := range splitLines(out) {
-		parts := strings.SplitN(line, "\x00", 4)
-		if len(parts) != 4 {
+		short, full, ok := strings.Cut(line, "\x00")
+		if !ok {
 			continue
 		}
-		short, full := parts[0], parts[1]
 		switch {
 		case strings.HasPrefix(full, "refs/heads/"):
 			local = append(local, short)
-			if r := cmp.Or(parts[2], parts[3]); r != "" {
-				trackRemote[short] = r
-			}
 		case strings.HasPrefix(full, "refs/remotes/"):
 			// The synthetic */HEAD symbolic ref shortens to the bare remote
 			// name (e.g. "origin"), so detect it via the full refname.
@@ -230,7 +212,7 @@ func listBranches(dir string) (local, remote []string, trackRemote map[string]st
 			}
 		}
 	}
-	return local, remote, trackRemote, nil
+	return local, remote, nil
 }
 
 // IsRepo reports whether dir is inside a git repository. It uses
@@ -253,34 +235,17 @@ func RepoRootAt(dir string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// RootOf reports whether dir is its repository's primary checkout (the first
-// entry of `git worktree list`), returning that path with symlinks resolved.
-// It is false for a linked worktree, a subdirectory, a bare repository and a
-// directory outside any repository.
-func RootOf(dir string) (root string, ok bool) {
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		return "", false
+// SameCheckout reports whether resolved (symlinks resolved) is the directory
+// primary names. EvalSymlinks does not fold letter case, so on a
+// case-insensitive filesystem the same directory can spell differently; ask
+// the filesystem whether they are one.
+func SameCheckout(resolved, primary string) bool {
+	if primary == resolved {
+		return true
 	}
-	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil {
-		return "", false
-	}
-	primary, err := PrimaryOf(resolved)
-	if err != nil {
-		return "", false
-	}
-	if primary != resolved {
-		// EvalSymlinks does not fold letter case, so on a case-insensitive
-		// filesystem the same directory can spell differently; ask the
-		// filesystem whether they are one.
-		a, aerr := os.Stat(resolved)
-		b, berr := os.Stat(primary)
-		if aerr != nil || berr != nil || !os.SameFile(a, b) {
-			return "", false
-		}
-	}
-	return primary, true
+	a, aerr := os.Stat(resolved)
+	b, berr := os.Stat(primary)
+	return aerr == nil && berr == nil && os.SameFile(a, b)
 }
 
 // ErrNotACheckout marks a PrimaryOf refusal that means there is no checkout
@@ -436,25 +401,6 @@ func DefaultBranch(dir string) string {
 	return strings.TrimPrefix(s, "refs/remotes/origin/")
 }
 
-// IsDefaultBranchForm reports whether branch names the repo default branch
-// in any of its selectable forms — the bare local name (e.g. "main") or a
-// remote-tracking ref under any remote (e.g. "origin/main", "upstream/main").
-// Matching by short name across all remotes, rather than hardcoding "origin/",
-// covers fork workflows where the default branch is only reachable as
-// <other-remote>/<default>.
-//
-// The match is by name alone: a local branch whose name happens to end in
-// "/<db>" (e.g. "feature/main") also matches. Callers that can distinguish a
-// local branch from a real remote-tracking ref must add that context to avoid
-// treating such branches as the default; classifyName does exactly that:
-// remoteRefParts confirms the ref under refs/remotes/ first.
-func IsDefaultBranchForm(branch, db string) bool {
-	if db == "" {
-		return false
-	}
-	return branch == db || strings.HasSuffix(branch, "/"+db)
-}
-
 // Enumerate returns every worktree and branch grouped by kind: worktrees
 // first, then local branches, then remote branches. It hides nothing: a
 // branch a worktree holds is also a local branch, and a remote branch with a
@@ -462,40 +408,23 @@ func IsDefaultBranchForm(branch, db string) bool {
 // prunes nothing (cleanup.Fetch does both, on request). Only `wt
 // --debug-worktrees` uses it; the picker lists internal/cleanup's rows.
 func Enumerate(dir, cwdRoot string) ([]EntryGroup, error) {
-	groups, _, err := EnumerateRepos(dir, cwdRoot)
-	return groups, err
-}
-
-// EnumerateRepos is Enumerate that also returns the owner/repo of every
-// remote (the RepoSet of RemoteRepos, read once for the whole enumeration).
-// The set is empty when err is not nil.
-func EnumerateRepos(dir, cwdRoot string) ([]EntryGroup, RepoSet, error) {
 	worktreeEntries, err := listWorktrees(dir, cwdRoot)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	local, remotes, trackRemote, err := listBranches(dir)
+	local, remotes, err := listBranches(dir)
 	if err != nil {
-		return nil, nil, err
-	}
-	remoteRepos := RemoteRepos(dir)
-	trackRepo := func(branch string) string { return remoteRepos[trackRemote[branch]] }
-	for i := range worktreeEntries {
-		worktreeEntries[i].TrackRepo = trackRepo(worktreeEntries[i].Branch)
+		return nil, err
 	}
 	var localEntries []Entry
 	for _, b := range local {
-		localEntries = append(localEntries, Entry{Type: TypeBranch, Branch: b, TrackRepo: trackRepo(b)})
+		localEntries = append(localEntries, Entry{Type: TypeBranch, Branch: b})
 	}
 
 	var remoteEntries []Entry
 	for _, r := range remotes {
-		e := Entry{Type: TypeBranch, Branch: r}
-		if name, branch, ok := SplitRemoteBranch(r, remoteRepos); ok {
-			e.RemoteRepo, e.RemoteBranch = remoteRepos[name], branch
-		}
-		remoteEntries = append(remoteEntries, e)
+		remoteEntries = append(remoteEntries, Entry{Type: TypeBranch, Branch: r})
 	}
 
 	// Sort each group by branch name (with remote prefix stripped for remotes).
@@ -521,5 +450,5 @@ func EnumerateRepos(dir, cwdRoot string) ([]EntryGroup, RepoSet, error) {
 		{Kind: GroupWorktrees, Entries: worktreeEntries},
 		{Kind: GroupLocalBranches, Entries: localEntries},
 		{Kind: GroupRemoteBranches, Entries: remoteEntries},
-	}, NewRepoSet(slices.Collect(maps.Values(remoteRepos))...), nil
+	}, nil
 }

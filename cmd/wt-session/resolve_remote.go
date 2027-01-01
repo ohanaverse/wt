@@ -5,11 +5,23 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/catalog"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/modelapi"
 )
+
+// blockedRowReason is why a blocked row cannot run.
+func blockedRowReason(ctx context.Context, ms *modelSession, row modelapi.Row) string {
+	// A subscription row an off or older server blocked says why in decision
+	// 2's words, not the row's (an older server's is "unmapped", #597).
+	if r := subscriptionBlockedReason(ctx, ms, []modelapi.Row{row}); r != "" {
+		return r
+	}
+	if row.BlockReason != "" {
+		return row.BlockReason
+	}
+	return fmt.Sprintf("model %q is blocked", row.ID)
+}
 
 // resolveModelRemote resolves a launch's model over the model server's rows. With a pin
 // it asks the server to resolve it (the id goes in the query): the server's
@@ -32,9 +44,6 @@ import (
 // Its errors (Catalog, Resolve, a block reason, an ineligible pin) come back
 // WITHOUT a still clause: the caller adds it.
 func resolveModelRemote(ctx context.Context, ms *modelSession, agent config.Agent, tags, family, pinned string) (modelapi.Row, bool, error) {
-	if agents.IsCommand(agent.Name) {
-		return modelapi.Row{}, false, errCommandAgent
-	}
 	if pinned != "" {
 		row, err := ms.client.Resolve(ctx, pinned)
 		if err != nil {
@@ -44,17 +53,7 @@ func resolveModelRemote(ctx context.Context, ms *modelSession, agent config.Agen
 			return modelapi.Row{}, false, fmt.Errorf("model %q is not in the eligible list for agent %q", pinned, agent.Name)
 		}
 		if row.Action == modelapi.ActionBlock {
-			// A subscription row an off or older server blocked says why
-			// in decision 2's words, not the row's (an older server's is
-			// "unmapped", #597).
-			if r := subscriptionBlockedReason(ctx, ms, []modelapi.Row{row}); r != "" {
-				return modelapi.Row{}, false, errors.New(r)
-			}
-			reason := row.BlockReason
-			if reason == "" {
-				reason = fmt.Sprintf("model %q is blocked", row.ID)
-			}
-			return modelapi.Row{}, false, errors.New(reason)
+			return modelapi.Row{}, false, errors.New(blockedRowReason(ctx, ms, row))
 		}
 		return row, false, nil
 	}

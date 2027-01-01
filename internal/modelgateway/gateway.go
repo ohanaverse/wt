@@ -11,7 +11,7 @@
 // second branch instead, the header mode (#597): the header holds the token,
 // and the client's own claude.ai login in Authorization is forwarded to
 // LiteLLM, which is authenticated by x-litellm-api-key. It needs
-// Config.SubscriptionPassthrough and a trusted peer (peerTrusted), and
+// Config.SubscriptionSwitch on and a trusted peer (peerTrusted), and
 // forwards only a `Bearer sk-ant-oat…` Authorization. A request without the
 // header is the token swap. On both branches every LiteLLM credential header
 // the client sent (upstreamAuthHeaders) is dropped before the gateway sets
@@ -44,24 +44,19 @@ import (
 type Config struct {
 	Upstream    *url.URL // the LiteLLM proxy base URL
 	UpstreamKey string   // sent upstream as a bearer; never shown to clients
-	Token       string   // what a caller must present (the default entry), unless Tokens is set
-	// Tokens, when set, is what authenticates; nil builds a default-only
-	// store from Token.
+	// Tokens is what authenticates; nil is an empty store, which refuses every
+	// caller.
 	Tokens tokenfile.Source
 	// AllowPaths is the paths served: an entry ending in "/" serves every
 	// path below it, any other entry exactly itself. Nil or empty serves
 	// nothing, so a caller that forgets it shuts the gateway instead of
 	// opening every LiteLLM route; the server passes InferencePaths.
 	AllowPaths []string
-	// SubscriptionPassthrough turns on the header mode: a request carrying
-	// TokenHeader forwards the client's claude.ai login. Off (the default),
-	// such a request is a 403 subscription_off.
-	SubscriptionPassthrough bool
-	// SubscriptionSwitch, when set, is read on every request in place of
-	// SubscriptionPassthrough: a server that turns the mode off while it runs
-	// (a hazard seen after start, #697) flips it, and the next header-mode
-	// request is a 403 subscription_off. The wt token alone (the token swap)
-	// never depends on it.
+	// SubscriptionSwitch turns on the header mode: a request carrying
+	// TokenHeader forwards the client's claude.ai login. Nil or false, such a
+	// request is a 403 subscription_off. It is read on every request, so a
+	// server that turns the mode off while it runs (a hazard seen after start,
+	// #697) flips it. The wt token alone (the token swap) never depends on it.
 	SubscriptionSwitch *atomic.Bool
 	// Local decides which models a local-only token may use. Nil refuses
 	// every request of such a token (503); no other token ever consults it.
@@ -80,10 +75,7 @@ type Config struct {
 
 // subscriptionOn is whether the header mode is on now.
 func (c Config) subscriptionOn() bool {
-	if c.SubscriptionSwitch != nil {
-		return c.SubscriptionSwitch.Load()
-	}
-	return c.SubscriptionPassthrough
+	return c.SubscriptionSwitch != nil && c.SubscriptionSwitch.Load()
 }
 
 // TokenHeader is the header-mode credential: the wt token, sent beside the
@@ -123,12 +115,10 @@ func TokenName(ctx context.Context) string {
 
 // store returns the current token store (never nil).
 func (c Config) store() *tokenfile.Store {
-	src := c.Tokens
-	if src == nil {
-		src = tokenfile.StaticSource(tokenfile.NewDefaultStore(c.Token))
-	}
-	if st := src.Current(); st != nil {
-		return st
+	if c.Tokens != nil {
+		if st := c.Tokens.Current(); st != nil {
+			return st
+		}
 	}
 	return tokenfile.NewDefaultStore("")
 }
@@ -175,9 +165,6 @@ var InferencePaths = []string{
 // authenticated before the path is checked, so a wrong token is a 401 on any
 // path.
 func New(c Config) http.Handler {
-	if c.Tokens == nil {
-		c.Tokens = tokenfile.StaticSource(tokenfile.NewDefaultStore(c.Token))
-	}
 	// A dial timeout only: no response-header, idle or body limits, because
 	// agent streams run for hours.
 	transport := &http.Transport{

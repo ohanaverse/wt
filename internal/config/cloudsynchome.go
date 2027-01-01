@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"time"
 )
 
@@ -35,21 +34,7 @@ type CloudSyncConf struct {
 // an error, worded without any value from it. Nothing writes the table: it
 // is hand-edited, and the home's writers keep it as written.
 func CloudSyncSettings() (CloudSyncConf, []string, error) {
-	home := ProxyHomePath()
-	if home == "" {
-		return CloudSyncConf{}, nil, nil
-	}
-	if _, serr := os.Stat(home); os.IsNotExist(serr) {
-		if _, lerr := os.Lstat(home); os.IsNotExist(lerr) {
-			return CloudSyncConf{}, nil, nil
-		}
-	}
-	var doc proxyHomeDoc
-	err := WithFileLockShared(home+".lock", func() error {
-		var derr error
-		doc, _, derr = decodeProxyHome(home)
-		return derr
-	})
+	doc, err := readHomeDoc()
 	if err != nil {
 		return CloudSyncConf{}, nil, err
 	}

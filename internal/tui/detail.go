@@ -11,8 +11,6 @@ import (
 
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/removal"
-	"github.com/ohanaverse/wt/internal/rescue"
-	"github.com/ohanaverse/wt/internal/rootmove"
 	"github.com/ohanaverse/wt/internal/themes"
 	"github.com/ohanaverse/wt/internal/tuilayout"
 )
@@ -73,35 +71,28 @@ type detailAction struct {
 }
 
 // detailActions is what the screen offers for the row it shows: only actions
-// that apply, in key order, ending with esc. It reads the same predicates the
-// handlers and the list's footer read (cleanupLocked, originTarget,
-// rescue.Offered, rootmove.Offered, the wired RemoveFuncs, the fill in
-// flight), so an action is listed exactly when pressing its key would start
+// that apply, in key order, ending with esc. It reads offered, as the list's
+// footer does, so an action is listed exactly when pressing its key would start
 // that action rather than say why not.
 func (m cleanupListModel) detailActions() []detailAction {
 	if m.rowDetail == nil {
 		return nil
 	}
-	row := m.rowDetail.row
-	filling := m.filling()
-	// No removal while the fill is in flight: the removal funcs are built
-	// from the filled snapshot only, so the actions are absent exactly when
-	// their handlers would refuse (nil-RemoveFuncs rule).
-	canRemove := !filling && m.rm.Off == "" && m.rm.Preview != nil
+	offers := m.offered(m.rowDetail.row)
 	var out []detailAction
-	if canRemove && !cleanupLocked(row) {
+	if offers.remove {
 		out = append(out,
 			detailAction{Key: "x", Label: "remove", Does: "deletes the worktree directory; keeps the branch unless it is proven merged; lists what is lost; unproven rows need the typed word delete."},
 			detailAction{Key: "d", Label: "remove + branch", Does: "as x, and also deletes the unmerged branch (the box starts on, tab toggles it); on a branch-only row it equals x."},
 		)
 	}
-	if ok, _ := rescue.Offered(row); ok && !filling && m.rm.Rescue != nil {
+	if offers.rescue {
 		out = append(out, detailAction{Key: "r", Label: "rescue", Does: "copies uncommitted and unpushed work into a new rescued/<name> branch and worktree; the original is untouched; leaves the TUI to run wt rescue, then returns to the list."})
 	}
-	if ok, _ := rootmove.Offered(row); ok && !filling && m.rm.RestoreRoot != nil {
+	if offers.restore {
 		out = append(out, detailAction{Key: "R", Label: "restore root", Does: "moves its branch and its work into a new worktree and puts the root back on the default branch."})
 	}
-	if target, has := m.originTarget(row); canRemove && has && !cleanupLocked(target) {
+	if offers.origin {
 		out = append(out, detailAction{Key: "o", Label: "delete origin", Does: "deletes the origin ref and nothing local; needs the typed phrase delete origin."})
 	}
 	return append(out, detailAction{Key: "esc", Label: "back to the list", Does: "returns to the list, with the cursor still on this row."})
@@ -387,48 +378,38 @@ func detailBlock(rep cleanup.Report, row cleanup.Row, d *rowDetail, th themes.Th
 		// a deep path is readable at 40 columns too, never a line past the
 		// terminal's edge.
 		item := func(text string) { out = append(out, wrapIndented(text, "  ", width)...) }
-		if n := len(l.Commits) + l.CommitsMore; n > 0 {
-			section(fmt.Sprintf("Local-only commits (%d)", n))
-			for _, c := range l.Commits {
-				item(cleanup.OneLine(c.Hash) + " " + cleanup.OneLine(c.Subject))
+		list := func(title string, entries []string, more int) {
+			n := len(entries) + more
+			if n <= 0 {
+				return
 			}
-			if l.CommitsMore > 0 {
-				item(fmt.Sprintf("… and %d more", l.CommitsMore))
+			section(fmt.Sprintf("%s (%d)", title, n))
+			for _, e := range entries {
+				item(e)
 			}
-		}
-		if n := len(l.Uncommitted) + l.UncommittedMore; n > 0 {
-			section(fmt.Sprintf("Uncommitted files (%d)", n))
-			for _, f := range l.Uncommitted {
-				item(cleanup.OneLine(f.Status) + "  " + cleanup.OneLine(f.Path))
-			}
-			if l.UncommittedMore > 0 {
-				item(fmt.Sprintf("… and %d more", l.UncommittedMore))
+			if more > 0 {
+				item(fmt.Sprintf("… and %d more", more))
 			}
 		}
-		if n := len(l.Ignored) + l.IgnoredMore; n > 0 {
-			section(fmt.Sprintf("Ignored files (%d)", n))
-			for _, p := range l.Ignored {
-				item(cleanup.OneLine(p))
-			}
-			if l.IgnoredMore > 0 {
-				item(fmt.Sprintf("… and %d more", l.IgnoredMore))
-			}
+		var commits, files, ignored []string
+		for _, c := range l.Commits {
+			commits = append(commits, cleanup.OneLine(c.Hash)+" "+cleanup.OneLine(c.Subject))
 		}
+		for _, f := range l.Uncommitted {
+			files = append(files, cleanup.OneLine(f.Status)+"  "+cleanup.OneLine(f.Path))
+		}
+		for _, p := range l.Ignored {
+			ignored = append(ignored, cleanup.OneLine(p))
+		}
+		list("Local-only commits", commits, l.CommitsMore)
+		list("Uncommitted files", files, l.UncommittedMore)
+		list("Ignored files", ignored, l.IgnoredMore)
 	}
 
 	// What the engine's preview says removal would lose.
 	if d != nil && d.pv != nil {
-		for _, l := range d.pv.LossLines {
-			say("will lose: " + cleanup.OneLine(l))
-		}
-		for _, p := range d.pv.Procs {
-			say(fmt.Sprintf("running in it: pid %d %s", p.PID, cleanup.OneLine(p.Command)))
-		}
-		for _, w := range d.pv.Warnings {
-			say("warning: " + cleanup.OneLine(w))
-		}
-		for _, n := range d.pv.Notes {
-			say("note: " + cleanup.OneLine(n))
+		for _, l := range previewLines(*d.pv, true) {
+			say(l)
 		}
 	}
 	return out

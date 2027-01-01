@@ -68,14 +68,6 @@ type model struct {
 	// (Options.UserHome, read once in Run); empty writes every path in full.
 	home string
 
-	// cachedStatusBlock caches the rendered status block to avoid double rendering
-	// and re-creating lipgloss.Style on every call.
-	cachedStatusBlock string
-	// cachedStatusWidth and cachedStatusText are the width and the status
-	// cachedStatusBlock was rendered for; a change of either invalidates it.
-	cachedStatusWidth int
-	cachedStatusText  string
-
 	list list.Model
 
 	// delete state
@@ -135,24 +127,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // "" when there is none. A terminal cuts a too-wide line at its right edge,
 // and what a status ends with is often the part that matters — a location
 // error ends with the file to fix (#209).
-// The rendered block is cached and only re-rendered when width or status changes.
 func (m *model) statusBlock() string {
-	if m.status == "" {
-		m.cachedStatusBlock, m.cachedStatusWidth, m.cachedStatusText = "", m.width, ""
-		return ""
-	}
-	if m.width <= 0 {
-		m.cachedStatusBlock, m.cachedStatusWidth, m.cachedStatusText = m.status, m.width, m.status
-		return m.status
-	}
-	// Re-render only if the width or the status changed. Both: a cache keyed
-	// by the width alone went on drawing the status of the first render — at
-	// a width that never changed, "save failed: ..." was never shown.
-	if m.cachedStatusWidth != m.width || m.cachedStatusText != m.status {
-		m.cachedStatusBlock = editorkit.StatusBlock(m.status, m.width)
-		m.cachedStatusWidth, m.cachedStatusText = m.width, m.status
-	}
-	return m.cachedStatusBlock
+	return editorkit.StatusBlock(m.status, m.width)
 }
 
 // fitList sizes the agents list to the rows left under the title and the
@@ -212,8 +188,14 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case modeAppliedMsg:
 		return m, m.applyModeApplied(msg)
-	case filterMatchesMsg:
-		return m, m.applyFilterMatches(msg)
+	case list.FilterMatchesMsg:
+		// The agents list ranks its items in a command and takes the result
+		// as a message, whatever tab or phase is showing when it lands.
+		var cmd tea.Cmd
+		if m.ready {
+			m.list, cmd = m.list.Update(msg)
+		}
+		return m, cmd
 	case saveMsg:
 		m.saving = false
 		if msg.err != nil {
@@ -253,7 +235,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			var cmd tea.Cmd
 			m.list, cmd = m.list.Update(msg)
-			return m, tagFilter(cmd)
+			return m, cmd
 		}
 
 		// Global shortcuts take precedence over list delegation.
@@ -296,9 +278,7 @@ func (m *model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.ready {
 			var cmd tea.Cmd
 			m.list, cmd = m.list.Update(msg)
-			if cmd != nil {
-				return m, tagFilter(cmd)
-			}
+			return m, cmd
 		}
 	}
 	return m, nil

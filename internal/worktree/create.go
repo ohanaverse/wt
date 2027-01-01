@@ -344,8 +344,7 @@ func (p *Plan) Path() string {
 func (p *Plan) Ensure() (string, error) {
 	switch p.cls.kind {
 	case nameTrackRemote:
-		path, _, err := addTrackingWorktree(p.dir, p.name, p.cls.short)
-		return path, err
+		return addTrackingWorktree(p.dir, p.name, p.cls.short)
 	case nameExistingBranch:
 		if _, err := runGit(p.dir, "worktree", "add", p.cls.path, p.name); err != nil {
 			return "", gitError("git worktree add", err)
@@ -455,7 +454,7 @@ func pathCollision(entries []Entry, path, name string) error {
 	return nil
 }
 
-// newWorktreePath is worktreePath for the picker paths, which create a
+// newWorktreePath is worktreePath for a tracking creation, which makes a
 // worktree without the -W reuse loop: it also lists the registered worktrees
 // and refuses a path another branch holds.
 func newWorktreePath(dir, name string) (string, error) {
@@ -518,85 +517,37 @@ func branchAtPath(entries []Entry, path string) (string, bool) {
 	return "", false
 }
 
-// Created is what an Ensure made (or reused): the branch the worktree checks
-// out, the remote-tracking ref a new local branch tracks ("" when it tracks
-// nothing), and whether the branch itself is new (git worktree add -b). A
-// reused worktree reports NewBranch false and Tracks "".
-type Created struct {
-	Branch    string
-	Tracks    string
-	NewBranch bool
-}
-
-// EnsureForBranch creates (or reuses) a worktree for a picked branch and
-// reports what it made (Created). Handles local and new branches. A branch
-// whose derived path already holds it is reused as is (idempotent); a branch
-// checked out at a different path is left to git, whose own "already used by
-// worktree" error — surfaced verbatim — stays the message the user sees.
-func EnsureForBranch(dir, branch string) (string, Created, error) {
-	switch {
-	case refExists(dir, "refs/heads/"+branch):
-		// Local branch (possibly with slashes) — the directory derives from
-		// the full name.
-		path, err := newWorktreePath(dir, branch)
-		if err != nil {
-			return "", Created{}, err
-		}
-		if made, ok := reusedWorktree(dir, path, branch); ok {
-			return path, made, nil
-		}
-		if _, err := runGit(dir, "worktree", "add", path, branch); err != nil {
-			return "", Created{}, gitError("git worktree add", err)
-		}
-		return path, Created{Branch: branch}, nil
-
-	default:
-		// Brand-new branch.
-		path, err := newWorktreePath(dir, branch)
-		if err != nil {
-			return "", Created{}, err
-		}
-		if _, err := runGit(dir, "worktree", "add", "-b", branch, path); err != nil {
-			return "", Created{}, gitError("git worktree add -b", err)
-		}
-		return path, Created{Branch: branch, NewBranch: true}, nil
-	}
-}
-
 // addTrackingWorktree creates (or reuses) a worktree on a new local branch
-// short that tracks the remote-tracking ref remoteRef, and reports what it
-// made (Created).
-func addTrackingWorktree(dir, remoteRef, short string) (string, Created, error) {
+// short that tracks the remote-tracking ref remoteRef.
+func addTrackingWorktree(dir, remoteRef, short string) (string, error) {
 	path, err := newWorktreePath(dir, short)
 	if err != nil {
-		return "", Created{}, err
+		return "", err
 	}
-	if made, ok := reusedWorktree(dir, path, short); ok {
-		return path, made, nil
+	if reusedWorktree(dir, path, short) {
+		return path, nil
 	}
 	if refExists(dir, "refs/heads/"+short) {
-		return "", Created{}, localBranchExistsError(short, remoteRef)
+		return "", localBranchExistsError(short, remoteRef)
 	}
 	if _, err := runGit(dir, "worktree", "add", "-b", short, path, remoteRef); err != nil {
-		return "", Created{}, gitError(fmt.Sprintf("git worktree add -b %s %s", short, remoteRef), err)
+		return "", gitError(fmt.Sprintf("git worktree add -b %s %s", short, remoteRef), err)
 	}
-	return path, Created{Branch: short, Tracks: remoteRef, NewBranch: true}, nil
+	return path, nil
 }
 
-// reusedWorktree returns the Created for a worktree already registered at
-// path holding exactly branch — a second Ensure for the same name reuses it,
+// reusedWorktree reports whether a worktree is already registered at path
+// holding exactly branch — a second Ensure for the same name reuses it,
 // idempotent. A worktree at path on another branch is a pathCollision the
 // caller checks first; a branch checked out at a different path is not a
 // reuse here and reaches git, whose own error stays.
-func reusedWorktree(dir, path, branch string) (Created, bool) {
+func reusedWorktree(dir, path, branch string) bool {
 	entries, err := listWorktrees(dir, dir)
 	if err != nil {
-		return Created{}, false
+		return false
 	}
-	if b, registered := branchAtPath(entries, path); registered && b == branch {
-		return Created{Branch: branch}, true
-	}
-	return Created{}, false
+	b, registered := branchAtPath(entries, path)
+	return registered && b == branch
 }
 
 // gitError surfaces a failed git command's own message: what the user sees is

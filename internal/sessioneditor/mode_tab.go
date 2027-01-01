@@ -2,8 +2,6 @@ package sessioneditor
 
 import (
 	"context"
-	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -11,6 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/ohanaverse/wt/internal/editorkit"
 	"github.com/ohanaverse/wt/internal/modelmode"
+	"github.com/ohanaverse/wt/internal/modeview"
 	"github.com/ohanaverse/wt/internal/themes"
 )
 
@@ -391,28 +390,11 @@ func (m *model) applyModePlanned(msg modePlannedMsg) {
 	st.planOut = false
 	st.busy, st.status, st.pending = false, "", false
 	if msg.err != nil {
-		var ref *modelmode.RefusalError
-		if errors.As(msg.err, &ref) {
-			st.status = editorkit.Scrub(ref.Error())
-		} else {
-			st.status = "no plan: " + editorkit.Scrub(msg.err.Error()) + "; nothing was changed"
-		}
+		st.status = modeview.PlanError(msg.err)
 		return
 	}
-	st.plan, st.planText = msg.plan, modePlanText(st.state, msg.plan)
+	st.plan, st.planText = msg.plan, modeview.PlanText(st.state, msg.plan.Format(), msg.plan.WritesURL())
 	st.phase, st.prompt = modeConfirm, promptApply
-}
-
-// modePlanText is the text the user confirms: the plan's Format, and a note
-// when the plan writes a url (Plan.WritesURL) over a stored one that held an
-// '@' (ConfigState.URLHadCredentials), since the url written replaces it and
-// its credentials are gone. Both are data, not wording.
-func modePlanText(s modelmode.State, p modelmode.Plan) string {
-	text := editorkit.Scrub(p.Format())
-	if s.Config.URLHadCredentials && p.WritesURL() {
-		text += "the stored url's credentials are not kept: it contained an @, and the url above replaces it\n"
-	}
-	return text
 }
 
 // modeApplyCmd runs the confirmed plan in a command. The deps and the plan
@@ -431,61 +413,13 @@ func (m *model) modeApplyCmd() tea.Cmd {
 	}
 }
 
-// stepKinds lists steps by kind, for a status line.
-func stepKinds(steps []modelmode.Step) string {
-	var kinds []string
-	for _, s := range steps {
-		kinds = append(kinds, string(s.Kind))
-	}
-	return strings.Join(kinds, ", ")
-}
-
-// modeResultText says what an apply did: the progress lines, then what ran
-// or where it stopped and why, then the warnings.
-func modeResultText(res modelmode.Result, progress []string) string {
-	var lines []string
-	for _, l := range progress {
-		lines = append(lines, editorkit.Scrub(l))
-	}
-	if res.Failed == nil && res.Err == nil {
-		if len(res.Done) == 0 {
-			lines = append(lines, "applied: nothing needed changing")
-		} else {
-			lines = append(lines, "applied: "+strconv.Itoa(len(res.Done))+" "+pluralWord(len(res.Done), "step", "steps")+" done ("+stepKinds(res.Done)+")")
-		}
-	} else {
-		line := "not applied"
-		if res.Failed != nil {
-			line = "stopped at the " + string(res.Failed.Kind) + " step"
-		}
-		if res.Err != nil {
-			line += ": " + editorkit.Scrub(res.Err.Error())
-		}
-		if len(res.Done) > 0 {
-			line += "; done before it: " + stepKinds(res.Done)
-		}
-		lines = append(lines, line+"; nothing after it was changed")
-	}
-	for _, w := range res.Warnings {
-		lines = append(lines, "warning: "+editorkit.Scrub(w))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func pluralWord(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 // applyModeApplied takes an apply's result: it says what ran, clears the
 // pasted token after a success, and reads the machine again. A successful
 // local apply then points at `wt-model setup`, offering to run it when
 // wt-model is on PATH.
 func (m *model) applyModeApplied(msg modeAppliedMsg) tea.Cmd {
 	st := &m.mode
-	st.status = modeResultText(msg.res, msg.progress)
+	st.status = modeview.ResultText(msg.res, msg.progress, nil)
 	st.result = editorkit.NewResultScreen(msg.res.Recovery, msg.res.Notes, st.status)
 	ok := msg.res.Failed == nil && msg.res.Err == nil
 	if ok {
@@ -582,19 +516,7 @@ func (st *modeTab) stepMode(step int) {
 // when it may act. The hints and the handler both read it (T5).
 func (m *model) modeWriteBlocked() string {
 	st := &m.mode
-	switch {
-	case !st.loaded:
-		return "the model server's state is still being read; nothing was changed"
-	case st.state.Config.ParseErr != "":
-		return "config.toml at " + st.state.Config.Path + " does not parse, so nothing is written; fix it, then press r; nothing was changed"
-	case st.state.Config.TableErr != "":
-		return "[model-server] in " + st.state.Config.Path + " cannot be read, so nothing is written; fix it, then press r; nothing was changed"
-	case st.state.Config.RestErr != "":
-		return "config.toml at " + st.state.Config.Path + " has a key that cannot be read, so nothing is written; fix it, then press r; nothing was changed"
-	case st.busy:
-		return "wait: the last action is still running; nothing was changed"
-	}
-	return ""
+	return modeview.WriteBlocked(st.state, st.loaded, st.busy)
 }
 
 // focusModeField gives the focus to the field being edited, with the

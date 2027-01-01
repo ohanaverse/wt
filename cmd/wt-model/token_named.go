@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/modelping"
 	"github.com/ohanaverse/wt/internal/modelsetup"
@@ -100,8 +99,11 @@ func (h *host) tokenDirFor(ctx context.Context, rec servestate.Store) (dir strin
 	return namedTokenDir(st), st.Record.Seen && st.Record.Record.TokenDir == ""
 }
 
-// listenIsLoopback reports whether addr (host:port) is a loopback address.
-// An empty or unparseable address is not known to be loopback.
+// listenIsLoopback reports whether addr (host:port) is a loopback address, for
+// the token commands' approval and warning. An empty or unparseable address is
+// not known to be loopback, and neither is an unusual spelling of localhost:
+// the address can be text from a LaunchAgent plist, so, unlike serve's
+// loopbackListen, only the exact word counts.
 func listenIsLoopback(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -110,8 +112,37 @@ func listenIsLoopback(addr string) bool {
 	if host == "localhost" {
 		return true
 	}
-	ip, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	ip, err := netip.ParseAddr(host)
 	return err == nil && ip.Unmap().IsLoopback()
+}
+
+// errNoTokenHome is the refusal when there is no wt-model home to hold the
+// directory of named client tokens.
+func errNoTokenHome() error {
+	return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+}
+
+// observeTokenDir is how a token command that reads or writes the named
+// tokens opens: the host's service environment over rec, one observation of
+// the running server (o) and the token directory it leads to, or
+// errNoTokenHome.
+func (h *host) observeTokenDir(ctx context.Context, rec servestate.Store, o modelsetup.ServiceObserve) (modelsetup.Env, modelsetup.ServiceState, string, error) {
+	env := h.serviceEnv()
+	env.Record = rec
+	st := modelsetup.ObserveService(ctx, env, o)
+	dir := namedTokenDir(st)
+	if dir == "" {
+		return env, st, "", errNoTokenHome()
+	}
+	return env, st, dir, nil
+}
+
+// printUnreadDirNote says, in a command's plan, that the running server will
+// not read the token directory: its record names none. Nothing otherwise.
+func printUnreadDirNote(out io.Writer, st modelsetup.ServiceState) {
+	if st.Record.Seen && st.Record.Record.TokenDir == "" {
+		fmt.Fprintln(out, "  note         the running server's record names no token directory: it was started with --token-dir \"\" or by an older build, and will not read this one until it is restarted with this build")
+	}
 }
 
 // badNameError words a refused name; "default" is the token file.
@@ -211,12 +242,9 @@ func runTokenAdd(ctx context.Context, h *host, rec servestate.Store, out io.Writ
 		}
 		g = tokenfile.HostGrants()
 	}
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
-	dir := namedTokenDir(st)
-	if dir == "" {
-		return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+	env, st, dir, err := h.observeTokenDir(ctx, rec, modelsetup.ServiceObserve{SkipSessions: true})
+	if err != nil {
+		return err
 	}
 	listen := modelsetup.ListenOf(st)
 	beyondLoopback := g.HeaderMode && !listenIsLoopback(listen)
@@ -227,9 +255,7 @@ func runTokenAdd(ctx context.Context, h *host, rec servestate.Store, out io.Writ
 	if g.LocalOnly {
 		fmt.Fprintln(out, "  note         its requests also need the local key on this host: wt-model litellm local-key create")
 	}
-	if st.Record.Seen && st.Record.Record.TokenDir == "" {
-		fmt.Fprintln(out, "  note         the running server's record names no token directory: it was started with --token-dir \"\" or by an older build, and will not read this one until it is restarted with this build")
-	}
+	printUnreadDirNote(out, st)
 	if dry {
 		if err := tokenfile.CheckAdd(dir, name); err != nil {
 			return exitcode.New(1, err, false)
@@ -242,12 +268,8 @@ func runTokenAdd(ctx context.Context, h *host, rec servestate.Store, out io.Writ
 		if listen != "" {
 			where = listen
 		}
-		ok, err := h.confirmChange("allow the header mode for token " + name + ": the server listens on " + where + ", and a token with it lets its holder send a Claude login through the gateway")
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was created")
-		}
-		if !ok {
-			return cli.Declined("nothing was created")
+		if err := approve(h.confirmChange, "allow the header mode for token "+name+": the server listens on "+where+", and a token with it lets its holder send a Claude login through the gateway", "--yes", "nothing was created"); err != nil {
+			return err
 		}
 	}
 
@@ -340,12 +362,9 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 	if !tokenfile.ValidName(name) {
 		return exitcode.New(1, badNameError(name), false)
 	}
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{})
-	dir := namedTokenDir(st)
-	if dir == "" {
-		return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+	env, st, dir, err := h.observeTokenDir(ctx, rec, modelsetup.ServiceObserve{})
+	if err != nil {
+		return err
 	}
 	// host is the only admin token while default is demoted: revoking it
 	// would leave none (design 5.1).
@@ -404,12 +423,8 @@ func runTokenRevoke(ctx context.Context, h *host, rec servestate.Store, out io.W
 		fmt.Fprintf(out, "  warning      cannot check whether this lifts a local-only restriction: %s\n", modelping.Clean(scrubToken(aerr, tok).Error()))
 	}
 	if !yes {
-		ok, err := h.confirmChange(question)
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was revoked")
-		}
-		if !ok {
-			return cli.Declined("nothing was revoked")
+		if err := approve(h.confirmChange, question, "--yes", "nothing was revoked"); err != nil {
+			return err
 		}
 	}
 

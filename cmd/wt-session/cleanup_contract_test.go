@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/jsonshape"
 )
 
 const (
@@ -229,7 +230,7 @@ func TestCleanupFixtureMatchesEnvelopeShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkJSONShape(t, "document", raw, reflect.TypeFor[cleanup.Envelope]())
+	jsonshape.Check(t, "document", raw, reflect.TypeFor[cleanup.Envelope]())
 
 	var doc struct {
 		Rows []map[string]any `json:"rows"`
@@ -309,7 +310,7 @@ func TestCleanupFixtureMatchesEnvelopeShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkJSONShape(t, "fetch-failed document", fetchFailedRaw, reflect.TypeFor[cleanup.Envelope]())
+	jsonshape.Check(t, "fetch-failed document", fetchFailedRaw, reflect.TypeFor[cleanup.Envelope]())
 	fetchFailedDoc := readJSONFile(t, cleanupFetchFailedFixture)
 	if errs := checkAgainst(schema, fetchFailedDoc, "fetch-failed fixture"); len(errs) > 0 {
 		t.Errorf("fetch-failed fixture violates the schema:\n%s", strings.Join(errs, "\n"))
@@ -318,7 +319,7 @@ func TestCleanupFixtureMatchesEnvelopeShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkJSONShape(t, "no-origin document", noOriginRaw, reflect.TypeFor[cleanup.Envelope]())
+	jsonshape.Check(t, "no-origin document", noOriginRaw, reflect.TypeFor[cleanup.Envelope]())
 	noOriginDoc := readJSONFile(t, cleanupNoOriginFixture)
 	if errs := checkAgainst(schema, noOriginDoc, "no-origin fixture"); len(errs) > 0 {
 		t.Errorf("no-origin fixture violates the schema:\n%s", strings.Join(errs, "\n"))
@@ -327,7 +328,7 @@ func TestCleanupFixtureMatchesEnvelopeShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkJSONShape(t, "detached-root document", detachedRaw, reflect.TypeFor[cleanup.Envelope]())
+	jsonshape.Check(t, "detached-root document", detachedRaw, reflect.TypeFor[cleanup.Envelope]())
 	detachedDoc := readJSONFile(t, cleanupDetachedRootFixture)
 	if errs := checkAgainst(schema, detachedDoc, "detached-root fixture"); len(errs) > 0 {
 		t.Errorf("detached-root fixture violates the schema:\n%s", strings.Join(errs, "\n"))
@@ -441,7 +442,7 @@ func checkEveryKeyAppears(t *testing.T, schema map[string]any, typ reflect.Type,
 			})
 	}
 	for st := range reachable {
-		for key := range jsonFieldSpecs(t, st) {
+		for key := range jsonshape.FieldSpecs(t, st) {
 			if !seenKeys[st][key] {
 				t.Errorf("no fixture value (or live error document) carries %s.%s", st.Name(), key)
 			}
@@ -479,13 +480,13 @@ func walkTyped(t *testing.T, root, node map[string]any, typ reflect.Type, val an
 		obj, _ := val.(map[string]any)
 		visit(path, typ, node, obj)
 		props, _ := node["properties"].(map[string]any)
-		for key, spec := range jsonFieldSpecs(t, typ) {
+		for key, spec := range jsonshape.FieldSpecs(t, typ) {
 			if child, ok := props[key].(map[string]any); ok {
 				var cv any
 				if obj != nil {
 					cv = obj[key]
 				}
-				walkTyped(t, root, child, spec.typ, cv, path+"."+key, visit)
+				walkTyped(t, root, child, spec.Type, cv, path+"."+key, visit)
 			}
 		}
 	case reflect.Slice:
@@ -531,9 +532,9 @@ func checkSchemaMatchesGoTags(t *testing.T, schema map[string]any, typ reflect.T
 			for k := range props {
 				gotProps = append(gotProps, k)
 			}
-			for k, spec := range jsonFieldSpecs(t, typ) {
+			for k, spec := range jsonshape.FieldSpecs(t, typ) {
 				wantProps = append(wantProps, k)
-				if !spec.optional {
+				if !spec.Optional {
 					wantReq = append(wantReq, k)
 				}
 			}

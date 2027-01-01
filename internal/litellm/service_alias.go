@@ -84,7 +84,7 @@ type aliasWork struct {
 //     (config.yaml after this write) or a database row wt does not own, and
 //     one an unmarked row under its DBAliasIDPrefix space squats, is frozen
 //     whole: rows neither added nor deleted, one warning (Review Focus 6);
-//   - otherwise its rows are DBModelsFromAlias(live): a local target live
+//   - otherwise its rows are dbModelsFromAlias(live): a local target live
 //     only when routed after this write, a cloud target whose row cannot be
 //     built frozen (decision 3), and a target frozen(id) says nothing may
 //     touch kept as it is too; each frozen target one warning.
@@ -362,12 +362,14 @@ func (d *dbRoutes) leftAfter(f *File, fileAdd []plannedAdd, rm []plannedRemove) 
 	return all
 }
 
-// aliasFrozen is the targets the alias half must leave as they are: the
-// ones Options.Untouched names and those of an untrusted family (the same
-// predicate planSync freezes model rows with).
-func aliasFrozen(o Options, reg *config.Config) func(string) bool {
+// untouchedIn reports the ids a write must leave as they are, judged against
+// reg: the ones Options.Untouched names and those of an untrusted family. Sync
+// freezes model rows with it, and the alias half its targets.
+func untouchedIn(o Options, reg *config.Config) func(string) bool {
 	fams := map[string]bool{}
 	for _, f := range o.UntouchedFamilies {
+		// RowFamily is "" for every cloud and hand-aliased row: an empty
+		// entry would freeze all of them, so it names no family.
 		if f != "" {
 			fams[f] = true
 		}
@@ -474,7 +476,7 @@ func (d *dbRoutes) aliasHalf(o Options, f *File, fileAdd []plannedAdd, rm []plan
 	unavailable := false
 	if scope == nil || len(only) > 0 {
 		all := d.leftAfter(f, fileAdd, rm)
-		w, oc := d.routeAliases(reg, only, func(id string) bool { return all[id] }, aliasFrozen(o, reg), deleteOrphans, aliasStateOf(o.subscription))
+		w, oc := d.routeAliases(reg, only, func(id string) bool { return all[id] }, untouchedIn(o, reg), deleteOrphans, aliasStateOf(o.subscription))
 		d.aliasWarnings = append(d.aliasWarnings, w...)
 		d.aliasOutcomes = append(d.aliasOutcomes, oc...)
 		// Decision 4 is one line per write: when the route pass already said
@@ -482,7 +484,7 @@ func (d *dbRoutes) aliasHalf(o Options, f *File, fileAdd []plannedAdd, rm []plan
 		unavailable = slices.ContainsFunc(w, func(l string) bool { return strings.HasPrefix(l, aliasUnavailablePrefix) })
 	}
 	if changed != nil && !unavailable {
-		d.aliasWarnings = append(d.aliasWarnings, d.deleteStrays(only, changed(reg), aliasFrozen(o, reg))...)
+		d.aliasWarnings = append(d.aliasWarnings, d.deleteStrays(only, changed(reg), untouchedIn(o, reg))...)
 	}
 }
 
@@ -532,7 +534,7 @@ func (d *dbRoutes) deleteStrays(scope map[string]bool, changed, frozen func(stri
 // plan for every alias of cfg against the listing, writing nothing. live is
 // the route names the sync would leave; fileNames config.yaml's.
 func (d *dbRoutes) previewAliases(cfg *config.Config, o Options, live, fileNames map[string]bool) aliasWork {
-	return planAliases(cfg, d.current, d.admin.Key, nil, func(id string) bool { return live[id] }, aliasFrozen(o, cfg), fileNames, true, aliasStateOf(o.subscription))
+	return planAliases(cfg, d.current, d.admin.Key, nil, func(id string) bool { return live[id] }, untouchedIn(o, cfg), fileNames, true, aliasStateOf(o.subscription))
 }
 
 // hasAliasRow reports whether the listing holds a row of alias id

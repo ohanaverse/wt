@@ -245,6 +245,23 @@ func WireByID(rows []modelapi.Row) map[string]modelapi.Row {
 	return out
 }
 
+// SlotWireRows is the catalog rows of a slot profile's slot models, each once,
+// in FilledOrder: what the subscription guard judges before a slot launch, in
+// the command and in the picker.
+func SlotWireRows(rows []modelapi.Row, c profiles.SlotCheck) []modelapi.Row {
+	byID := WireByID(rows)
+	var out []modelapi.Row
+	seen := map[string]bool{}
+	for _, s := range c.FilledOrder() {
+		id := c.Profile.Slots[s]
+		if r, ok := byID[id]; ok && !seen[id] {
+			seen[id] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // SlotRedirectNotes is, for a slot profile's slots, one note per distinct slot
 // model the server's catalog reports as a redirect (#687, modelapi.Row.
 // RedirectTo): `alias/old is renamed to alias/new; run 'wt profile slots

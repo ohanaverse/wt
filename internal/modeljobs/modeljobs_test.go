@@ -409,7 +409,13 @@ func TestActiveJobsFiltersByModel(t *testing.T) {
 	}
 }
 
-// TestSubmitOnceJoinsOnlyAPendingJobOfTheSameKind pins SubmitOnce's rule: a
+// submitOnce is SubmitOnceAs under the model's own name, joining any pending
+// job of that kind and model.
+func submitOnce(m *Manager, kind, model string, run RunFunc) (string, bool) {
+	return m.SubmitOnceAs(kind, model, model, func(string) bool { return true }, run)
+}
+
+// TestSubmitOnceJoinsOnlyAPendingJobOfTheSameKind pins SubmitOnceAs's join rule: a
 // queued or running job of the same kind for the same model is returned
 // (existed) and the new RunFunc never runs; another kind, another model or a
 // finished job of the same kind gets a new job.
@@ -417,7 +423,7 @@ func TestSubmitOnceJoinsOnlyAPendingJobOfTheSameKind(t *testing.T) {
 	m := NewManager(fixedNow)
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 	started, release := make(chan struct{}), make(chan struct{})
-	first, existed := m.SubmitOnce("start", "m", func(context.Context, func(string)) modelapi.JobResult {
+	first, existed := submitOnce(m, "start", "m", func(context.Context, func(string)) modelapi.JobResult {
 		close(started)
 		<-release
 		return modelapi.JobResult{OK: true}
@@ -427,26 +433,26 @@ func TestSubmitOnceJoinsOnlyAPendingJobOfTheSameKind(t *testing.T) {
 	}
 	<-started
 	var joinedRan atomic.Bool
-	running, existed := m.SubmitOnce("start", "m", func(context.Context, func(string)) modelapi.JobResult {
+	running, existed := submitOnce(m, "start", "m", func(context.Context, func(string)) modelapi.JobResult {
 		joinedRan.Store(true)
 		return modelapi.JobResult{OK: true}
 	})
 	if !existed || running != first {
 		t.Errorf("SubmitOnce while running = (%s, %v), want (%s, true)", running, existed, first)
 	}
-	queued, existed := m.SubmitOnce("start", "n", ok)
+	queued, existed := submitOnce(m, "start", "n", ok)
 	if existed {
 		t.Error("a start of another model joined the running one")
 	}
-	if again, existed := m.SubmitOnce("start", "n", ok); !existed || again != queued {
+	if again, existed := submitOnce(m, "start", "n", ok); !existed || again != queued {
 		t.Errorf("SubmitOnce of a queued job = (%s, %v), want (%s, true)", again, existed, queued)
 	}
-	if stop, existed := m.SubmitOnce("stop", "m", ok); existed || stop == first {
+	if stop, existed := submitOnce(m, "stop", "m", ok); existed || stop == first {
 		t.Errorf("a stop joined the start: (%s, %v)", stop, existed)
 	}
 	close(release)
 	waitFor(t, "first finished", func() bool { return stateOf(m, first) == modelapi.JobSucceeded })
-	if next, existed := m.SubmitOnce("start", "m", ok); existed || next == first {
+	if next, existed := submitOnce(m, "start", "m", ok); existed || next == first {
 		t.Errorf("SubmitOnce after the job finished = (%s, %v), want a new job", next, existed)
 	}
 	if joinedRan.Load() {
@@ -462,7 +468,7 @@ func TestSubmitOnceDoesNotJoinACancelledJob(t *testing.T) {
 	m := NewManager(fixedNow)
 	t.Cleanup(func() { _ = m.Shutdown(context.Background()) })
 	started, release := make(chan struct{}), make(chan struct{})
-	first, _ := m.SubmitOnce("start", "m", func(context.Context, func(string)) modelapi.JobResult {
+	first, _ := submitOnce(m, "start", "m", func(context.Context, func(string)) modelapi.JobResult {
 		close(started)
 		<-release
 		return modelapi.JobResult{OK: true}
@@ -471,7 +477,7 @@ func TestSubmitOnceDoesNotJoinACancelledJob(t *testing.T) {
 	if !m.Cancel(first) {
 		t.Fatal("Cancel of the running job returned false")
 	}
-	second, existed := m.SubmitOnce("start", "m", ok)
+	second, existed := submitOnce(m, "start", "m", ok)
 	if existed || second == first {
 		t.Errorf("SubmitOnce after Cancel = (%s, %v), want a new job", second, existed)
 	}

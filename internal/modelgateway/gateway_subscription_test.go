@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/wt/internal/modelapi"
+	"github.com/ohanaverse/wt/internal/tokenfile"
 )
 
 // The sentinels of the plan's Global Constraints: fake values that look like
@@ -64,12 +65,24 @@ func upstreamURL(t *testing.T, srv *httptest.Server) *url.URL {
 	return u
 }
 
+// defaultTokens is a token source holding tok as the default entry.
+func defaultTokens(tok string) tokenfile.Source {
+	return tokenfile.StaticSource(tokenfile.NewDefaultStore(tok))
+}
+
+// modeSwitch is a header-mode switch set to on.
+func modeSwitch(on bool) *atomic.Bool {
+	b := &atomic.Bool{}
+	b.Store(on)
+	return b
+}
+
 // subConfig is a gateway Config with the sentinel token and the mode on or off.
 func subConfig(t *testing.T, up *httptest.Server, on bool) Config {
 	t.Helper()
 	return Config{
-		Upstream: upstreamURL(t, up), UpstreamKey: testKey, Token: tokenSentinel,
-		AllowPaths: InferencePaths, SubscriptionPassthrough: on,
+		Upstream: upstreamURL(t, up), UpstreamKey: testKey, Tokens: defaultTokens(tokenSentinel),
+		AllowPaths: InferencePaths, SubscriptionSwitch: modeSwitch(on),
 	}
 }
 
@@ -422,7 +435,7 @@ func TestLegacyUpstreamHeadersUnchanged(t *testing.T) {
 	var maps []http.Header
 	for _, on := range []bool{false, true} {
 		up := newHeaderUpstream(t)
-		cfg := Config{Upstream: upstreamURL(t, up.srv), UpstreamKey: testKey, Token: tokenSentinel, AllowPaths: InferencePaths, SubscriptionPassthrough: on}
+		cfg := Config{Upstream: upstreamURL(t, up.srv), UpstreamKey: testKey, Tokens: defaultTokens(tokenSentinel), AllowPaths: InferencePaths, SubscriptionSwitch: modeSwitch(on)}
 		rec := serveDirect(New(cfg), "/v1/messages", loopbackPeer, send, false)
 		if rec.Code != 200 {
 			t.Fatalf("mode %v: status %d", on, rec.Code)
@@ -508,7 +521,7 @@ func TestSubscriptionSecretsNeverLogged(t *testing.T) {
 	cfg.ErrorLog = errLog
 	h := New(cfg)
 	offCfg := cfg
-	offCfg.SubscriptionPassthrough = false
+	offCfg.SubscriptionSwitch = modeSwitch(false)
 	login := "Bearer " + loginSentinel
 	good := hdrs(TokenHeader, tokenSentinel, "Authorization", login)
 

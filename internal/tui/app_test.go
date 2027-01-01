@@ -610,8 +610,8 @@ func TestModelPickerFilterReceivesJKKeys(t *testing.T) {
 }
 
 // TestModelPickerWrapsFromTopToBottom verifies pressing up/k at the first
-// model wraps the cursor to the last model, since bubbles/list does not
-// wrap by default. Locks down the wrap-around behavior added in PR #82,
+// model wraps the cursor to the last model: the list does it, since the picker
+// sets bubbles' InfiniteScrolling (off by default). Locks down the wrap-around behavior added in PR #82,
 // which previously had no direct test (flagged in review).
 func TestModelPickerWrapsFromTopToBottom(t *testing.T) {
 	stubUsageStore(t) // buildTable scans the usage store
@@ -636,7 +636,8 @@ func TestModelPickerWrapsFromTopToBottom(t *testing.T) {
 }
 
 // TestModelPickerWrapsFromBottomToTop verifies pressing down/j at the last
-// model wraps the cursor back to the first model. Locks down the
+// model wraps the cursor back to the first model (bubbles' InfiniteScrolling,
+// which the picker sets). Locks down the
 // wrap-around behavior added in PR #82, which previously had no direct
 // test (flagged in review).
 func TestModelPickerWrapsFromBottomToTop(t *testing.T) {

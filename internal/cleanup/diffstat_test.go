@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/dirtsnap"
 	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
@@ -233,7 +234,7 @@ func TestSessionsOnExcludesSelfAndDead(t *testing.T) {
 	f := newFixture(t)
 	wt := f.Worktree("topic")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	holder := holderClaim(t, common, wt, "topic", "codex")
+	holder := claimtest.HolderClaim(t, common, wt, "topic", "codex")
 
 	dir := filepath.Join(common, "wt-sessions")
 	self := os.Getpid()

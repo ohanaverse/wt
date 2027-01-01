@@ -17,8 +17,6 @@ import (
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/modelclient"
 	"github.com/ohanaverse/wt/internal/profiles"
-	"github.com/ohanaverse/wt/internal/rootclaim"
-	"github.com/ohanaverse/wt/internal/sessionclaim"
 	"github.com/ohanaverse/wt/internal/usage"
 )
 
@@ -139,29 +137,7 @@ func applySlotProfile(cmd *exec.Cmd, agent string, row catalog.Row, headerMode b
 // a slot-profile launch. cleanup is the applier's and must not be nil. There
 // is no stop picker: the model server stops idle models after its grace.
 func runSlotAgentCmd(cmd *exec.Cmd, agent string, row catalog.Row, cleanup func() error, tail runTail) error {
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	// Every launch claims the worktree the agent runs in, for exactly the
-	// agent's run (Task 405) — a slot-profile launch is a launch path like
-	// any other. The site is read from cmd.Dir, after any worktree creation.
-	// A command with no Dir names no directory and claims nothing:
-	// filepath.Abs("") is the working directory, and a claim there would
-	// give every other session a false held warning for a root this launch
-	// never named (claimLaunch guards the same way). HoldLaunch's others are
-	// dropped on purpose: the launch warnings' pass (RunE's confirmLaunch,
-	// or the TUI's gate) named any other holder already, and a launch prints
-	// exactly one held line. A claim that cannot be read or written is one
-	// note and never a refusal.
-	claimRelease := func() {} // the no-Dir release, so the defer below is unconditional
-	if cmd.Dir != "" {
-		release, _, cerr := rootclaim.HoldLaunch(cmd.Dir, agent)
-		claimRelease = release
-		if cerr != nil {
-			fmt.Fprintf(osStderr, "wt: note: %s\n", sessionclaim.CheckFailed(cmd.Dir, cerr))
-		}
-	}
+	claimRelease := claimRun(cmd, agent)
 	defer claimRelease() // every exit path below releases; safe twice
 
 	duration, err := agents.RunAndCleanup(cmd, cleanup)
@@ -174,14 +150,7 @@ func runSlotAgentCmd(cmd *exec.Cmd, agent string, row catalog.Row, cleanup func(
 	// Leading "\n" for the same reason as runAgentCmd's: the agent's last
 	// byte may not be a newline.
 	fmt.Println("\n" + agents.Summary(agent, config.Model{ID: row.Model.ID}, duration))
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			os.Exit(ee.ExitCode())
-		}
-		return err
-	}
-	return nil
+	return exitAsAgent(err)
 }
 
 // slotPinRemote is the -M profile/<name> pin on a client session's path. It
@@ -268,7 +237,7 @@ func launchSlotProfileRemote(ctx context.Context, a *app, agent, worktreePath st
 	if holder := catalog.SlotPrefixHolderWire(cat.Rows); holder != "" {
 		return remoteExit(modelclient.Still(errors.New(slotPrefixHeldReason(holder)), launchStill))
 	}
-	slotRows := slotRowsOf(cat.Rows, row.Profile.Check)
+	slotRows := catalog.SlotWireRows(cat.Rows, row.Profile.Check)
 	// A slot on an alias `wt-model alias rename` left as a redirect (#687):
 	// the launch goes on (the old id is still routed); the note says how to
 	// move the profile.
@@ -321,7 +290,7 @@ func launchSlotProfileRemote(ctx context.Context, a *app, agent, worktreePath st
 
 	// Step 5: the command against the gateway, the applier, the record, the
 	// run. A failure before the agent runs ends the client session first.
-	gw := agents.Gateway{Origin: ms.ep.Origin(), Token: ms.ep.Token, CAFile: ms.ep.CAFile}
+	gw := ms.gateway()
 	cmd, info, err := a.hooks.buildSlot(p.Launch(), worktreePath, yolo, gw, extraArgs)
 	if err != nil {
 		end()

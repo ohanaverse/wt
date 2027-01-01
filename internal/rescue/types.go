@@ -22,15 +22,15 @@ import (
 // covers the untracked files plus the changed tracked files together (the
 // names say "Untracked" for history). Fixed, no flag.
 const (
-	MaxUntrackedBytes = 512 << 20
-	MaxUntrackedFiles = 20000
+	MaxUntrackedBytes = cleanup.DirtMaxBytes
+	MaxUntrackedFiles = cleanup.DirtMaxFiles
 )
 
 // RecordRefPrefix starts the name of the ref a rescue record is kept under;
 // RecordWarningPrefix starts the one warning line saying no record was
 // written (the rescue itself still succeeded).
 const (
-	RecordRefPrefix     = "refs/wt/rescued/"
+	RecordRefPrefix     = cleanup.RecordRefPrefix
 	RecordWarningPrefix = "record_not_written: "
 )
 

@@ -41,36 +41,50 @@ func xmlEsc(s string) string {
 
 // RenderAgentPlist renders the LaunchAgent plist deterministically.
 func RenderAgentPlist(s AgentSpec) []byte {
-	var b strings.Builder
-	str := func(indent, v string) { b.WriteString(indent + "<string>" + xmlEsc(v) + "</string>\n") }
-	key := func(k string) { b.WriteString("\t<key>" + k + "</key>\n") }
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
-	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
-	b.WriteString("<!-- " + agentMarker + " -->\n")
-	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
-	key("Label")
 	label := s.Label
 	if label == "" {
 		label = AgentLabel
 	}
+	return renderLaunchAgent(label,
+		[]string{s.Binary, "serve", "--listen", s.Listen, "--token-file", s.TokenFile},
+		s.Home+"/.wt-model.log", s.Home+"/.wt-model.err.log",
+		[][2]string{{"PATH", s.Path}})
+}
+
+// renderLaunchAgent is the one shape of a plist wt writes: marked as wt's,
+// run at load, kept alive, logging to outLog and errLog, with env in the
+// order given. Every value is XML-escaped; the env names are written as they
+// are.
+func renderLaunchAgent(label string, args []string, outLog, errLog string, env [][2]string) []byte {
+	var b strings.Builder
+	str := func(indent, v string) { b.WriteString(indent + "<string>" + xmlEsc(v) + "</string>\n") }
+	key := func(indent, k string) { b.WriteString(indent + "<key>" + k + "</key>\n") }
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
+	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
+	b.WriteString("<!-- " + agentMarker + " -->\n")
+	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
+	key("\t", "Label")
 	str("\t", label)
-	key("ProgramArguments")
+	key("\t", "ProgramArguments")
 	b.WriteString("\t<array>\n")
-	for _, a := range []string{s.Binary, "serve", "--listen", s.Listen, "--token-file", s.TokenFile} {
+	for _, a := range args {
 		str("\t\t", a)
 	}
 	b.WriteString("\t</array>\n")
-	key("RunAtLoad")
+	key("\t", "RunAtLoad")
 	b.WriteString("\t<true/>\n")
-	key("KeepAlive")
+	key("\t", "KeepAlive")
 	b.WriteString("\t<true/>\n")
-	key("StandardOutPath")
-	str("\t", s.Home+"/.wt-model.log")
-	key("StandardErrorPath")
-	str("\t", s.Home+"/.wt-model.err.log")
-	key("EnvironmentVariables")
-	b.WriteString("\t<dict>\n\t\t<key>PATH</key>\n")
-	str("\t\t", s.Path)
+	key("\t", "StandardOutPath")
+	str("\t", outLog)
+	key("\t", "StandardErrorPath")
+	str("\t", errLog)
+	key("\t", "EnvironmentVariables")
+	b.WriteString("\t<dict>\n")
+	for _, kv := range env {
+		key("\t\t", kv[0])
+		str("\t\t", kv[1])
+	}
 	b.WriteString("\t</dict>\n</dict>\n</plist>\n")
 	return []byte(b.String())
 }

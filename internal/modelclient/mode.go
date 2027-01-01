@@ -16,17 +16,8 @@ const (
 	ModeRemote = modelmode.ModeRemote
 )
 
-// ModeSource says where a resolved mode came from.
-type ModeSource = modelmode.ModeSource
-
-// The sources, highest precedence first (after SourceNone).
-const (
-	SourceNone        = modelmode.SourceNone
-	SourceEnvMode     = modelmode.SourceEnvMode
-	SourceEnvEndpoint = modelmode.SourceEnvEndpoint
-	SourceStored      = modelmode.SourceStored
-	SourceInferred    = modelmode.SourceInferred
-)
+// SourceStored says the mode came from the stored [model-server] table.
+const SourceStored = modelmode.SourceStored
 
 // Resolution is the effective mode. Mode == "" and Problem == "" means unset.
 type Resolution = modelmode.Resolution
@@ -39,10 +30,6 @@ type NativeModeError = modelmode.NativeModeError
 
 // ModeProblemError says a stored or environment mode value is invalid.
 type ModeProblemError = modelmode.ModeProblemError
-
-// ParseMode reads a mode name, trimmed and case-insensitive. It is
-// modelmode.ParseMode.
-func ParseMode(s string) (Mode, bool) { return modelmode.ParseMode(s) }
 
 // ResolveMode decides the effective mode: a valid WT_MODEL_MODE; the env url
 // plus a token; the stored mode; any endpoint value (inferred remote, so a

@@ -1,8 +1,6 @@
 package rootmove
 
 import (
-	"bytes"
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -101,7 +99,7 @@ func EncodeResult(o Outcome, m Meta) ([]byte, error) {
 	if o.Record != nil {
 		e.Record = &rescue.RecordJSON{Ref: o.Record.Ref, Commit: o.Record.Commit}
 	}
-	return encode(e)
+	return cleanup.EncodeDocument(e)
 }
 
 // EncodeError is the document for a run that failed before any outcome.
@@ -110,7 +108,7 @@ func EncodeError(m Meta, err error) ([]byte, error) {
 	if err != nil {
 		msg = cleanup.Flatten(err.Error())
 	}
-	return encode(Envelope{Version: EnvelopeVersion, Repo: m.Repo, DryRun: m.DryRun,
+	return cleanup.EncodeDocument(Envelope{Version: EnvelopeVersion, Repo: m.Repo, DryRun: m.DryRun,
 		Completed: []string{}, Warnings: []string{}, Error: &rescue.ErrorJSON{Message: msg}})
 }
 
@@ -120,15 +118,4 @@ func sanitised(ss []string) []string {
 		out = append(out, cleanup.Flatten(s))
 	}
 	return out
-}
-
-func encode(e Envelope) ([]byte, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetIndent("", "  ")
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(e); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
 }

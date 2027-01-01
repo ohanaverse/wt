@@ -71,6 +71,11 @@ func (e Env) pidAlive(pid int) bool {
 	if e.PidAlive != nil {
 		return e.PidAlive(pid)
 	}
+	return PidAlive(pid)
+}
+
+// PidAlive reports whether pid is a running process (EPERM means alive).
+func PidAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}

@@ -124,11 +124,11 @@ type fakeProc struct {
 
 func (f *fakeProc) exited() (bool, error) { return f.done, f.err }
 
-// TestWaitForModel verifies waitForModel returns once /v1/models lists the
+// TestWaitReadyModelsList verifies waitReady returns once /v1/models lists the
 // model (lenient prefix match), times out with a clear error when it never
 // does, and fails fast with the process's exit error when the serve process
 // dies during load instead of waiting out the whole budget.
-func TestWaitForModel(t *testing.T) {
+func TestWaitReadyModelsList(t *testing.T) {
 	e := testEnv()
 	ctx := context.Background()
 	var hits int32
@@ -140,19 +140,19 @@ func TestWaitForModel(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"org/Qwen3.8"}]}`))
 	}))
 	defer srv.Close()
-	if err := e.waitForModel(ctx, srv.URL, "Qwen3.8", nil, "", time.Second); err != nil {
-		t.Fatalf("waitForModel: %v", err)
+	if err := e.waitReady(ctx, "mtplx", nil, "", srv.URL, "Qwen3.8", "", time.Second); err != nil {
+		t.Fatalf("waitReady: %v", err)
 	}
 
 	never := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"data":[]}`)) }))
 	defer never.Close()
-	if err := e.waitForModel(ctx, never.URL, "x", nil, "", 60*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
+	if err := e.waitReady(ctx, "mtplx", nil, "", never.URL, "x", "", 60*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("never-listed err = %v, want timed out", err)
 	}
 
 	dead := &fakeProc{done: true, err: errors.New("exit status 3")}
 	start := time.Now()
-	if err := e.waitForModel(ctx, never.URL, "x", dead, "", 5*time.Second); err == nil || !strings.Contains(err.Error(), "exited") {
+	if err := e.waitReady(ctx, "mtplx", dead, "", never.URL, "x", "", 5*time.Second); err == nil || !strings.Contains(err.Error(), "exited") {
 		t.Errorf("dead-proc err = %v, want exited", err)
 	}
 	if time.Since(start) > time.Second {
@@ -160,27 +160,27 @@ func TestWaitForModel(t *testing.T) {
 	}
 }
 
-// TestWaitForModelCountsEveryListedEntry verifies the models-list wait reads a
+// TestWaitReadyModelsListCountsEveryListedEntry verifies the models-list wait reads a
 // family's listing as it always has: an entry flagged "loaded": false still
 // counts, since only a family that opts in (FamilySpec.LoadedOnly, sushi, which
 // is not waited on this way) reads that flag. A list without the model times
 // out.
-func TestWaitForModelCountsEveryListedEntry(t *testing.T) {
+func TestWaitReadyModelsListCountsEveryListedEntry(t *testing.T) {
 	e := testEnv()
 	ctx := context.Background()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"org/Qwen","loaded":false}]}`))
 	}))
 	defer srv.Close()
-	if err := e.waitForModel(ctx, srv.URL, "Qwen", nil, "", time.Second); err != nil {
-		t.Fatalf("waitForModel: %v", err)
+	if err := e.waitReady(ctx, "mtplx", nil, "", srv.URL, "Qwen", "", time.Second); err != nil {
+		t.Fatalf("waitReady: %v", err)
 	}
 
 	never := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"org/Other"}]}`))
 	}))
 	defer never.Close()
-	if err := e.waitForModel(ctx, never.URL, "Qwen", nil, "", 60*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
+	if err := e.waitReady(ctx, "mtplx", nil, "", never.URL, "Qwen", "", 60*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Errorf("never-listed err = %v, want timed out", err)
 	}
 }
@@ -472,38 +472,38 @@ func TestProbeKeyedSendsBearerAndPlainProbeSendsNone(t *testing.T) {
 	}
 }
 
-// TestWaitForModelWithKey verifies waitForModel asks a keyed server with the
+// TestWaitReadyModelsListWithKey verifies waitReady asks a keyed server with the
 // key and returns once the model is listed, and that a key the server turns
 // away (401) ends the wait at once with *KeyRefusedError{KeySent: true}: no
 // amount of polling changes that answer, so waiting out the load budget only
 // hides the cause. With no key, a 401 keeps the old behavior (poll to the
 // timeout).
-func TestWaitForModelWithKey(t *testing.T) {
+func TestWaitReadyModelsListWithKey(t *testing.T) {
 	e := testEnv()
 	ctx := context.Background()
 	rec := &authRecorder{key: "k", ids: []string{"org/Qwen3.8"}}
 	srv := httptest.NewServer(rec)
 	defer srv.Close()
 
-	if err := e.waitForModel(ctx, srv.URL, "Qwen3.8", nil, "k", time.Second); err != nil {
-		t.Fatalf("waitForModel(right key): %v", err)
+	if err := e.waitReady(ctx, "mtplx", nil, "", srv.URL, "Qwen3.8", "k", time.Second); err != nil {
+		t.Fatalf("waitReady(right key): %v", err)
 	}
 	if got := rec.headers(); len(got) == 0 || got[0] != "Bearer k" {
 		t.Errorf("Authorization = %q, want Bearer k", got)
 	}
 
 	start := time.Now()
-	err := e.waitForModel(ctx, srv.URL, "Qwen3.8", nil, "wrong", 5*time.Second)
+	err := e.waitReady(ctx, "mtplx", nil, "", srv.URL, "Qwen3.8", "wrong", 5*time.Second)
 	var kr *KeyRefusedError
 	if !errors.As(err, &kr) || !kr.KeySent || kr.URL != srv.URL {
-		t.Errorf("waitForModel(wrong key) = %v, want *KeyRefusedError{URL, KeySent: true}", err)
+		t.Errorf("waitReady(wrong key) = %v, want *KeyRefusedError{URL, KeySent: true}", err)
 	}
 	if time.Since(start) > time.Second {
 		t.Errorf("a refused key should end the wait at once, took %v", time.Since(start))
 	}
 
-	if err := e.waitForModel(ctx, srv.URL, "Qwen3.8", nil, "", 60*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
-		t.Errorf("waitForModel(no key) = %v, want timed out", err)
+	if err := e.waitReady(ctx, "mtplx", nil, "", srv.URL, "Qwen3.8", "", 60*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Errorf("waitReady(no key) = %v, want timed out", err)
 	}
 }
 

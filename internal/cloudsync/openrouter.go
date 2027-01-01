@@ -257,7 +257,6 @@ func PlanPrices(entries []Entry, api map[string]APIPrice) *PricePlan {
 				own := ownRateSuffix(suffix)
 				unpriced := e.Cost == nil || (e.Cost.Input == nil && e.Cost.Output == nil)
 				var note string
-				var change *PriceChange
 				switch {
 				case own && unpriced:
 					note = fmt.Sprintf("left unpriced: :%s bills at its own rate, not %s's; set a price by hand", suffix, base)
@@ -268,19 +267,8 @@ func PlanPrices(entries []Entry, api map[string]APIPrice) *PricePlan {
 				case !usable:
 					note = fmt.Sprintf("kept at its current price: %s has no usable price", base)
 				default:
-					var after Cost
-					if e.Cost != nil {
-						after = *e.Cost
-					}
-					after.Input, after.Output = basePrice.Input, basePrice.Output
-					if basePrice.Cache != nil {
-						after.Cache = basePrice.Cache
-					}
-					after.TimePrices = withOpenRouterRows(after.TimePrices, basePrice.Rates)
-					change = &PriceChange{
-						ModelID: e.ID, Before: e.Cost, After: after, Changed: !sameCost(e.Cost, after),
-					}
-					plan.Matched = append(plan.Matched, *change)
+					change := pricedFrom(e, basePrice)
+					plan.Matched = append(plan.Matched, change)
 					// An unchanged price priced from the base is the ordinary
 					// case and needs no line on every sync; the :online fee
 					// caveat and a price that moved are worth one.
@@ -311,20 +299,24 @@ func PlanPrices(entries []Entry, api map[string]APIPrice) *PricePlan {
 			plan.Warnings = append(plan.Warnings, w)
 			continue
 		}
-		var after Cost
-		if e.Cost != nil {
-			after = *e.Cost
-		}
-		after.Input, after.Output = price.Input, price.Output
-		if price.Cache != nil {
-			after.Cache = price.Cache
-		}
-		after.TimePrices = withOpenRouterRows(after.TimePrices, price.Rates)
-		plan.Matched = append(plan.Matched, PriceChange{
-			ModelID: e.ID, Before: e.Cost, After: after, Changed: !sameCost(e.Cost, after),
-		})
+		plan.Matched = append(plan.Matched, pricedFrom(e, price))
 	}
 	return plan
+}
+
+// pricedFrom is the change that prices e at p: e's cost with p's input and
+// output, its cache price only when p reports one, and p's OpenRouter rows.
+func pricedFrom(e Entry, p APIPrice) PriceChange {
+	var after Cost
+	if e.Cost != nil {
+		after = *e.Cost
+	}
+	after.Input, after.Output = p.Input, p.Output
+	if p.Cache != nil {
+		after.Cache = p.Cache
+	}
+	after.TimePrices = withOpenRouterRows(after.TimePrices, p.Rates)
+	return PriceChange{ModelID: e.ID, Before: e.Cost, After: after, Changed: !sameCost(e.Cost, after)}
 }
 
 // usablePrice reports whether p carries a price wt can store: time-of-day

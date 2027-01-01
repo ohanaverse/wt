@@ -26,9 +26,6 @@ type DBPlan struct {
 	Delete      []string
 }
 
-// Empty reports whether the plan changes nothing.
-func (p DBPlan) Empty() bool { return len(p.Add)+len(p.Update)+len(p.Delete) == 0 }
-
 // PlanDB compares the desired rows with the database's, matching by
 // DBModel.ID. Only current rows whose model_info carries wt_managed: true
 // and whose id starts with DBIDPrefix are wt's: any other row (the LiteLLM
@@ -42,7 +39,7 @@ func (p DBPlan) Empty() bool { return len(p.Add)+len(p.Update)+len(p.Delete) == 
 func PlanDB(desired, current []DBModel, hashKey string) DBPlan {
 	managed := make(map[string]DBModel, len(current))
 	for _, m := range current {
-		if isManagedDB(m) && strings.HasPrefix(m.ID, DBIDPrefix) {
+		if isModelDB(m) {
 			managed[m.ID] = m
 		}
 	}
@@ -73,6 +70,12 @@ func PlanDB(desired, current []DBModel, hashKey string) DBPlan {
 func isManagedDB(m DBModel) bool {
 	v, _ := m.Info[ManagedKey].(bool)
 	return v
+}
+
+// isModelDB says whether m is a model row wt owns: marked wt_managed and under
+// a DBIDPrefix id. A sync plans with these rows and no others.
+func isModelDB(m DBModel) bool {
+	return isManagedDB(m) && strings.HasPrefix(m.ID, DBIDPrefix)
 }
 
 // hashMatches reports whether stored carries the hash of want's route

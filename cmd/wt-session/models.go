@@ -46,6 +46,11 @@ type modelSession struct {
 	versionNoted sync.Once
 }
 
+// gateway is the model server's gateway as an agent launch takes it.
+func (ms *modelSession) gateway() agents.Gateway {
+	return agents.Gateway{Origin: ms.ep.Origin(), Token: ms.ep.Token, CAFile: ms.ep.CAFile}
+}
+
 // noteVersion prints the one-line warning when the server's build differs from
 // this client's (versioncheck), at most once per session, to w (stderr: never
 // stdout). It adds no request: p is the ping the caller already has. The env

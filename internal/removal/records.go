@@ -150,9 +150,8 @@ func (e Engine) PruneRecord(it RecordItem) RecordOutcome {
 	if !it.confirmed() {
 		return e.recOutcome(it, RecFailed, "invalid target: not confirmed")
 	}
-	const idLen = 16
 	if !strings.HasPrefix(it.Ref, cleanup.RecordRefPrefix) || !cleanup.IsFullCommitID(it.Commit) ||
-		it.Ref != cleanup.RecordRefPrefix+it.Commit[:idLen] {
+		it.Ref != cleanup.RecordRefPrefix+it.Commit[:cleanup.RecordIDLen] {
 		return e.recOutcome(it, RecFailed, "refused: not a rescue record ref named by its commit")
 	}
 	recs, err := cleanup.ListRecords(e.G)

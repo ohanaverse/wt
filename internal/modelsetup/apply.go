@@ -254,36 +254,21 @@ func applyStep(ctx context.Context, env Env, p Plan, s Step, r *Result, run *app
 	case StepLiteLLMPlist:
 		return applyLiteLLMPlist(ctx, env, p, s, run)
 	case StepBackup:
+		// The key being kept is the one a rotation replaces; a --host edit
+		// leaves it in force.
+		check, tail := rotatable, "the old master key"
 		if s.Action == ActionHostArg {
 			run.hostEdit, run.plist = true, s.Path
+			check, tail = hostArgEditable, "the master key"
 		} else {
 			run.rotating, run.plist = true, s.Path
 		}
 		if s.Value == "" {
 			return errors.New("the backup step names no backup directory; nothing was changed")
 		}
-		if s.Action == ActionHostArg {
-			data, err := env.FS.ReadFile(s.Path)
-			if err != nil {
-				return fmt.Errorf("read %s: %w; nothing was changed", s.Path, err)
-			}
-			if _, err := AddHostArg(data); err != nil {
-				return fmt.Errorf("edit %s: %w; nothing was changed", s.Path, err)
-			}
-			dst, tightened, err := env.FS.Backup(s.Path, s.Value)
-			if tightened {
-				r.Notes = append(r.Notes, "the backup directory "+s.Value+" was readable by others and was set to mode 0700")
-			}
-			if err != nil {
-				return fmt.Errorf("back up %s: %w", s.Path, err)
-			}
-			run.backup = dst
-			r.Notes = append(r.Notes, "the old LiteLLM plist is kept at "+dst+" (it holds the master key)")
-			return nil
-		}
-		// Everything that would refuse the key edit is found before the
-		// backup, so a refused rotation leaves no copy of the old key.
-		if err := rotatable(env, s.Path); err != nil {
+		// Everything that would refuse the edit is found before the backup,
+		// so a refused rotation leaves no copy of the old key.
+		if err := check(env, s.Path); err != nil {
 			return err
 		}
 		dst, tightened, err := env.FS.Backup(s.Path, s.Value)
@@ -294,7 +279,7 @@ func applyStep(ctx context.Context, env Env, p Plan, s Step, r *Result, run *app
 			return fmt.Errorf("back up %s: %w", s.Path, err)
 		}
 		run.backup = dst
-		r.Notes = append(r.Notes, "the old LiteLLM plist is kept at "+dst+" (it holds the old master key)")
+		r.Notes = append(r.Notes, "the old LiteLLM plist is kept at "+dst+" (it holds "+tail+")")
 		return nil
 	case StepMasterKey:
 		return applyMasterKey(env, s, run)
@@ -726,6 +711,18 @@ func rotatable(env Env, path string) error {
 		return err
 	}
 	if _, err := ReplaceMasterKey(data, "sk-"+strings.Repeat("0", 64)); err != nil {
+		return fmt.Errorf("edit %s: %w; nothing was changed", path, err)
+	}
+	return nil
+}
+
+// hostArgEditable refuses a plist the --host edit cannot be made in.
+func hostArgEditable(env Env, path string) error {
+	data, err := env.FS.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read %s: %w; nothing was changed", path, err)
+	}
+	if _, err := AddHostArg(data); err != nil {
 		return fmt.Errorf("edit %s: %w; nothing was changed", path, err)
 	}
 	return nil

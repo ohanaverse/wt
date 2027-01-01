@@ -56,6 +56,12 @@ func (t *Table) Get(k string) (any, bool) {
 	return v, ok
 }
 
+// GetString returns the string at k, "" when k is unset or holds anything else.
+func (t *Table) GetString(k string) string {
+	s, _ := t.vals[k].(string)
+	return s
+}
+
 // Set gives k the value v: in place when k is already set, else as the last
 // key. v must be a document value (see Value).
 func (t *Table) Set(k string, v any) {

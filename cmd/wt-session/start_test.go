@@ -1,14 +1,8 @@
 package main
 
 import (
-	"io"
-	"os"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/ohanaverse/wt/internal/lifecycle"
-	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
 // TestAskYesNoDefaultsToNo verifies the confirm rule the replace prompt
@@ -36,43 +30,4 @@ func TestAskYesNoDefaultsToNo(t *testing.T) {
 			t.Errorf("%s: askYesNo() = %v, want %v", tc.name, ok, tc.want)
 		}
 	}
-}
-
-// localmodelsEntry builds the occupant entry the engine reports, so the
-// tests' expectations read as model names rather than struct literals.
-func localmodelsEntry(id, name string) localmodels.Entry {
-	return localmodels.Entry{ModelID: id, ModelName: name, Artifact: name, Registered: true}
-}
-
-// pipeStderr points osStderr at a pipe until the test ends and returns both
-// ends: the test closes w and reads r itself.
-func pipeStderr(t *testing.T) (r, w *os.File) {
-	t.Helper()
-	oldOut := osStderr
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	osStderr = w
-	t.Cleanup(func() { osStderr = oldOut })
-	return r, w
-}
-
-// readSome drains everything readable from r without blocking, so the
-// heartbeat test can poll for output while the ticker is still running.
-func readSome(t *testing.T, r *os.File) string {
-	t.Helper()
-	if err := r.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
-		t.Fatalf("set read deadline: %v", err)
-	}
-	var buf [4096]byte
-	n, _ := r.Read(buf[:])
-	return string(buf[:n])
-}
-
-// settleCall is one call stubSettleStart recorded.
-type settleCall struct {
-	target lifecycle.Target
-	out    io.Writer
-	ctxErr error
 }

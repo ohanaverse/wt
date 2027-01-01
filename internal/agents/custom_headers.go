@@ -102,12 +102,7 @@ func launchEnv(inherited, clear, prefixes, extra []string, headerToken string) (
 			return nil, err
 		}
 	}
-	cur, have := "", false
-	for _, e := range inherited {
-		if k, v, ok := strings.Cut(e, "="); ok && k == profiles.CustomHeadersVar {
-			cur, have = v, true
-		}
-	}
+	cur, have := lookupLast(inherited, profiles.CustomHeadersVar)
 	clear = clear[:len(clear):len(clear)]
 	var set string
 	switch {

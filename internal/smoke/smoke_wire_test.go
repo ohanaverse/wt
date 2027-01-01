@@ -36,10 +36,9 @@ func wireFixtureRows() []modelapi.Row {
 	}
 }
 
-// TestCandidatesWireRules proves CandidatesWire and EligibilityWire apply
-// smoke's rules to the server's rows: the candidates are the launch and start
-// rows, never a blocked one; the eligibility list has no start row; and a
-// command agent (shell) is never an eligible agent. It matters because a
+// TestCandidatesWireRules proves CandidatesWire applies smoke's rules to the
+// server's rows: the candidates are the launch and start rows, never a blocked
+// one, and a command agent (shell) is never an eligible agent. It matters because a
 // smoke run must offer exactly what can run: a blocked row would be started
 // and fail, and a shell row is no agent.
 func TestCandidatesWireRules(t *testing.T) {
@@ -51,17 +50,6 @@ func TestCandidatesWireRules(t *testing.T) {
 	}
 	if want := []string{"ollama/idle:1=claude,", "ollama/running:1=claude,"}; !slices.Equal(got, want) {
 		t.Fatalf("CandidatesWire = %v, want %v", got, want)
-	}
-	models, agentsFor, _ := EligibilityWire(wireFixtureRows(), ags, "")
-	var ids []string
-	for _, m := range models {
-		ids = append(ids, m.ID)
-	}
-	if want := []string{"ollama/running:1"}; !slices.Equal(ids, want) {
-		t.Fatalf("EligibilityWire models = %v, want %v", ids, want)
-	}
-	if !slices.Equal(agentsFor["ollama/running:1"], []string{"claude"}) {
-		t.Errorf("EligibilityWire agents for ollama/running:1 = %v, want [claude]", agentsFor["ollama/running:1"])
 	}
 }
 
@@ -275,10 +263,6 @@ func TestSmokeWireDropsSubscriptionRows(t *testing.T) {
 	}
 	if want := []string{"alias/sonnet", "claude-haiku-5-5"}; !slices.Equal(dropped, want) {
 		t.Fatalf("dropped = %v, want %v", dropped, want)
-	}
-	models, _, edropped := EligibilityWire(subscriptionWireRows(), ags, "")
-	if len(models) != 1 || models[0].ID != "openrouter/a" || !slices.Equal(edropped, dropped) {
-		t.Fatalf("EligibilityWire = %v dropped %v, want only openrouter/a and %v", models, edropped, dropped)
 	}
 
 	cands, dropped = CandidatesWire(subscriptionWireRows(), ags, "claude-haiku-5-5")

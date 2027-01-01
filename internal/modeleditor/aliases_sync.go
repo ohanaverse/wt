@@ -9,7 +9,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/ohanaverse/wt/internal/editorkit"
 	"github.com/ohanaverse/wt/internal/modeladmin"
-	"github.com/ohanaverse/wt/internal/themes"
 	"github.com/ohanaverse/wt/internal/tuilayout"
 )
 
@@ -190,7 +189,7 @@ func (m *model) syncPickView() string {
 		return m.tabBar(TabAliases)
 	}
 	w := m.width
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	hints := editorkit.FitHints(w, syncPickHints)
 	title := editorkit.WrapText("Sync "+visible(al.targetsID)+" from:", w)
 	about := dim.Render(editorkit.WrapText("keeps its first group and puts the chosen alias's targets after it", w))
@@ -327,7 +326,7 @@ func syncCutMarker(n int, withTitle bool, width int) string {
 func (m *model) syncDiffLayout() (msg string, approvable bool) {
 	al := &m.aliases
 	w := m.width
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	wrap := func(s string) []string { return strings.Split(editorkit.WrapText(s, w), "\n") }
 	title := wrap("Sync " + visible(al.targetsID) + " from " + visible(al.sync.src))
 	// blocks are the diff's targets as drawn; cut marks a "=" line the cut
@@ -475,7 +474,7 @@ func (m *model) syncDiffView() string {
 	if m.width <= 0 || m.height <= 0 {
 		return m.tabBar(TabAliases)
 	}
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	msg, approvable := m.syncDiffLayout()
 	hints := syncDiffHints
 	if !approvable {

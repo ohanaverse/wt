@@ -244,17 +244,12 @@ type ScoresInfo struct {
 	Problem     string `json:"problem,omitempty"`
 }
 
-// ClampScore makes s one printable line of at most max runes: tab, newline and
-// carriage return become a space, every other control rune and every bidi
-// control rune is dropped, runs of white space collapse, and the result is cut
-// to max runes, with a space the cut leaves at the end dropped (max <= 0 gives ""). It is modelping.Clean's algorithm plus the
-// cut; modelping imports this package, so the rule is carried here and a test
-// in modelping pins the two together. The host, the client wall and the
-// session screens all call it.
-func ClampScore(s string, max int) string {
-	if max <= 0 {
-		return ""
-	}
+// CleanLine is s as one printable line: tab, newline and carriage return
+// become a space, every other control rune and every bidi control rune is
+// dropped, and runs of white space collapse to one space. It is the rule for
+// text from outside wt before it reaches a terminal; modelping.Clean,
+// cleanup.Flatten and ClampScore are it.
+func CleanLine(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '\t' || r == '\n' || r == '\r' {
 			return ' '
@@ -264,7 +259,17 @@ func ClampScore(s string, max int) string {
 		}
 		return r
 	}, s)
-	s = strings.Join(strings.Fields(s), " ")
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// ClampScore is CleanLine cut to at most max runes, with a space the cut
+// leaves at the end dropped (max <= 0 gives ""). The host, the client wall and
+// the session screens all call it.
+func ClampScore(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	s = CleanLine(s)
 	if r := []rune(s); len(r) > max {
 		s = strings.TrimRight(string(r[:max]), " ")
 	}

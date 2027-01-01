@@ -16,7 +16,7 @@ import (
 //
 // Unlike the lock-free readers, Prune takes wt-sessions' exclusive flock
 // (withLock) because it deletes files: it must not interleave with a concurrent
-// Hold or Join that writes and prunes under the same lock. The zero Claim scan
+// Hold that writes and prunes under the same lock. The zero Claim scan
 // is handed never matches a claim's non-empty Path, so Prune ignores the live
 // set it returns and only counts the files scan removed. A commonDir with no
 // wt-sessions directory is nothing to prune and no error, and — like the

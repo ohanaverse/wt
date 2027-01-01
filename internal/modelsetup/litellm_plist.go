@@ -64,37 +64,10 @@ func (s LiteLLMSpec) GoString() string { return s.String() }
 // and the environment order is PATH, master, salt rather than the page's.
 // wt creates this only when no LiteLLM plist exists; it never edits the rest.
 func RenderLiteLLMPlist(s LiteLLMSpec) []byte {
-	var b strings.Builder
-	str := func(indent, v string) { b.WriteString(indent + "<string>" + xmlEsc(v) + "</string>\n") }
-	key := func(indent, k string) { b.WriteString(indent + "<key>" + k + "</key>\n") }
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
-	b.WriteString(`<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">` + "\n")
-	b.WriteString("<!-- " + agentMarker + " -->\n")
-	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
-	key("\t", "Label")
-	str("\t", litellm.ProxyLabel)
-	key("\t", "ProgramArguments")
-	b.WriteString("\t<array>\n")
-	for _, a := range []string{s.Binary, "--config", s.ConfigPath, "--port", strconv.Itoa(s.Port), "--host", liteLLMHost} {
-		str("\t\t", a)
-	}
-	b.WriteString("\t</array>\n")
-	key("\t", "RunAtLoad")
-	b.WriteString("\t<true/>\n")
-	key("\t", "KeepAlive")
-	b.WriteString("\t<true/>\n")
-	key("\t", "StandardOutPath")
-	str("\t", s.Home+"/.litellm.log")
-	key("\t", "StandardErrorPath")
-	str("\t", s.Home+"/.litellm.err.log")
-	key("\t", "EnvironmentVariables")
-	b.WriteString("\t<dict>\n")
-	for _, kv := range [][2]string{{"PATH", s.Path}, {"LITELLM_MASTER_KEY", s.MasterKey}, {"LITELLM_SALT_KEY", s.SaltKey}} {
-		key("\t\t", kv[0])
-		str("\t\t", kv[1])
-	}
-	b.WriteString("\t</dict>\n</dict>\n</plist>\n")
-	return []byte(b.String())
+	return renderLaunchAgent(litellm.ProxyLabel,
+		[]string{s.Binary, "--config", s.ConfigPath, "--port", strconv.Itoa(s.Port), "--host", liteLLMHost},
+		s.Home+"/.litellm.log", s.Home+"/.litellm.err.log",
+		[][2]string{{"PATH", s.Path}, {"LITELLM_MASTER_KEY", s.MasterKey}, {"LITELLM_SALT_KEY", s.SaltKey}})
 }
 
 // liteLLMHost is the --host of the plist wt creates. LiteLLM's own default is

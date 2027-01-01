@@ -40,7 +40,8 @@ var nodeCAAgents = map[string]bool{"claude": true, "pi": true}
 // the gateway's certificate on its way elsewhere. A user's value without the
 // marker stays; a marker left beside a value that is not wt's is cleared.
 func nodeCAEnv(agent, origin, caFile string, header bool, environ []string) (set, clear []string, note string, err error) {
-	cur, mark := lastValue(environ, nodeCAVar), lastValue(environ, nodeCAMarker)
+	cur, _ := lookupLast(environ, nodeCAVar)
+	mark, _ := lookupLast(environ, nodeCAMarker)
 	wtOwned := cur != "" && cur == mark
 	https := strings.HasPrefix(strings.ToLower(origin), "https://")
 	if !nodeCAAgents[agent] || !https || caFile == "" {
@@ -96,18 +97,6 @@ func applyNodeCA(agent string, r Route, header bool, env []string) ([]string, er
 		env = filterEnv(env, clear)
 	}
 	return noProxyEnv(agent, r.BaseOrigin, header, append(env, set...)), nil
-}
-
-// lastValue is the value of the last entry naming key in env ("" when none):
-// the one a child process sees.
-func lastValue(env []string, key string) string {
-	v := ""
-	for _, e := range env {
-		if k, val, ok := strings.Cut(e, "="); ok && k == key {
-			v = val
-		}
-	}
-	return v
 }
 
 // holdsAll reports whether the PEM file at path holds every certificate in
@@ -190,7 +179,7 @@ func NodeTLSVerifyOff(v string) bool {
 // token-mode Node agent over an https gateway gets one note. It is never
 // stripped silently.
 func nodeTLSCheck(agent, origin string, header bool, environ []string) (string, error) {
-	if !NodeTLSVerifyOff(lastValue(environ, NodeTLSRejectVar)) {
+	if v, _ := lookupLast(environ, NodeTLSRejectVar); !NodeTLSVerifyOff(v) {
 		return "", nil
 	}
 	if header {

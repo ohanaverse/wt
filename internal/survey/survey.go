@@ -5,11 +5,9 @@ package survey
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/ohanaverse/wt/internal/config"
@@ -69,9 +67,8 @@ var now = time.Now
 // is to timestamp "now", mirroring internal/usage.Record). It first drops
 // any existing events older than retentionWindow.
 //
-// Concurrency is guarded by a POSIX advisory flock on a sidecar
-// survey.jsonl.lock file — see internal/usage.Record for the full
-// rationale; the pattern is identical here.
+// config.AppendHistory guards the read-prune-write with an flock on
+// survey.jsonl.lock.
 func (s *StoreImpl) Record(e Event) error {
 	e.Timestamp = now().UTC()
 	line, err := json.Marshal(e)
@@ -80,52 +77,14 @@ func (s *StoreImpl) Record(e Event) error {
 	}
 	line = append(line, '\n')
 
-	path := s.path()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	lockPath := filepath.Join(filepath.Dir(path), "survey.jsonl.lock")
-	lock, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-
-	existing, _ := os.ReadFile(path)
-	kept, err := pruneOlderThan(existing, now().UTC(), retentionWindow)
-	if err != nil {
-		return err
-	}
-	return config.WriteFileAtomic(path, append(kept, line...), 0o600)
-}
-
-// pruneOlderThan returns the lines of data whose event timestamp is within
-// window of asOf. Lines that fail to parse are dropped along with expired
-// ones. A scan error is surfaced (see internal/usage.pruneOlderThan for the
-// rationale — the result overwrites the on-disk history in Record).
-func pruneOlderThan(data []byte, asOf time.Time, window time.Duration) ([]byte, error) {
-	var out []byte
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		line := scanner.Bytes()
+	var asOf time.Time
+	return config.AppendHistory(s.path(), line, func(line []byte) bool {
+		if asOf.IsZero() {
+			asOf = now().UTC() // read once, inside the lock
+		}
 		var ev Event
-		if err := json.Unmarshal(line, &ev); err != nil {
-			continue
-		}
-		if asOf.Sub(ev.Timestamp.UTC()) >= window {
-			continue
-		}
-		out = append(out, line...)
-		out = append(out, '\n')
-	}
-	if err := scanner.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
+		return json.Unmarshal(line, &ev) == nil && asOf.Sub(ev.Timestamp.UTC()) < retentionWindow
+	})
 }
 
 // Events returns every event in the store, best-effort: a missing file

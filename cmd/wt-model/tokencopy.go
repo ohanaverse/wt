@@ -16,7 +16,6 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,7 +25,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/modelmode"
 	"github.com/ohanaverse/wt/internal/modelping"
@@ -191,7 +189,7 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 	dir, serverIgnoresDir := h.tokenDirFor(ctx, rec)
 	if o.NameSet {
 		if dir == "" {
-			return exitcode.New(1, errors.New("no wt-model home to keep the token directory in (set XDG_CONFIG_HOME or HOME)"), false)
+			return errNoTokenHome()
 		}
 		token, err = tokenfile.ReadNamed(dir, o.Name)
 		if err != nil {
@@ -291,7 +289,7 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 	}
 
 	dest := sshDestination(tgt)
-	if loopbackOnly(info.Listen) {
+	if listenIsLoopback(info.Listen) {
 		fmt.Fprintf(errOut, "wt-model: warning: the server listens on %s, so a client on another machine cannot reach it; give the client an address it can reach (--url URL)\n", modelping.Clean(info.Listen))
 	}
 	if tokenfile.Short(token) {
@@ -328,12 +326,8 @@ func runCopyTo(cmd *cobra.Command, h *host, rec servestate.Store, host string, o
 		if warnDefault {
 			question = "send the shared default token (" + defaultGrants + ") to " + dest + " over ssh, although named tokens exist"
 		}
-		ok, err := h.confirmChange(question)
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", "nothing was sent")
-		}
-		if !ok {
-			return cli.Declined("nothing was sent")
+		if err := approve(h.confirmChange, question, "--yes", "nothing was sent"); err != nil {
+			return err
 		}
 	}
 
@@ -593,20 +587,6 @@ func capRunes(s string, max int) string {
 		return string(r[:max-1]) + "…"
 	}
 	return s
-}
-
-// loopbackOnly reports whether listen (host:port) binds only a loopback
-// address. An unparsable listen is not loopback-only: no warning from a guess.
-func loopbackOnly(listen string) bool {
-	host, _, err := net.SplitHostPort(listen)
-	if err != nil {
-		return false
-	}
-	if host == "localhost" {
-		return true
-	}
-	addr, err := netip.ParseAddr(host)
-	return err == nil && addr.IsLoopback()
 }
 
 // rerunPath is a path as one shell word for the rerun command: unchanged when

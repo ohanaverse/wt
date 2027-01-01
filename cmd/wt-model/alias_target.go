@@ -151,7 +151,7 @@ func (h *host) runAliasTarget(ctx context.Context, out, errOut io.Writer, rec se
 	if _, ok := cfg.AliasByID(id); !ok {
 		return fmt.Errorf("%w: %q (`wt-model alias set %s --target ID` creates it)", config.ErrAliasNotFound, id, cli.VisibleID(id))
 	}
-	return h.runAliasEdit(ctx, out, errOut, rec, cfg, modeladmin.AliasRequest{ID: id, Edit: edit}, acceptSmaller, dryRun, nil)
+	return h.runAliasEdit(ctx, out, errOut, rec, cfg, modeladmin.AliasRequest{ID: id, Edit: edit}, acceptSmaller, dryRun, true, nil)
 }
 
 // runAliasSetFrom is `wt-model alias set <id> --from <src>`: the alias takes
@@ -196,7 +196,7 @@ func (h *host) runAliasSetFrom(ctx context.Context, out, errOut io.Writer, rec s
 		}
 		req = modeladmin.AliasRequest{ID: id, Targets: targets, ContextWindow: window}
 	}
-	return h.runAliasEdit(ctx, out, errOut, rec, cfg, req, acceptSmaller, dryRun, func(next []config.AliasTarget) []string {
+	return h.runAliasEdit(ctx, out, errOut, rec, cfg, req, acceptSmaller, dryRun, true, func(next []config.AliasTarget) []string {
 		return droppedSubscriptionNotes(cfg, id, next)
 	})
 }
@@ -225,18 +225,19 @@ func droppedSubscriptionNotes(cfg *config.Config, id string, next []config.Alias
 	return notes
 }
 
-// runAliasEdit writes req, an Edit request (or a plain one creating an
-// alias), with `alias set`'s contract. Every check runs on
-// modeladmin.ResolveRequest's result over cfg (CheckAlias, the window
-// change); the write gets the unresolved request, so the writer applies the
-// edit again to what it finds under the lock, and the shrink re-check
+// runAliasEdit writes req with `alias set`'s contract: an Edit request, a
+// window-only one (KeepTargets) or a plain one naming its targets. Every check
+// runs on modeladmin.ResolveRequest's result over cfg (CheckAlias, the window
+// change); the write gets the unresolved request, so the writer resolves it
+// again against what it finds under the lock, and the shrink re-check
 // (modeladmin.ShrinkGuard) judges that result. A dry run is the write's own
 // apply over a detached copy (PlanAliasesAs "set"), so it refuses and says
 // `no change` where the write would; otherwise it prints `alias set
-// --dry-run`'s block and then the delta against the live list. notes, when
-// set, are extra advice lines for the resolved targets, printed on stderr
-// before a dry run's block and after a write.
-func (h *host) runAliasEdit(ctx context.Context, out, errOut io.Writer, rec servestate.Store, cfg *config.Config, req modeladmin.AliasRequest, acceptSmaller, dryRun bool, notes func([]config.AliasTarget) []string) error {
+// --dry-run`'s block and then, when showDelta is set (the target verbs and
+// --from; plain `alias set` does not), the delta against the live list.
+// notes, when set, are extra advice lines for the resolved targets, printed
+// on stderr before a dry run's block and after a write.
+func (h *host) runAliasEdit(ctx context.Context, out, errOut io.Writer, rec servestate.Store, cfg *config.Config, req modeladmin.AliasRequest, acceptSmaller, dryRun, showDelta bool, notes func([]config.AliasTarget) []string) error {
 	resolved, err := modeladmin.ResolveRequest(cfg, req)
 	if err != nil {
 		return err
@@ -250,9 +251,7 @@ func (h *host) runAliasEdit(ctx context.Context, out, errOut io.Writer, rec serv
 		advice = notes(resolved.Targets)
 	}
 	if dryRun {
-		plain := req
-		plain.Guard = nil
-		changed, err := modeladmin.PlanAliasesAs([]modeladmin.AliasRequest{plain}, "set")
+		changed, err := modeladmin.PlanAliasesAs([]modeladmin.AliasRequest{req}, "set")
 		if err != nil {
 			return err
 		}
@@ -264,7 +263,9 @@ func (h *host) runAliasEdit(ctx context.Context, out, errOut io.Writer, rec serv
 		printOverrideNotes(errOut, cfg, resolved)
 		printNotes(errOut, advice)
 		h.printAliasDryRunBlock(out, wc)
-		printAliasDelta(out, modeladmin.AliasEditDiff(cfg, req.ID, resolved.Targets))
+		if showDelta {
+			printAliasDelta(out, modeladmin.AliasEditDiff(cfg, req.ID, resolved.Targets))
+		}
 		fmt.Fprintln(out, "dry run: nothing was changed")
 		return nil
 	}
@@ -334,15 +335,18 @@ func (h *host) askShrink(ctx context.Context, errOut io.Writer, rec servestate.S
 		count = sessions[id]
 	}
 	sentence := wc.ShrinkSentence(id, count)
-	ok, err := h.confirmRemove(sentence + ". Set it anyway?")
-	if errors.Is(err, cli.ErrNoTerminal) {
-		fmt.Fprintf(errOut, "wt-model: note: %s\n", sentence)
-	}
-	if err != nil {
-		return cli.NoTerminalRefusal(err, "--accept-smaller-window", "nothing was changed")
-	}
-	if !ok {
-		return cli.Declined("nothing was changed")
-	}
-	return nil
+	return h.approveShrink(errOut, sentence+". Set it anyway?", []string{sentence})
+}
+
+// approveShrink asks question before a write that makes a window smaller. With
+// no terminal each sentence is printed as a note, so a script sees what would
+// have shrunk; that and a "no" are exit 3 with nothing changed.
+func (h *host) approveShrink(errOut io.Writer, question string, sentences []string) error {
+	return approve(func(q string) (bool, error) {
+		ok, err := h.confirmRemove(q)
+		if errors.Is(err, cli.ErrNoTerminal) {
+			printNotes(errOut, sentences)
+		}
+		return ok, err
+	}, question, "--accept-smaller-window", "nothing was changed")
 }

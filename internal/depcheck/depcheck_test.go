@@ -187,6 +187,7 @@ var otherPackages = []string{
 	"internal/tlstest", "internal/tokenfile",
 	"internal/tomlw", "internal/tuilayout", "internal/usage",
 	"internal/versioncheck", "internal/windows", "internal/worktree",
+	"internal/claimtest", "internal/jsonshape", "internal/urlruletest",
 }
 
 // TestEveryInternalPackageIsClassified keeps the ratchet's lists complete:

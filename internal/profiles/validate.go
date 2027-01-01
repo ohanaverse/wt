@@ -46,7 +46,7 @@ func entryProblems(i int, p Profile, mechanismsFor func(agent string) []Mechanis
 			"profiles.toml[%d] (agent=%s): invalid match %q (must be \"location\", \"provider\", or \"model\")",
 			i, p.Agent, p.Match)}
 	}
-	if matchValue(p) == "" {
+	if p.MatchField() == "" {
 		return []string{fmt.Sprintf(
 			"profiles.toml[%d] (agent=%s, match=%s): empty %s value — a profile whose match tier has no value would match every launch",
 			i, p.Agent, p.Match, p.Match)}

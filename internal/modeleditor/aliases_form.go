@@ -2,7 +2,6 @@ package modeleditor
 
 import (
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -156,7 +155,7 @@ const aliasFormErrorHint = "press a key to go back to the form"
 func (m *model) aliasFormRender() (view string, errAlone bool) {
 	f := m.aliases.form
 	width := max(m.width, 1)
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	title := "Add an alias"
 	if f.edit {
 		title = "Edit " + visible(f.id)
@@ -253,21 +252,6 @@ func (m *model) updateAliasForm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	f.text[f.cursor], cmd = f.text[f.cursor].Update(k)
 	return m, cmd
-}
-
-// sameTargets is true when two target lists are one list: the same models in
-// the same order, an order the file leaves out read as its position.
-func sameTargets(a, b []config.AliasTarget) bool {
-	norm := func(ts []config.AliasTarget) []config.AliasTarget {
-		out := slices.Clone(ts)
-		for i := range out {
-			if out[i].Order < 1 {
-				out[i].Order = i + 1
-			}
-		}
-		return out
-	}
-	return slices.Equal(norm(a), norm(b))
 }
 
 // formTargetError is a target parser's refusal worded for a field, not a
@@ -378,7 +362,7 @@ func (m *model) saveAliasForm() tea.Cmd {
 	}
 	// A malformed alias is never "no change": it stays frozen until a save
 	// rewrites it, and SetAlias says what is wrong.
-	if cur, ok := al.cfg.AliasByID(id); ok && cur.Malformed == "" && sameTargets(al.cfg.AliasTargets(cur), targets) &&
+	if cur, ok := al.cfg.AliasByID(id); ok && cur.Malformed == "" && modeladmin.SameTargetList(al.cfg.AliasTargets(cur), targets) &&
 		(req.ContextWindow == nil || *req.ContextWindow == cur.ContextWindow) {
 		al.phase, al.form = aliasesList, nil
 		al.status, al.selectID = "no change: "+visible(id), id

@@ -16,9 +16,6 @@ type Preserved struct {
 	CoversDirt                                    bool
 }
 
-// recordIDLen is how many leading digits of the record commit name its ref.
-const recordIDLen = 16
-
 // preservedOf returns the first record that matches ws, or nil. It is nil for
 // a worktree that has unreadable gates or any hard blocker, or is the primary
 // or bare one. For a dirty worktree a record must also hold the uncommitted
@@ -44,7 +41,7 @@ func preservedOf(g Git, ws WorktreeState, recs []RescueRecord) *Preserved {
 	wg := Git{Dir: w.Path, Timeout: g.Timeout}
 	var matching []RescueRecord
 	for _, r := range recs {
-		if len(r.Commit) < recordIDLen || r.Ref != RecordRefPrefix+r.Commit[:recordIDLen] ||
+		if len(r.Commit) < RecordIDLen || r.Ref != RecordRefPrefix+r.Commit[:RecordIDLen] ||
 			r.SourcePath != path || r.SourceRef != ref || r.SourceHead != w.Head ||
 			!recordCovers(g, r, w.Head) {
 			continue

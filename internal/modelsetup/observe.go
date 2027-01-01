@@ -135,21 +135,13 @@ type ListenerState struct {
 type ServerKind = modelmode.ServerKind
 
 const (
-	KindNone         = modelmode.KindNone
 	KindUnreachable  = modelmode.KindUnreachable
 	KindUnauthorized = modelmode.KindUnauthorized
-	KindNotWtModel   = modelmode.KindNotWtModel
-	KindSkew         = modelmode.KindSkew
-	KindSchema       = modelmode.KindSchema
 )
 
 // ServerState is the result of pinging the configured model server
 // (modelmode's session-half type).
 type ServerState = modelmode.ServerState
-
-// HostState is the session half of the host's facts: home and config home
-// (modelmode's type). The admin facts are ToolsState.
-type HostState = modelmode.HostState
 
 // LiteLLMPlistState is the proxy LaunchAgent plist as read; never a secret.
 // Binary is a bplist (it cannot be edited); Err never quotes the XML parser,
@@ -449,7 +441,7 @@ func readServeRecord(env Env, configHome string) ServeState {
 	if configHome == "" {
 		return ServeState{}
 	}
-	data, err := env.FS.ReadFile(filepath.Join(configHome, "wt-model", "serve.json"))
+	data, err := env.FS.ReadFile(modelmode.ServeRecordPath(configHome))
 	if err != nil {
 		return ServeState{}
 	}
@@ -765,13 +757,6 @@ func labelOverrideNote(ag AgentState) string {
 // modelmode.DefaultLocalTokenPath.
 func DefaultLocalTokenPath(configHome string) string {
 	return modelmode.DefaultLocalTokenPath(configHome)
-}
-
-// RemoteTokenPath is the one file a pasted remote token is written to:
-// <config home>/agent-wt/remote-model-server.token. It is
-// modelmode.RemoteTokenPath.
-func RemoteTokenPath(configHome string) string {
-	return modelmode.RemoteTokenPath(configHome)
 }
 
 // findModelBinary looks for wt-model beside the running executable, then on

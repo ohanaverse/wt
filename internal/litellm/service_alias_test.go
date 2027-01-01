@@ -472,28 +472,6 @@ func TestSyncWritesRowsForAnAliasWithTwoLocalTargetsOfDifferentFamilies(t *testi
 	}
 }
 
-// TestLaunchEnsureNeverReachesTheAliasHalf checks that the launch-time cloud
-// ensure (AddMissingOnly) of an alias target makes no API call and does not
-// re-read the registry: it must never re-resolve alias keys on a launch.
-func TestLaunchEnsureNeverReachesTheAliasHalf(t *testing.T) {
-	reg := cloudAliasCfg()
-	o, _, _, fake := aliasDBOpts(t, "model_list: []\n"+settledSettings, &reg)
-	loads := 0
-	o.LoadRegistry = func() (*config.Config, error) { loads++; return reg, nil }
-	res, err := ApplyChange(reg, Change{Add: localFor(reg, "openrouter/x/y"), AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The ensure's own model row is the model half's (#694); the alias half
-	// would read the registry and write alias rows.
-	if loads != 0 || len(fake.aliasIDs()) != 0 || fake.requests("POST /model/new") != 1 {
-		t.Fatalf("API calls %d (%v), registry loads %d, want one model add and nothing of the alias half", fake.calls, fake.log, loads)
-	}
-	if len(res.Warnings) != 0 {
-		t.Fatalf("warnings %v", res.Warnings)
-	}
-}
-
 // TestAliasNeverWrittenToConfigYaml checks decision 4: with the database
 // half off (store_model_in_db: false, and no admin client at all), an alias
 // is never written to config.yaml; the write still goes on and one warning
@@ -770,7 +748,7 @@ func TestStopWithStrayRowsAndDeadDatabaseNamesOneUnavailableLine(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	o, _, _, fake := aliasDBOpts(t, "model_list: []\n"+settledSettings, &reg)
-	o.DBCtx = ctx
+	o.Ctx = ctx
 	if _, err := Sync(reg, localFor(reg, "ollama/gemma:9b"), o); err != nil {
 		t.Fatal(err)
 	}

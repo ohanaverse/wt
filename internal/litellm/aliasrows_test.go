@@ -19,7 +19,7 @@ func noneLive(string) bool { return false }
 // live, failing the test on any skip.
 func aliasRowsFor(t *testing.T, cfg *config.Config, id string, targets ...config.AliasTarget) []DBModel {
 	t.Helper()
-	rows, skips := DBModelsFromAlias(cfg, config.Alias{ID: id, Targets: targets}, allLive, testMasterKey)
+	rows, skips := cleanAliasRows(cfg, config.Alias{ID: id, Targets: targets}, allLive, testMasterKey)
 	if len(skips) != 0 {
 		t.Fatalf("skips %+v", skips)
 	}
@@ -114,7 +114,7 @@ func TestAliasRowIDStableForSameContent(t *testing.T) {
 func TestDeadTargetGetsNoRow(t *testing.T) {
 	cfg := testConfig()
 	a := config.Alias{ID: "alias/x", Targets: []config.AliasTarget{{Model: "ollama/gemma:9b", Order: 1}, {Model: "openrouter/x/y", Order: 2}}}
-	rows, skips := DBModelsFromAlias(cfg, a, noneLive, testMasterKey)
+	rows, skips := cleanAliasRows(cfg, a, noneLive, testMasterKey)
 	if len(rows) != 1 || rows[0].Info[AliasTargetKey] != "openrouter/x/y" {
 		t.Fatalf("rows %+v, want only the cloud target's", rows)
 	}
@@ -124,7 +124,7 @@ func TestDeadTargetGetsNoRow(t *testing.T) {
 
 	t.Setenv("WT_TEST_ALIAS_UNSET_KEY", "")
 	cfg.Providers[2].Auth.SecretRef = "os.environ/WT_TEST_ALIAS_UNSET_KEY"
-	rows, skips = DBModelsFromAlias(cfg, a, allLive, testMasterKey)
+	rows, skips = cleanAliasRows(cfg, a, allLive, testMasterKey)
 	if len(rows) != 1 || rows[0].Info[AliasTargetKey] != "ollama/gemma:9b" {
 		t.Fatalf("rows %+v, want only the local target's", rows)
 	}
@@ -415,7 +415,7 @@ func TestPhase1PredicatesExcludeAliasRows(t *testing.T) {
 
 // TestSyncLeavesAliasRowsToTheAliasPath checks that the route write's own
 // views of the database (owned, routeRows, the foreign-id warning and
-// AdminClient.Routes) leave alias rows out and ownedAliases holds exactly
+// RouteList's model rows) leave alias rows out and ownedAliases holds exactly
 // them: a sync that planned against an alias row would delete it as stale.
 func TestSyncLeavesAliasRowsToTheAliasPath(t *testing.T) {
 	alias := storedAlias(aliasRowsFor(t, testConfig(), "alias/x", config.AliasTarget{Model: "ollama/gemma:9b", Order: 1})[0])
@@ -436,9 +436,15 @@ func TestSyncLeavesAliasRowsToTheAliasPath(t *testing.T) {
 	f, c := newFakeDB(t)
 	f.seed(alias)
 	f.seed(model)
-	names, err := c.Routes(context.Background())
+	routes, err := c.RouteList(context.Background())
+	var names []string
+	for _, r := range routes {
+		if r.Kind == "model" {
+			names = append(names, r.Name)
+		}
+	}
 	if err != nil || !slices.Equal(names, []string{"ollama/gemma:9b"}) {
-		t.Fatalf("Routes %v err %v", names, err)
+		t.Fatalf("RouteList model routes %v err %v", names, err)
 	}
 }
 
@@ -480,8 +486,8 @@ func TestRedirectAliasGetsRowsEqualToItsTargets(t *testing.T) {
 	}
 	oldA, _ := cfg.AliasByID("alias/old")
 	newA, _ := cfg.AliasByID("alias/new")
-	oldRows, skips := DBModelsFromAlias(cfg, oldA, allLive, testMasterKey)
-	newRows, _ := DBModelsFromAlias(cfg, newA, allLive, testMasterKey)
+	oldRows, skips := cleanAliasRows(cfg, oldA, allLive, testMasterKey)
+	newRows, _ := cleanAliasRows(cfg, newA, allLive, testMasterKey)
 	if len(skips) != 0 || len(oldRows) != 1 || len(newRows) != 1 {
 		t.Fatalf("old rows %+v skips %+v, new rows %+v", oldRows, skips, newRows)
 	}
@@ -490,7 +496,7 @@ func TestRedirectAliasGetsRowsEqualToItsTargets(t *testing.T) {
 		t.Errorf("redirect row %+v differs from its target's %+v beyond the name", o, n)
 	}
 	cfg.Aliases = cfg.Aliases[1:]
-	rows, _ := DBModelsFromAlias(cfg, cfg.Aliases[0], allLive, testMasterKey)
+	rows, _ := cleanAliasRows(cfg, cfg.Aliases[0], allLive, testMasterKey)
 	if len(rows) != 0 {
 		t.Errorf("a redirect to a missing alias built rows %+v", rows)
 	}

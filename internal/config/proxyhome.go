@@ -609,6 +609,34 @@ const (
 // goes here.
 var proxyHomeKeys = []string{"url", "key_file", "local_key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey, scoringFileKey, cloudSyncPriceRefreshKey}
 
+// readHomeDoc reads the wt-model home's config.toml (ProxyHomePath, through
+// decodeProxyHome, under the same shared lock as the pair) for the per-table
+// readers. No home or no config.toml is the zero document: there is nothing
+// to read, and nothing is created (no home directory, no lock file), as
+// resolveProxy does; every session-only machine reads [gateway] through the
+// Mode tab.
+func readHomeDoc() (proxyHomeDoc, error) {
+	home := ProxyHomePath()
+	if home == "" {
+		return proxyHomeDoc{}, nil
+	}
+	if _, serr := os.Stat(home); os.IsNotExist(serr) {
+		if _, lerr := os.Lstat(home); os.IsNotExist(lerr) {
+			return proxyHomeDoc{}, nil
+		}
+	}
+	var doc proxyHomeDoc
+	err := WithFileLockShared(home+".lock", func() error {
+		var derr error
+		doc, _, derr = decodeProxyHome(home)
+		return derr
+	})
+	if err != nil {
+		return proxyHomeDoc{}, err
+	}
+	return doc, nil
+}
+
 // ScoringHome is the home's [scoring] table as wt-model reads it: the
 // interpreted value, not the decode target (the doc holds a plain map, so a
 // wrong-typed file never breaks the [litellm] decode).
@@ -631,40 +659,12 @@ const scoringFileKey = "file"
 // is an error, worded without any value from it. Nothing writes the table:
 // it is hand-edited, and the two home writers keep it as written.
 func ScoringSettings() (ScoringHome, []string, error) {
-	home := ProxyHomePath()
-	if home == "" {
-		return ScoringHome{}, nil, nil
-	}
-	if _, serr := os.Stat(home); os.IsNotExist(serr) {
-		if _, lerr := os.Lstat(home); os.IsNotExist(lerr) {
-			return ScoringHome{}, nil, nil
-		}
-	}
-	var doc proxyHomeDoc
-	err := WithFileLockShared(home+".lock", func() error {
-		var derr error
-		doc, _, derr = decodeProxyHome(home)
-		return derr
-	})
+	doc, err := readHomeDoc()
 	if err != nil {
 		return ScoringHome{}, nil, err
 	}
 	sh, warns := scoringFromDoc(doc)
 	return sh, warns, nil
-}
-
-// ScoringFile is the home's [scoring] file, or "" when it is unset, unusable
-// or the home cannot be read: it never fails, and the caller's default path
-// (scores.Path) takes over. It drops ScoringSettings' warnings and error, so
-// a misconfigured [scoring] falls back to the default file with nothing said:
-// a caller that can print (the model server's startup, a command's stderr)
-// uses ScoringSettings and shows them, and ScoringFile is for one that cannot.
-func ScoringFile() string {
-	sh, warns, err := ScoringSettings()
-	if err != nil || len(warns) != 0 {
-		return ""
-	}
-	return sh.File
 }
 
 // scoringFromDoc interprets a decoded home document's [scoring] table: file a
@@ -720,24 +720,7 @@ func (e *GatewayKeyError) Error() string { return e.Msg }
 // Only `wt-model gateway` writes it (subscription_passthrough alone,
 // SetGatewayPassthrough); tls_cert and tls_key are hand-edited.
 func GatewaySettings() (GatewayConf, []string, error) {
-	home := ProxyHomePath()
-	if home == "" {
-		return GatewayConf{}, nil, nil
-	}
-	// No config.toml: nothing to read, and nothing is created (no home
-	// directory, no lock file), as resolveProxy does; every session-only
-	// machine reads this through the Mode tab.
-	if _, serr := os.Stat(home); os.IsNotExist(serr) {
-		if _, lerr := os.Lstat(home); os.IsNotExist(lerr) {
-			return GatewayConf{}, nil, nil
-		}
-	}
-	var doc proxyHomeDoc
-	err := WithFileLockShared(home+".lock", func() error {
-		var derr error
-		doc, _, derr = decodeProxyHome(home)
-		return derr
-	})
+	doc, err := readHomeDoc()
 	if err != nil {
 		return GatewayConf{}, nil, err
 	}

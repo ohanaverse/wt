@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -1418,36 +1419,36 @@ func (c *Config) DeleteAgent(name string) {
 	}
 }
 
+// AppendHistory appends line, which ends in a newline, to the line-per-record
+// history at path, first dropping every existing line keep rejects. The
+// read-prune-write runs under an exclusive flock on path+".lock", so
+// concurrent wt processes cannot lose one another's records; the sidecar keeps
+// the lock at the file's location while the file itself is renamed over. A
+// scan error (a line past bufio's token limit) is returned before anything is
+// written, rather than truncating the history.
+func AppendHistory(path string, line []byte, keep func(line []byte) bool) error {
+	return WithFileLock(path+".lock", func() error {
+		existing, _ := os.ReadFile(path)
+		var out []byte
+		scanner := bufio.NewScanner(bytes.NewReader(existing))
+		for scanner.Scan() {
+			if keep(scanner.Bytes()) {
+				out = append(append(out, scanner.Bytes()...), '\n')
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			return err
+		}
+		return WriteFileAtomic(path, append(out, line...), 0o600)
+	})
+}
+
 // WriteFileAtomic writes data to path atomically via a unique temp file in the
 // same directory + rename, creating the parent directory if needed. The temp
 // name is unique per call so concurrent writers never share (and truncate)
 // one another's temp file; the loser of the rename race simply loses.
-func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	// Best-effort cleanup so a failed write/chmod/rename never leaves a
-	// (possibly secret-bearing) temp file behind; after a successful rename
-	// the name no longer exists and the error is ignored.
-	defer func() { _ = os.Remove(tmp) }()
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	// CreateTemp makes the file 0600; set the requested mode explicitly.
-	if err := os.Chmod(tmp, perm); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return writeFile(path, data, perm, false)
 }
 
 // WriteFileDurable is WriteFileAtomic that also survives a power cut: it syncs
@@ -1457,7 +1458,13 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 // server's token, the LaunchAgent plist); WriteFileAtomic stays the cheap
 // writer for the rest. A directory sync a filesystem does not support
 // (EINVAL, ENOTSUP) is ignored; any other error is returned.
-func WriteFileDurable(path string, data []byte, perm os.FileMode) (err error) {
+func WriteFileDurable(path string, data []byte, perm os.FileMode) error {
+	return writeFile(path, data, perm, true)
+}
+
+// writeFile is the body of WriteFileAtomic and, with durable, of
+// WriteFileDurable.
+func writeFile(path string, data []byte, perm os.FileMode, durable bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -1475,9 +1482,11 @@ func WriteFileDurable(path string, data []byte, perm os.FileMode) (err error) {
 		f.Close()
 		return err
 	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
+	if durable {
+		if err := f.Sync(); err != nil {
+			f.Close()
+			return err
+		}
 	}
 	if err := f.Close(); err != nil {
 		return err
@@ -1488,6 +1497,9 @@ func WriteFileDurable(path string, data []byte, perm os.FileMode) (err error) {
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return err
+	}
+	if !durable {
+		return nil
 	}
 	return syncDir(dir)
 }
@@ -1651,15 +1663,6 @@ func ParseFilterList(s string) []string {
 		}
 	}
 	return out
-}
-
-// TagsToString joins a tag slice into a comma-delimited display string.
-// Returns "" for nil or empty slices.
-func TagsToString(tags []string) string {
-	if len(tags) == 0 {
-		return ""
-	}
-	return strings.Join(tags, ", ")
 }
 
 // FirstTag returns the first comma-delimited tag from s, or fallback if s is

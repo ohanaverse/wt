@@ -107,19 +107,13 @@ func BuildLaunchCmdGateway(agent string, m config.Model, worktreePath string, yo
 			}
 		}
 	}
-	return launchWithRoute(d, m, worktreePath, yolo, route, extraArgs)
+	return launchWithRoute(agent, d, m, worktreePath, yolo, route, extraArgs)
 }
 
-// BuildSlotLaunchCmdGateway builds a slot profile's launch against gw, the
-// only proxy a slot profile uses.
-func BuildSlotLaunchCmdGateway(sl profiles.SlotLaunch, worktreePath string, yolo bool, gw Gateway, extraArgs []string) (*exec.Cmd, error) {
-	cmd, _, err := BuildSlotLaunchCmdGatewayInfo(sl, worktreePath, yolo, gw, extraArgs)
-	return cmd, err
-}
-
-// BuildSlotLaunchCmdGatewayInfo is BuildSlotLaunchCmdGateway that also says
-// what the build decided (LaunchInfo.HeaderMode), for a caller that must know
-// whether the launch sends the user's Claude login.
+// BuildSlotLaunchCmdGatewayInfo builds a slot profile's launch against gw, the
+// only proxy a slot profile uses, and says what the build decided
+// (LaunchInfo.HeaderMode), for a caller that must know whether the launch sends
+// the user's Claude login.
 func BuildSlotLaunchCmdGatewayInfo(sl profiles.SlotLaunch, worktreePath string, yolo bool, gw Gateway, extraArgs []string) (*exec.Cmd, LaunchInfo, error) {
 	if err := CheckSlotPassthrough(sl.Agent, extraArgs); err != nil {
 		return nil, LaunchInfo{}, err

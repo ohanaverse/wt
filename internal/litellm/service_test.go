@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -385,7 +384,7 @@ func TestPlanSyncAdoptStaysSubsetOfAddWhenRecheckPrunes(t *testing.T) {
 	// adopt; Recheck, under the lock, finds nothing running, so the add side
 	// drops it.
 	o := Options{Recheck: func() []string { return nil }}
-	plan, _ := planSync(testConfig(), f, localFor(testConfig(), id), o)
+	plan, _ := planSync(testConfig(), f, localFor(testConfig(), id), o, nil)
 	if slices.Contains(plan.Add, id) || slices.Contains(plan.Adopt, id) {
 		t.Fatalf("plan = %+v, want the pruned id gone from both Add and Adopt", plan)
 	}
@@ -1009,135 +1008,6 @@ func TestPlanSyncAndSyncAgreeOnInvalidModelList(t *testing.T) {
 	}
 }
 
-// TestApplyChangeDefersAMissingCloudRow pins #253's deferral at the write:
-// Options.DeferMissingAdd asks the write to name a missing AddMissingOnly row
-// in Result.Missing instead of building it. Building a cloud row resolves the
-// provider's secret_ref, and an exec: ref runs its helper synchronously,
-// bounded only by execSecretTimeout (15s) — a wait the TUI's update goroutine
-// cannot pay. The caller retries where waiting is affordable, so the id must be
-// named rather than dropped: a silently dropped add would leave the route
-// missing for good, and the launch that asked for it fails with "Invalid model
-// name" from the proxy.
-func TestApplyChangeDefersAMissingCloudRow(t *testing.T) {
-	o, restarts, p := opts(t, "model_list: []\n")
-	cfg := testConfig()
-	marker, ref := execSecretRef(t)
-	cfg.Providers[2].Auth.SecretRef = ref // openrouter
-	// Converge the file first: the settings a write enforces are not this
-	// test's subject (TestApplyChangeDeferredWriteHoldsTheWholeWrite is the
-	// unconverged case).
-	if _, err := ApplyChange(cfg, Change{}, o); err != nil {
-		t.Fatal(err)
-	}
-	*restarts = 0
-	o.DeferMissingAdd = true
-
-	res, err := ApplyChange(cfg, Change{Add: []config.Model{cfg.Models[2]}, AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(res.Missing, []string{"openrouter/x/y"}) {
-		t.Fatalf("missing = %v, want the one deferred id", res.Missing)
-	}
-	if len(res.Outcomes) != 0 || res.Changed || *restarts != 0 {
-		t.Fatalf("outcomes = %+v changed = %v restarts = %d, want a write that did nothing", res.Outcomes, res.Changed, *restarts)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("the exec: secret_ref helper ran: a deferred build must not start it")
-	}
-	f, err := Open(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ids := f.RoutedIDs(); len(ids) != 0 {
-		t.Fatalf("routed = %v, want no row written", ids)
-	}
-}
-
-// TestApplyChangeDeferredWriteHoldsTheWholeWrite pins that a write which defers
-// a row saves nothing else either. Every write also enforces litellm_settings
-// and repairs ollama api_base, and a config.yaml that lost its cloud rows is
-// the kind of file that lacks those too: saved on the deferred attempt, they
-// restarted the proxy once for the repair and again, seconds later, for the
-// row the retry built — two 10–20 s bounces, overlapping, for one launch.
-func TestApplyChangeDeferredWriteHoldsTheWholeWrite(t *testing.T) {
-	const unconverged = "model_list: []\n"
-	o, restarts, p := opts(t, unconverged)
-	cfg := testConfig()
-	o.DeferMissingAdd = true
-
-	res, err := ApplyChange(cfg, Change{Add: []config.Model{cfg.Models[2]}, AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(res.Missing, []string{"openrouter/x/y"}) {
-		t.Fatalf("missing = %v, want the one deferred id", res.Missing)
-	}
-	if len(res.Outcomes) != 0 || res.Changed || *restarts != 0 {
-		t.Fatalf("outcomes = %+v changed = %v restarts = %d, want nothing written", res.Outcomes, res.Changed, *restarts)
-	}
-	if got, err := os.ReadFile(p); err != nil || string(got) != unconverged {
-		t.Fatalf("config.yaml = %q (err %v), want it exactly as it was", got, err)
-	}
-
-	// The second attempt makes the whole change: the row and the repairs, in
-	// one write and one restart.
-	o.DeferMissingAdd = false
-	res, err = ApplyChange(cfg, Change{Add: []config.Model{cfg.Models[2]}, AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Missing) != 0 || !res.Changed || *restarts != 1 {
-		t.Fatalf("missing = %v changed = %v restarts = %d, want one write and one restart", res.Missing, res.Changed, *restarts)
-	}
-}
-
-// TestApplyChangeDefersNothingForACloudRowThatIsThere pins the other side:
-// AddMissingOnly's existing row is skipped before the deferral (it is not a
-// build that could be deferred, it is one that is not needed), so it is never
-// reported missing. A report here would send the picker to its routing screen
-// and re-run the whole check on every cloud launch whose route is in place.
-func TestApplyChangeDefersNothingForACloudRowThatIsThere(t *testing.T) {
-	o, restarts, _ := opts(t, `model_list:
-  - model_name: openrouter/x/y
-    litellm_params: {model: openrouter/x/y, api_key: sk-old}
-    model_info: {wt_managed: true}
-`)
-	cfg := testConfig()
-	// Converge the file, so a no-op below means the row alone decided it.
-	if _, err := ApplyChange(cfg, Change{}, o); err != nil {
-		t.Fatal(err)
-	}
-	*restarts = 0
-	o.DeferMissingAdd = true
-
-	res, err := ApplyChange(cfg, Change{Add: []config.Model{cfg.Models[2]}, AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Missing) != 0 {
-		t.Fatalf("missing = %v, want none: the row is already routed", res.Missing)
-	}
-	if res.Changed || *restarts != 0 {
-		t.Fatalf("changed = %v restarts = %d, want a no-op", res.Changed, *restarts)
-	}
-}
-
-// execSecretRef points a provider's secret_ref at a helper that records that it
-// ran, and returns the marker path and the ref. Unique per test: a successful
-// resolution is memoized process-wide by ref.
-func execSecretRef(t *testing.T) (marker, ref string) {
-	t.Helper()
-	dir := t.TempDir()
-	marker = filepath.Join(dir, "ran")
-	script := filepath.Join(dir, "key.sh")
-	body := "#!/bin/sh\necho ran > " + marker + "\necho sk-from-helper\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return marker, "exec:" + script
-}
-
 // TestSyncKeepsRouteWhenSecretUnresolved pins that a cloud row whose
 // credentials do not resolve in this shell keeps its working api_key: the
 // build failure is reported, and the row is neither rewritten nor removed.
@@ -1377,50 +1247,6 @@ func TestRedirectedRegistryStaysSilentWithoutAConfig(t *testing.T) {
 	}
 	if _, err := ApplyChange(testConfig(), Change{}, Options{}); !errors.Is(err, ErrMissing) {
 		t.Fatalf("err = %v, want ErrMissing", err)
-	}
-}
-
-// TestApplyChangeAddMissingOnlyLeavesAnExistingRow pins Change.AddMissingOnly,
-// the launch-time repair of a cloud route: a row that is already there is not
-// rebuilt — so its provider's secret_ref is not resolved and the key on disk
-// is not replaced by whatever this shell holds — while a missing one is still
-// written. Without it every cloud launch rebuilt sync's row, warning when the
-// shell lacked the key and bouncing the proxy when it held another.
-func TestApplyChangeAddMissingOnlyLeavesAnExistingRow(t *testing.T) {
-	const body = `model_list:
-  - model_name: openrouter/x/y
-    litellm_params: {model: openrouter/x/y, api_key: sk-the-proxy-has}
-litellm_settings:
-  drop_params: true
-  use_chat_completions_url_for_anthropic_messages: true
-general_settings:
-  cancel_on_disconnect: true
-  store_model_in_db: true
-router_settings:
-  optional_pre_call_checks: [session_affinity]
-  deployment_affinity_ttl_seconds: 14400
-  session_affinity_repin_on_failover: true
-`
-	o, restarts, p := opts(t, body)
-	cfg := testConfig()
-	res, err := ApplyChange(cfg, Change{Add: localFor(cfg, "openrouter/x/y"), AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != body || res.Changed || len(res.Outcomes) != 0 || *restarts != 0 {
-		t.Fatalf("existing row touched: changed=%v outcomes=%+v restarts=%d\n%s", res.Changed, res.Outcomes, *restarts, b)
-	}
-
-	res, err = ApplyChange(cfg, Change{Add: localFor(cfg, "openrouter/x/y", "ollama/gemma:9b"), AddMissingOnly: true}, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Outcomes) != 1 || res.Outcomes[0].ID != "ollama/gemma:9b" || !res.Outcomes[0].Written {
-		t.Fatalf("outcomes = %+v, want only the missing row written", res.Outcomes)
-	}
-	b, _ := os.ReadFile(p)
-	if !strings.Contains(string(b), "api_key: sk-the-proxy-has") || !strings.Contains(string(b), "model_name: ollama/gemma:9b") {
-		t.Fatalf("want the missing row added and the existing one kept:\n%s", b)
 	}
 }
 

@@ -193,6 +193,28 @@ func TestForDirSeesTheRootThroughASymlink(t *testing.T) {
 	}
 }
 
+// TestForDirSeesTheRootThroughAMiscasedPath checks a root reached by a path
+// that differs only in letter case (the same directory on a case-insensitive
+// filesystem) is still the root, because typing the path in another case must
+// not skip the root warning. It skips where the filesystem is case-sensitive.
+func TestForDirSeesTheRootThroughAMiscasedPath(t *testing.T) {
+	repo := cloneRepo(t)
+	miscased := filepath.Join(filepath.Dir(repo), strings.ToUpper(filepath.Base(repo)))
+	if miscased == repo {
+		t.Fatalf("the clone's name %s has no lower-case letter to change", repo)
+	}
+	if _, err := os.Stat(miscased); err != nil {
+		t.Skip("case-sensitive filesystem")
+	}
+	tg, err := ForDir(miscased)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tg.IsRoot {
+		t.Errorf("target = %+v, want the root", tg)
+	}
+}
+
 // Holders lists only claims whose process is live and not this session, and
 // ForDir never prunes: a stale claim must not block, and gathering must not
 // mutate the claims store (it runs before the user has chosen anything).
@@ -406,7 +428,7 @@ func TestForDirAndForNewCarryTheGoneUpstreamFact(t *testing.T) {
 }
 
 // TestForDirDetachedWarnsNothingAboutARealDetachedBranch checks the upstream
-// probe never sees branchOr's "(detached)" display sentinel as a branch name:
+// probe never sees sentinelBranch's "(detached)" display sentinel as a branch name:
 // git accepts a branch literally named (detached), and without this its gone
 // upstream would warn upstream_gone on every detached-HEAD launch that shares
 // the repository. The same branch checked out (the raw name) is still probed

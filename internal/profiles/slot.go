@@ -2,7 +2,6 @@ package profiles
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 
@@ -136,19 +135,6 @@ next:
 		out = append(out, k.String())
 	}
 	return out
-}
-
-// LoadSlots reads SlotPath(). A missing file is not an error: it is an
-// empty store, so a machine with no slot profiles shows no profile rows.
-func LoadSlots() (SlotStore, error) {
-	data, err := os.ReadFile(SlotPath())
-	if os.IsNotExist(err) {
-		return SlotStore{}, nil
-	}
-	if err != nil {
-		return SlotStore{}, err
-	}
-	return ParseSlots(data)
 }
 
 // SlotLaunch is a resolved slot profile, ready for an agent's slot build.

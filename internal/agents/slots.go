@@ -157,7 +157,7 @@ func usesSubscription(sl profiles.SlotLaunch) bool {
 	return false
 }
 
-// slotLaunchCmd is BuildSlotLaunchCmdGateway's body after the gateway check:
+// slotLaunchCmd is BuildSlotLaunchCmdGatewayInfo's body after the gateway check:
 // the driver's slot build, binary lookup, filtered environment (with
 // ANTHROPIC_CUSTOM_HEADERS settled by launchEnv), directory and passthrough
 // args. caFile is the gateway's ca_file, which a Node agent over an https

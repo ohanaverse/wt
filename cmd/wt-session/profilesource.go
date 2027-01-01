@@ -43,7 +43,7 @@ type profileSource struct {
 	Notes       []string
 	// autoErr and slotsErr are a local file's read error (not a missing
 	// file, which is empty text): the state reports it as that file's load
-	// error, as profiles.Load and LoadSlots did.
+	// error, as a read of the file itself would.
 	autoErr, slotsErr error
 }
 

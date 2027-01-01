@@ -58,7 +58,7 @@ func TestPruneRemovesDeadAndReusedKeepsLiveAndUnknown(t *testing.T) {
 // TestPruneTakesTheLock checks Prune holds wt-sessions' exclusive flock while it
 // deletes: while another holder has the lock, Prune must still be waiting — its
 // stale file survives — and once the lock is released Prune runs and prunes it.
-// A prune that skipped the lock could delete a claim a concurrent Hold or Join
+// A prune that skipped the lock could delete a claim a concurrent Hold
 // had just written (those take the same flock via withLock).
 func TestPruneTakesTheLock(t *testing.T) {
 	procs := fakeProcs(t, nil) // pid 100 is absent from the table, so its claim is stale

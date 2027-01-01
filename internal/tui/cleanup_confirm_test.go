@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/gittest"
 	"github.com/ohanaverse/wt/internal/removal"
@@ -889,29 +889,15 @@ func removalScreen(name string) func(t *testing.T, width, height int) string {
 	}
 }
 
-// holderClaim spawns a short-lived real process and claims path for it under
-// repo's wt-sessions — a fixture "other session" that reads live under the
-// claim contract's liveness rule (real pid, real start time via this
-// package's procStart). An unverifiable claim (a start time that cannot be
-// read) raises no held label at all, so the held pins need this verifiable
-// one; unlike staleClaim (cleanup_list_test.go), the child stays alive for
-// the test. (Shape: cmd/wt-session's holderClaim in restore_root_test.go and
-// cleanup's snapshot_test holderClaim.)
+// holderClaim claims path for another live session (claimtest.HolderClaim)
+// under repo's common directory. An unverifiable claim (a start time that
+// cannot be read) raises no held label at all, so the held pins need this
+// verifiable one; unlike staleClaim (cleanup_list_test.go), the child stays
+// alive for the test.
 func holderClaim(t *testing.T, repo, path, branch, agent string) sessionclaim.Claim {
 	t.Helper()
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	c := sessionclaim.Claim{PID: child.Process.Pid, Started: procStart(t, child.Process.Pid), Path: path, Branch: branch, Agent: agent}
 	common := rmGit(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	release, err := sessionclaim.Hold(common, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	return c
+	return claimtest.HolderClaim(t, common, path, branch, agent)
 }
 
 // TestConfirmAnyApprovalKindNeedsPlainDelete pins the simplified confirmation

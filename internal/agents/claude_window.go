@@ -209,13 +209,7 @@ func EnvDeclaresWindow(env []string) bool {
 // carries them) gives Claude Code's context-window variable, and whether env
 // names it at all. The last entry wins, as it does for a process environment.
 func EnvWindowValue(env []string) (string, bool) {
-	value, found := "", false
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, claudeContextVar+"="); ok {
-			value, found = v, true
-		}
-	}
-	return value, found
+	return lookupLast(env, claudeContextVar)
 }
 
 // ProfileWindowEnv is what a launch profile sets Claude Code's context-window

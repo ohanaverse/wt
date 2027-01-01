@@ -10,51 +10,17 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/ohanaverse/wt/internal/urlruletest"
 )
 
-// hostileAtURLs are model-server urls that each hold an ASCII '@': the
-// bypasses of every span-cutting design the old model-server tab tried (copied
-// from internal/modelsetup's list), with distinctive user and password tokens
-// (USERX, PASSX, SECRETPW, s3cr, hunter2, ...) that no fixed text holds.
-// "et" and "file" are spelled "etQ" and "smbq" because they occur in
-// ordinary text.
-var hostileAtURLs = []string{
-	"u:SECRETPW@host:8787", "https://u:SECRETPW@host%zz", "https://u:SECRETPW@[::1",
-	"//USERX:PASSX@hq", "///USERX:PASSX@hq", "USERX:p/PASSX@hq", "USERX:p?PASSX@hq",
-	"USERX:p#PASSX@hq", "user9:p/ss9@h1", "user9:p?ss9@h1", "user9:p#ss9@h1",
-	"http:/USERX:PASSX@hq", "http:///USERX:PASSX@hq",
-	"http//USERX:PASSX@hq", "1http://USERX:PASSX@hq", "http:/\\USERX:PASSX@hq",
-	"http:/ /USERX:PASSX@hq",
-	"admin:s3cr://etQ@gpu.example:8787", "admin:hunter2://@gpu.example:8787",
-	"USERX:PASSX://@hq", " USERX:PASSX://@hq", "USERX2:PASSX2://@hq", "uq:p://q@h1",
-	"USERX:PASSX@gpu.example:8787", "https://USERX:PASSX@gpu.example:8787",
-	"https://USERX@gpu.example:8787", "USERX@hostq", "USERX:@hostq", "u:p@[::1]:8787",
-	"USERX:PASSX@[::1]:8787", "http://USERX:PASSX@[::1]:8787/",
-	"@", "@@", "@hostq", "USERX@", "USERX:PASSX@", "@USERX:PASSX",
-	"USERX:PASSX@hostq@other9", "USERX@PASSX@hostq", "a1@b2@c3@d4",
-	"USERX:PASS\tX@hostq", "USERX:PASSX\n@hostq", "USERX\n:PASSX@hostq\n",
-	"USERX:PASSX%40enc@hostq", "USERX%3APASSX@hostq", "http://USERX:PASSX%40w@hostq",
-	"http://USERX:p@PASSX/x@gpu.example", "USERX:p@PASSX/x@gpu.example:8787",
-	"https://USERX@PASSX?q@hostq", "USERX:PASSX@hostq:8787#fr@other9",
-	"http://hostq/path?x=a@b9", "hostq:8787/path?x=USERX@PASSX", "https://hostq:8787/a@b9",
-	"\\\\USERX:PASSX@hostq", "http:\\\\USERX:PASSX@hostq", "smbq:///USERX:PASSX@hostq",
-	"ftp://USERX:PASSX@hostq", "HTTP://USERX:PASSX@HOSTQ", "javascript://USERX:PASSX@hostq",
-	"http://USERX:PASSX@hostq?next=http://vq9:wq9@other9", "http://aq9/bq9://cq9@d19",
-	"aq9@bq9://cq9@d19", "USERX:PASSX@@hostq", "USERX:PASSX@:8787", "USERX:PASSX@/zz9",
-	"http://[USERX:PASSX@::1]:8787", "admin:s3cr://etQ@gpu.example:8787/v1?k=v#f",
-	"USERX:\xff\xfePASSX@hostq", "\xffUSERX@\xfe", "USERX:PASSX@host q",
-	"https://USERX:" + strings.Repeat("LONGPASSX", 400) + "@hostq:8787",
-	"https://USERX:" + "PASSX@" + strings.Repeat("longhostq.", 300) + "example",
-	"http://pw/@h", "SeCrEt://u:p@x", "http://%C3%A9%C3%A9/@x",
-}
-
-// atURLsFor is hostileAtURLs plus urls holding an '@' that name the live
+// atURLsFor is urlruletest.ClientHostileAtURLs plus urls holding an '@' that name the live
 // address addr (host:port), so a request that is built at all reaches it.
 func atURLsFor(addr string) []string {
 	return append([]string{
 		"http://USERX:PASSX@" + addr, "USERX:PASSX@" + addr, "http://USERX@" + addr + "/",
 		"http://" + addr + "/?k=USERX@PASSX", "http://hunter2:@" + addr,
-	}, hostileAtURLs...)
+	}, urlruletest.ClientHostileAtURLs()...)
 }
 
 // plainEndpointURLs carry no '@' and must resolve as given.
@@ -63,21 +29,7 @@ var plainEndpointURLs = []string{
 	"http://[::1]:8787", "https://gpu-1.example.com:8787/path",
 }
 
-// credTokens are the pieces of a hostile url a leak would show: split on the
-// url punctuation and white space, kept when two bytes or longer.
-func credTokens(raw string) []string {
-	var out []string
-	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
-		return strings.ContainsRune(":/?#@\\", r) || r == ' ' || r == '\t' || r == '\n' || r == '\r'
-	}) {
-		if len(tok) >= 2 {
-			out = append(out, tok)
-		}
-	}
-	return out
-}
-
-// leakedPiece returns the first piece of raw (credTokens, compared ignoring
+// leakedPiece returns the first piece of raw (urlruletest.CredTokens, compared ignoring
 // case and also percent-decoded) that got shows once the fixed refusal and
 // placeholder texts are taken out, or "" when none does.
 func leakedPiece(raw, got string) string {
@@ -85,7 +37,7 @@ func leakedPiece(raw, got string) string {
 		got = strings.ReplaceAll(got, fixed, "")
 	}
 	lower := strings.ToLower(got)
-	for _, tok := range credTokens(raw) {
+	for _, tok := range urlruletest.CredTokens(raw) {
 		forms := []string{tok}
 		if dec, err := neturl.PathUnescape(tok); err == nil && dec != tok && len(dec) >= 2 {
 			forms = append(forms, dec)
@@ -116,7 +68,7 @@ func countingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 // parse-based reading was bypassed); a url with none never does, and the
 // fullwidth U+FF20 and %40 are not '@'.
 func TestHasUserinfoIsAnyASCIIAt(t *testing.T) {
-	for _, raw := range hostileAtURLs {
+	for _, raw := range urlruletest.ClientHostileAtURLs() {
 		if !HasUserinfo(raw) {
 			t.Errorf("HasUserinfo(%q) = false", raw)
 		}
@@ -136,8 +88,8 @@ func TestHasUserinfoIsAnyASCIIAt(t *testing.T) {
 // source, and no piece of the url is in the text. Before the fix a
 // schemeless or malformed url went on to a request whose error quoted it.
 func TestResolveEndpointRefusesAnAtURLFromEverySource(t *testing.T) {
-	if len(hostileAtURLs) < 40 {
-		t.Fatalf("only %d hostile urls", len(hostileAtURLs))
+	if len(urlruletest.ClientHostileAtURLs()) < 40 {
+		t.Fatalf("only %d hostile urls", len(urlruletest.ClientHostileAtURLs()))
 	}
 	tf := tokenFileWith(t, "tok", "filetok\n", 0o600)
 	for _, raw := range atURLsFor("127.0.0.1:9") {

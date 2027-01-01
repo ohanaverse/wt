@@ -99,22 +99,29 @@ func buildRows(in tableInput) []tableRow {
 		now = pickerNow()
 	}
 	out := wireTableRows(in.rows, now)
-	ids := make([]string, len(out))
-	for i, r := range out {
+	fillCounts(out, in.usage, in.agent)
+	return out
+}
+
+// fillCounts decorates rows with the picker's usage counts from store, per
+// agent when one is named, per model otherwise. A nil store counts nothing.
+func fillCounts(rows []tableRow, store usage.Store, agent string) {
+	if store == nil {
+		return
+	}
+	ids := make([]string, len(rows))
+	for i, r := range rows {
 		ids[i] = r.Model.ID
 	}
 	var counts map[string]usage.UsageCounts
-	if in.usage != nil {
-		if in.agent != "" {
-			counts = in.usage.CountsForAgent(in.agent, ids)
-		} else {
-			counts = in.usage.Counts(ids)
-		}
+	if agent != "" {
+		counts = store.CountsForAgent(agent, ids)
+	} else {
+		counts = store.Counts(ids)
 	}
-	for i := range out {
-		out[i].counts = counts[out[i].Model.ID]
+	for i := range rows {
+		rows[i].counts = counts[rows[i].Model.ID]
 	}
-	return out
 }
 
 // isAlias reports whether the row is an alias row (#596), by the Kind the

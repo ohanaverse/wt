@@ -1627,8 +1627,7 @@ func TestGatewaySettingsWithoutAHomeCreatesNothing(t *testing.T) {
 // the zero value (and nothing is created, lock file included), a string is
 // returned as written after a leading ~ is expanded (a relative path is not
 // refused), and a wrong type or a blank value is "" with one pinned warning
-// that names the key and the type, never the value. ScoringFile is the same
-// answer with no warning and no error, "" on any of them.
+// that names the key and the type, never the value.
 func TestScoringSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
@@ -1676,9 +1675,6 @@ func TestScoringSettings(t *testing.T) {
 				if got != (ScoringHome{}) || len(warns) != 0 {
 					t.Errorf("ScoringSettings = %+v, %q; want the zero value beside the error", got, warns)
 				}
-				if f := ScoringFile(); f != "" {
-					t.Errorf("ScoringFile = %q on an error, want empty", f)
-				}
 				return
 			}
 			if err != nil {
@@ -1698,9 +1694,6 @@ func TestScoringSettings(t *testing.T) {
 			} else if len(warns) != 1 || warns[0] != tc.warn(path) {
 				t.Errorf("warnings = %q, want exactly %q", warns, tc.warn(path))
 			}
-			if f := ScoringFile(); f != got.File {
-				t.Errorf("ScoringFile = %q, want %q", f, got.File)
-			}
 		})
 	}
 
@@ -1711,9 +1704,6 @@ func TestScoringSettings(t *testing.T) {
 		got, warns, err := ScoringSettings()
 		if err != nil || len(warns) != 0 || got != (ScoringHome{}) {
 			t.Fatalf("ScoringSettings = %+v, %q, %v; want the zero value", got, warns, err)
-		}
-		if f := ScoringFile(); f != "" {
-			t.Errorf("ScoringFile = %q, want empty", f)
 		}
 		if _, err := os.Stat(filepath.Join(home, "wt-model")); !os.IsNotExist(err) {
 			t.Errorf("the read created the wt-model home (stat err %v)", err)
@@ -1752,8 +1742,8 @@ func TestScoringTableRoundTripsThroughBothHomeWriters(t *testing.T) {
 					t.Errorf("after %s: [scoring] file = %#v (present %t), want %#v kept as written:\n%s", after, v, ok, tc.want, body)
 				}
 				if tc.want == "/x/s.toml" {
-					if f := ScoringFile(); f != "/x/s.toml" {
-						t.Errorf("after %s: ScoringFile = %q, want /x/s.toml", after, f)
+					if sh, warns, err := ScoringSettings(); err != nil || len(warns) != 0 || sh.File != "/x/s.toml" {
+						t.Errorf("after %s: ScoringSettings = %+v, %q, %v; want file /x/s.toml", after, sh, warns, err)
 					}
 				}
 			}

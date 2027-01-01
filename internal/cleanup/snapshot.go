@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -585,12 +584,11 @@ func parseRefRecord(line string) (r RefFact, head, ok bool, err error) {
 
 // isDefault reports whether name is the default branch's own name. Only the
 // exact name counts: for-each-ref hands this the bare branch name, so this
-// caller can tell a branch from a remote-tracking ref and need not fall back
-// to the picker's suffix form (worktree.IsDefaultBranchForm), which would
-// also match a branch called feature/<default> — a normal branch the list
+// caller can tell a branch from a remote-tracking ref. A suffix match would
+// also catch a branch called feature/<default> — a normal branch the list
 // must show, with its worktree in use for its own verdict, not as "the
-// default branch" (enumerate.go spells that caller duty out). With no default
-// branch nothing is excluded: every row is Unknown anyway.
+// default branch". With no default branch nothing is excluded: every row is
+// Unknown anyway.
 func (s *Snapshot) isDefault(name string) bool {
 	return !s.NoDefault && name == s.Base.Default
 }
@@ -922,25 +920,5 @@ func forgeOf(dir string) forge.Remote {
 // forgeRepo is owner/repo of a remote URL on GitHub or on a Gitea server
 // (internal/forge); "" for any other host, which makes PR state not applicable.
 func forgeRepo(url string) string {
-	if os.Getenv("WT_FORGE") != "" {
-		return forge.Detect(url).OwnRepo()
-	}
-	if r := ownRepoFromURL(url); r != "" {
-		return r
-	}
 	return forge.Detect(url).OwnRepo()
-}
-
-var githubURL = regexp.MustCompile(`^(?:https?://(?:[^@/]+@)?github\.com/|ssh://git@github\.com(?::\d+)?/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$`)
-
-// ownRepoFromURL parses a github.com remote URL (https, ssh:// or scp form)
-// to owner/repo; "" for anything else (an ssh host alias, an insteadOf short
-// form, GitHub Enterprise, a path), which makes PR state not applicable
-// (Snapshot.PRNotApplicable): no row is floored by it.
-func ownRepoFromURL(url string) string {
-	m := githubURL.FindStringSubmatch(url)
-	if m == nil {
-		return ""
-	}
-	return m[1] + "/" + m[2]
 }

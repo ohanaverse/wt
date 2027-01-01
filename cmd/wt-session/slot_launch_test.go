@@ -23,9 +23,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// startCall is what one engine call of a start carried.
-type startCall struct{ replace, owed bool }
-
 // slotFixtureConfig is a config with agent "claude" (providers "openrouter",
 // "omlx"), cloud models "openrouter/a" and "openrouter/b", local model
 // "omlx/q" (model_name "q"), and [litellm] url "http://localhost:4000",
@@ -211,9 +208,9 @@ func TestSlotProfileWritesNoSettingsFile(t *testing.T) {
 	}
 
 	gw := agents.Gateway{Origin: "http://127.0.0.1:1", Token: "sk-test-1234"}
-	cmd, err := agents.BuildSlotLaunchCmdGateway(row.Profile.Launch(), worktree, false, gw, nil)
+	cmd, _, err := agents.BuildSlotLaunchCmdGatewayInfo(row.Profile.Launch(), worktree, false, gw, nil)
 	if err != nil {
-		t.Fatalf("BuildSlotLaunchCmdGateway() error = %v", err)
+		t.Fatalf("BuildSlotLaunchCmdGatewayInfo() error = %v", err)
 	}
 	cleanup, err := applySlotProfile(cmd, "claude", row, false)
 	if err != nil {

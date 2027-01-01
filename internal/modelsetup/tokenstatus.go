@@ -79,17 +79,10 @@ func ObserveTokenStatus(ctx context.Context, env Env, w TokenStatusWant) TokenSt
 	}
 
 	tok, reason := readStatusToken(env, st.Token)
-	scrub := func(s string) string {
-		s = modelping.Clean(s)
-		if tok != "" {
-			s = strings.ReplaceAll(s, tok, "[token]")
-		}
-		return s
-	}
 	if reason != "" {
 		ts.Holds, ts.HoldsReason = HoldsUnreachable, reason
 	} else {
-		ts.Holds, ts.HoldsReason = askServer(ctx, env, st, tok, scrub)
+		ts.Holds, ts.HoldsReason = askServer(ctx, env, st, tok)
 	}
 
 	remote := modelmode.RemoteTokenPath(st.ConfigHome)
@@ -130,28 +123,17 @@ func readStatusToken(env Env, f TokenFileState) (tok, reason string) {
 	return tok, ""
 }
 
-// askServer pings the server with tok and classifies the answer: the
-// record's endpoint (TLS fields included) when one was read, else the plist's
-// --listen with the home's [gateway] TLS setting (noRecordEndpoint).
-func askServer(ctx context.Context, env Env, st ServiceState, tok string, scrub func(string) string) (HoldsState, string) {
-	ep, reason := ServerEndpoint(env, st, tok)
-	if reason != "" {
-		return HoldsUnreachable, scrub(reason)
+// askServer asks ProbeToken whether the server accepts tok and, when it does
+// not, says which of the two reasons to restart it applies.
+func askServer(ctx context.Context, env Env, st ServiceState, tok string) (HoldsState, string) {
+	state, reason, _ := ProbeToken(ctx, env, st, tok)
+	if state != HoldsNo {
+		return state, reason
 	}
-	_, kind, msg, err := env.Net.Ping(ctx, ep)
-	if err == nil {
-		return HoldsYes, ""
+	if st.Record.Seen && st.Token.ModTime.After(st.Record.Record.Started) {
+		return HoldsNo, "started before the file changed; run `wt-model restart`"
 	}
-	if kind == modelping.KindUnauthorized {
-		if st.Record.Seen && st.Token.ModTime.After(st.Record.Record.Started) {
-			return HoldsNo, "started before the file changed; run `wt-model restart`"
-		}
-		return HoldsNo, "the server holds a different token; run `wt-model restart`"
-	}
-	if msg == "" {
-		msg = err.Error()
-	}
-	return HoldsUnreachable, scrub(msg)
+	return HoldsNo, "the server holds a different token; run `wt-model restart`"
 }
 
 // noRecordEndpoint is the endpoint of the plist's listen when no runtime

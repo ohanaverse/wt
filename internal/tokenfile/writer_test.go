@@ -499,7 +499,7 @@ func TestRotateKeepsGrantsAndCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustAdd(t, dir, "other", tok("o"), Grants{})
-	res, err := Rotate(dir, "peer", tok("b"), wnow)
+	res, err := Rotate(dir, "peer", tok("b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +587,7 @@ func TestRotateRefusalsChangeNothing(t *testing.T) {
 			}
 			before := snapshot(t, dir)
 			for _, run := range []func() error{
-				func() error { _, err := Rotate(dir, c.name, c.val, wnow); return err },
+				func() error { _, err := Rotate(dir, c.name, c.val); return err },
 				func() error {
 					if c.label == "identical" || c.label == "short" || c.label == "padded" || c.label == "line break" {
 						return errors.New("value-dependent: not checked by CheckRotate")
@@ -623,7 +623,7 @@ func TestRotateEntryOnlyNamesRevoke(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, IndexName), []byte("version = 1\n"+indexFor("ghost", tok("g"), true, true)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Rotate(dir, "ghost", tok("b"), wnow)
+	_, err := Rotate(dir, "ghost", tok("b"))
 	if err == nil || !strings.Contains(err.Error(), "revoke") {
 		t.Fatalf("error %v", err)
 	}
@@ -633,7 +633,7 @@ func TestRotateEntryOnlyNamesRevoke(t *testing.T) {
 // both Rotate and CheckRotate and that neither creates it.
 func TestRotateMissingDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nope")
-	if _, err := Rotate(dir, "peer", tok("b"), wnow); !errors.Is(err, ErrNotFound) {
+	if _, err := Rotate(dir, "peer", tok("b")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Rotate: %v", err)
 	}
 	if _, err := CheckRotate(dir, "peer"); !errors.Is(err, ErrNotFound) {
@@ -650,7 +650,7 @@ func TestRotateMissingDirectory(t *testing.T) {
 func TestRotateWithoutEntryStaysEntryless(t *testing.T) {
 	defFile, dir := fixture(t)
 	writeFile(t, filepath.Join(dir, "peer"), tok("a")+"\n", 0o600)
-	res, err := Rotate(dir, "peer", tok("b"), wnow)
+	res, err := Rotate(dir, "peer", tok("b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -676,7 +676,7 @@ func TestRotateDriftedFingerprintStaysRestrictive(t *testing.T) {
 	defFile, dir := fixture(t)
 	writeFile(t, filepath.Join(dir, "peer"), tok("a")+"\n", 0o600)
 	writeFile(t, filepath.Join(dir, IndexName), "version = 1\n"+indexFor("peer", tok("z"), true, true), 0o600)
-	res, err := Rotate(dir, "peer", tok("b"), wnow)
+	res, err := Rotate(dir, "peer", tok("b"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,7 +725,7 @@ func TestRotateInterruptedAfterFileFailsClosed(t *testing.T) {
 	stop := errors.New("interrupted")
 	defFile, dir := fixture(t)
 	mustAdd(t, dir, "peer", tok("a"), Grants{HeaderMode: true, Admin: true})
-	if _, err := rotate(dir, "peer", tok("b"), wnow, writeHooks{afterFirst: func() error { return stop }}); !errors.Is(err, stop) {
+	if _, err := rotate(dir, "peer", tok("b"), writeHooks{afterFirst: func() error { return stop }}); !errors.Is(err, stop) {
 		t.Fatalf("rotate: %v", err)
 	}
 	s, _ := LoadStore(defFile, dir)
@@ -735,7 +735,7 @@ func TestRotateInterruptedAfterFileFailsClosed(t *testing.T) {
 	if e, ok := s.Match(tok("b")); !ok || e.HeaderMode || e.Admin {
 		t.Fatalf("new value %+v %v, want valid and restrictive", e, ok)
 	}
-	res, err := Rotate(dir, "peer", tok("c"), wnow)
+	res, err := Rotate(dir, "peer", tok("c"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,7 +760,7 @@ func TestReloaderSeesRotate(t *testing.T) {
 	defFile, dir := fixture(t)
 	mustAdd(t, dir, "peer", tok("p"), Grants{HeaderMode: true})
 	r, clk, _ := newReloader(t, defFile, dir)
-	if _, err := Rotate(dir, "peer", tok("q"), wnow); err != nil {
+	if _, err := Rotate(dir, "peer", tok("q")); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(time.Second)
@@ -788,7 +788,7 @@ func TestRotateConcurrentWithAdd(t *testing.T) {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()
-			_, err := Rotate(dir, fmt.Sprintf("r%02d", i), strings.Repeat(string(rune('A'+i)), 40), wnow)
+			_, err := Rotate(dir, fmt.Sprintf("r%02d", i), strings.Repeat(string(rune('A'+i)), 40))
 			errs <- err
 		}(i)
 		go func(i int) {

@@ -753,7 +753,7 @@ func TestHasWildcardIgnoresWtRows(t *testing.T) {
 		t.Fatalf("%d local models, want at least 2", len(targets))
 	}
 	for _, id := range []string{"alias/one", "alias/two"} {
-		rows, skips := DBModelsFromAlias(cfg, config.Alias{ID: id, Targets: targets}, allLive, testMasterKey)
+		rows, skips := cleanAliasRows(cfg, config.Alias{ID: id, Targets: targets}, allLive, testMasterKey)
 		if len(rows) != len(targets) {
 			t.Fatalf("%s: %d rows for %d targets, skipped %+v", id, len(rows), len(targets), skips)
 		}

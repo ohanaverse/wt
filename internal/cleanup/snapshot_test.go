@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/wt/internal/sessionclaim"
+	"github.com/ohanaverse/wt/internal/claimtest"
+	"github.com/ohanaverse/wt/internal/forge"
 )
 
 // snapshotDir returns every file under dir with its bytes and mode, so a
@@ -45,47 +46,6 @@ func snapshotDir(t *testing.T, dir string) map[string]string {
 	return out
 }
 
-// procStart returns pid's start time in epoch seconds — what a claim records
-// (docs/contracts/session-claims.md: equal to the real start within 5 s). A
-// fixture "other session" must read live under that rule, and this package
-// cannot fake sessionclaim's process seams (unexported, and this change adds
-// no exported ones), so the claim names a real child's real start time, read
-// from ps's lstart in the local zone. (Shape: rootclaim's holdlaunch_test.)
-func procStart(t *testing.T, pid int) int64 {
-	t.Helper()
-	cmd := exec.Command("ps", "-o", "lstart=", "-p", fmt.Sprint(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month names for the parse
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ps lstart for %d: %v", pid, err)
-	}
-	start, err := time.ParseInLocation(time.ANSIC, strings.TrimSpace(string(out)), time.Local)
-	if err != nil {
-		t.Fatalf("parse lstart %q: %v", out, err)
-	}
-	return start.Unix()
-}
-
-// holderClaim spawns a short-lived real process and claims path for it under
-// commonDir — a fixture "other session" that reads live under the claim
-// contract's liveness rule (real pid, real start time, never manufactured).
-// The child and its claim are cleaned up. (Shape: rootclaim's holdlaunch_test.)
-func holderClaim(t *testing.T, commonDir, path, branch, agent string) sessionclaim.Claim {
-	t.Helper()
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	c := sessionclaim.Claim{PID: child.Process.Pid, Started: procStart(t, child.Process.Pid), Path: path, Branch: branch, Agent: agent}
-	release, err := sessionclaim.Hold(commonDir, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	return c
-}
-
 // TestHeldLabelOnLinkedWorktree claims a linked worktree for another live
 // session (a real child process under the claim contract) and classifies the
 // repository. Why: held is a label, not a blocker — the row carries the held
@@ -97,7 +57,7 @@ func TestHeldLabelOnLinkedWorktree(t *testing.T) {
 	noGh(t)
 	wt := f.Worktree("topic")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	c := holderClaim(t, common, wt, "topic", "codex")
+	c := claimtest.HolderClaim(t, common, wt, "topic", "codex")
 	s := gather(t, f)
 	r := Classify(s, Options{Now: later()})
 	row := findRow(t, r, KindWorktree, "topic")
@@ -134,7 +94,7 @@ func TestHeldWorktreeNeverProven(t *testing.T) {
 	noGh(t)
 	wt := f.Worktree("topic")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	holderClaim(t, common, wt, "topic", "codex")
+	claimtest.HolderClaim(t, common, wt, "topic", "codex")
 	s := gather(t, f)
 	r := Classify(s, Options{Now: later()})
 	row := findRow(t, r, KindWorktree, "topic")
@@ -161,7 +121,7 @@ func TestHeldDoesNotMaskUniqueWork(t *testing.T) {
 	wt := f.Worktree("topic")
 	f.DirtyIn(wt, "notes.txt")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	holderClaim(t, common, wt, "topic", "codex")
+	claimtest.HolderClaim(t, common, wt, "topic", "codex")
 	s := gather(t, f)
 	r := Classify(s, Options{Now: later()})
 	row := findRow(t, r, KindWorktree, "topic")
@@ -183,7 +143,7 @@ func TestGatherReadsClaimsReadOnly(t *testing.T) {
 	noGh(t)
 	wt := f.Worktree("topic")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	c := holderClaim(t, common, wt, "topic", "codex")
+	c := claimtest.HolderClaim(t, common, wt, "topic", "codex")
 	dir := filepath.Join(common, "wt-sessions")
 	stale := filepath.Join(dir, fmt.Sprint(c.PID+1_000_000)) // no such pid: stale
 	malformed := filepath.Join(dir, fmt.Sprint(c.PID+2_000_000))
@@ -382,6 +342,8 @@ func TestGatherWithoutOriginSkipsFetch(t *testing.T) {
 // Why: the own repo filters fork PRs out; a wrong parse would keep a fork's
 // PR as evidence or drop the repo's own open-PR veto.
 func TestOwnRepoFromURL(t *testing.T) {
+	t.Setenv("WT_FORGE", "") // a developer's setting must not change the result
+	t.Cleanup(forge.StubProbeForTest(func(string) bool { return false }))
 	for url, want := range map[string]string{
 		"https://github.com/Owner/Repo.git":   "Owner/Repo",
 		"https://github.com/owner/repo":       "owner/repo",
@@ -392,8 +354,8 @@ func TestOwnRepoFromURL(t *testing.T) {
 		"https://github.com/owner":            "",
 		"https://github.com/a/b/c":            "",
 	} {
-		if got := ownRepoFromURL(url); got != want {
-			t.Errorf("ownRepoFromURL(%q) = %q, want %q", url, got, want)
+		if got := forgeRepo(url); got != want {
+			t.Errorf("forgeRepo(%q) = %q, want %q", url, got, want)
 		}
 	}
 }

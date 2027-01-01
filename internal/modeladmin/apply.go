@@ -315,8 +315,8 @@ func samePairing(models []*tomlw.Table, target, draft map[string]any) string {
 		return sideKey(map[string]any{"repo": mustGet(t, "repo"), "local_path": mustGet(t, "local_path")})
 	}
 	for _, m := range models {
-		if localmodels.RunningOnly(tableString(m, "provider_id")) && side(m, "fetch") == sideKey(target) && side(m, "draft") == sideKey(draft) {
-			return tableString(m, "id")
+		if localmodels.RunningOnly(m.GetString("provider_id")) && side(m, "fetch") == sideKey(target) && side(m, "draft") == sideKey(draft) {
+			return m.GetString("id")
 		}
 	}
 	return ""
@@ -361,8 +361,8 @@ func sameArtifact(models []*tomlw.Table, providerID, modelName string) string {
 		return ""
 	}
 	for _, m := range models {
-		if localmodels.Family(tableString(m, "provider_id")) == family && tableString(m, "model_name") == modelName {
-			return tableString(m, "id")
+		if localmodels.Family(m.GetString("provider_id")) == family && m.GetString("model_name") == modelName {
+			return m.GetString("id")
 		}
 	}
 	return ""
@@ -372,12 +372,12 @@ func sameArtifact(models []*tomlw.Table, providerID, modelName string) string {
 // just added under, when wt can route the model only once it is repaired.
 func providerWarnings(providers []*tomlw.Table, providerID string) []string {
 	for _, p := range providers {
-		if tableString(p, "id") != providerID {
+		if p.GetString("id") != providerID {
 			continue
 		}
 		auth, _ := p.Get("auth")
 		at, _ := auth.(*tomlw.Table)
-		if at != nil && tableString(at, "type") == "api_key" && tableString(at, "secret_ref") == "" {
+		if at != nil && at.GetString("type") == "api_key" && at.GetString("secret_ref") == "" {
 			return []string{fmt.Sprintf("provider %q has no auth.secret_ref, so its LiteLLM routes carry an empty api_key: set it in %s", providerID, config.RegistryPath())}
 		}
 	}
@@ -387,12 +387,6 @@ func providerWarnings(providers []*tomlw.Table, providerID string) []string {
 func mustGet(t *tomlw.Table, key string) any {
 	v, _ := t.Get(key)
 	return v
-}
-
-func tableString(t *tomlw.Table, key string) string {
-	v, _ := t.Get(key)
-	s, _ := v.(string)
-	return s
 }
 
 // describe adds what a user can do about a registry refusal that names a
@@ -453,7 +447,7 @@ func EditGuarded(id string, f Fields, guard func(*config.Config) error) (changed
 		if err != nil {
 			return err
 		}
-		providerID = tableString(m, "provider_id")
+		providerID = m.GetString("provider_id")
 		// A subscription model keeps its window (decision 5): clearing it
 		// would withdraw the window declaration of every profile it is in,
 		// the add's refusal.
@@ -472,13 +466,13 @@ func EditGuarded(id string, f Fields, guard func(*config.Config) error) (changed
 		if _, ok := set["source"]; ok {
 			// Judge the row as the patch leaves it: --location cloud
 			// --source manual on a local-tagged ollama row is one edit.
-			location := tableString(m, "location")
+			location := m.GetString("location")
 			if v, given := set["location"].(string); given {
 				location = v
 			} else if slices.Contains(unset, "location") {
 				location = ""
 			}
-			if !cloudsync.CoveredBySync(providerID, location, tableString(m, "model_name")) {
+			if !cloudsync.CoveredBySync(providerID, location, m.GetString("model_name")) {
 				return fieldErr(FieldSource, "--source is for models cloud-sync covers (openrouter, or ollama cloud); %s is not one", id)
 			}
 		}
@@ -495,7 +489,7 @@ func EditGuarded(id string, f Fields, guard func(*config.Config) error) (changed
 			for _, k := range unset {
 				after.Delete(strings.TrimPrefix(k, "cost."))
 			}
-			hasPrice, period := after.Has("subscription_price"), tableString(after, "subscription_period")
+			hasPrice, period := after.Has("subscription_price"), after.GetString("subscription_period")
 			if _, ok := set["cost.subscription_price"]; ok {
 				hasPrice = true
 			}

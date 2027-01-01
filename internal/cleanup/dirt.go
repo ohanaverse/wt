@@ -9,10 +9,8 @@ import (
 	"github.com/ohanaverse/wt/internal/dirtsnap"
 )
 
-// The caps on a dirt check, equal to the ones a rescue enforces on a source
-// (rescue.MaxUntrackedFiles and MaxUntrackedBytes; a test in package rescue
-// pins them equal, because cleanup may not import rescue). A state a rescue
-// accepted but these caps refuse reads as not covered, which is safe.
+// The caps on a dirt check, and the ones a rescue enforces on a source
+// (rescue.MaxUntrackedFiles and MaxUntrackedBytes are these constants).
 const (
 	DirtMaxFiles = 20000
 	DirtMaxBytes = 512 << 20
@@ -140,7 +138,7 @@ func dirtCoveredErr(wg Git, w WorktreeFact, rs []RescueRecord) ([]RescueRecord, 
 	}
 	var cands []candidate
 	for _, r := range rs {
-		if w.Head != r.SourceHead || len(r.Commit) < recordIDLen {
+		if w.Head != r.SourceHead || len(r.Commit) < RecordIDLen {
 			continue
 		}
 		o, err := wg.Run("rev-parse", "--verify", "--end-of-options", r.Commit+"^{tree}")

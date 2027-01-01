@@ -11,6 +11,7 @@ import (
 
 	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/exitcode"
+	"github.com/ohanaverse/wt/internal/profileadmin"
 	"github.com/ohanaverse/wt/internal/profilehome"
 	"github.com/ohanaverse/wt/internal/slotedit"
 )
@@ -437,7 +438,9 @@ func TestHostEditRefusesAChangedFile(t *testing.T) {
 	writeFile(t, path, importSlots)
 	stale := time.Now().Add(-time.Hour)
 	var out strings.Builder
-	_, err := applyHostEdit(&out, path, stale, func(b []byte) ([]byte, error) { return append(b, "# x\n"...), nil }, slotedit.Options{})
+	err := applyHostEdit(&out, path, func() (string, error) {
+		return profileadmin.SaveSlots(path, stale, func(b []byte) ([]byte, error) { return append(b, "# x\n"...), nil }, slotedit.Options{})
+	})
 	if err == nil || !strings.Contains(err.Error(), "run the command again") || exitcode.Of(err) != 1 {
 		t.Fatalf("err = %v, want the changed-file refusal", err)
 	}

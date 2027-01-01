@@ -57,15 +57,11 @@ type LocalRoute struct{ Model, APIBase string }
 // must be a routed, non-cloud, non-native one, and an ollama cloud tag is
 // cloud whatever the location says.
 func LocalModel(cfg *config.Config, m config.Model) bool {
+	if !routeableAs(cfg, m, config.LocationLocal) {
+		return false
+	}
 	p := cfg.ProviderByID(m.ProviderID)
-	if p == nil || m.Native || p.Auth.Type == "native" {
-		return false
-	}
-	if loc, err := cfg.ResolveLocation(m); err != nil || loc != config.LocationLocal {
-		return false
-	}
-	pol, ok := PolicyFor(p.ID)
-	if !ok || pol.Cloud {
+	if pol, _ := PolicyFor(p.ID); pol.Cloud {
 		return false
 	}
 	// An ollama cloud model has a local model's address; only its tag tells.

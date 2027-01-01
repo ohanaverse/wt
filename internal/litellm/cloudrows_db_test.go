@@ -303,36 +303,6 @@ func TestCloudFallbackWhenTheDatabaseCannotCarryTheRow(t *testing.T) {
 	})
 }
 
-// TestLaunchEnsureFindsTheDatabaseRow: the launch-time ensure of a cloud model
-// whose row sync moved to the database has no file row but must not write a
-// file twin (and restart the proxy for it); when the database lacks the row,
-// the ensure adds it there with no restart.
-func TestLaunchEnsureFindsTheDatabaseRow(t *testing.T) {
-	cfg := sentinelConfig()
-	body := "model_list: []\n" + settledSettings
-	o, restarts, p, fake := dbOpts(t, body)
-	ch := Change{Add: localFor(cfg, cloudID), AddMissingOnly: true}
-	if _, err := ApplyChange(cfg, ch, o); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(fake.ids(), []string{"wt:" + cloudID}) || *restarts != 0 || readFile(t, p) != body {
-		t.Fatalf("rows %v restarts=%d: want one database add and no file write", fake.ids(), *restarts)
-	}
-	adds := fake.requests("POST /model/new")
-	// The shell holds another key now: a row that is there is sync's, neither
-	// rebuilt nor compared.
-	cfg.Providers[2].Auth.SecretRef = "a-different-key"
-	if _, err := ApplyChange(cfg, ch, o); err != nil {
-		t.Fatal(err)
-	}
-	if fake.requests("POST /model/new") != adds || fake.requests("POST /model/delete") != 0 || *restarts != 0 || readFile(t, p) != body {
-		t.Fatalf("the second ensure wrote: adds %d→%d", adds, fake.requests("POST /model/new"))
-	}
-	if k := fake.rows["wt:"+cloudID]["litellm_params"].(map[string]any)["api_key"]; k != cloudSentinel {
-		t.Fatalf("the ensure replaced sync's key")
-	}
-}
-
 // TestSubscriptionRowFollowsTheGateInTheDatabase (Task 5, Review Focus 3): a
 // clean gate adds the keyless row to the database; a seen hazard deletes it
 // and adds none; a gate that could not look keeps it and adds none.

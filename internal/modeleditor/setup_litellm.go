@@ -238,7 +238,7 @@ func plistHostLines(st modelsetup.State, home string) []editorkit.Line {
 // shown again. Reports whether the key was handled here.
 func (m *model) updateSetupResult(key string) bool {
 	st := &m.setup
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	warn := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenWarning))
 	handled, done := st.result.Key(key, m.width, m.height, lipgloss.Height(m.tabBar(TabSetup)), warn, dim)
 	if done {

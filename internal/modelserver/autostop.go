@@ -89,7 +89,7 @@ func (a *AutoStopper) Tick(ctx context.Context) {
 // above makes. An alias (never running itself) is forgotten by the same
 // rules; Forget then carries its idle clock to its local target.
 func (a *AutoStopper) forgetIdle(cfg *config.Config, snap localmodels.Snapshot, id string, now time.Time) {
-	if fam := modelFamily(cfg, id); fam != "" && !lifecycle.ProbeTrusted(snap, fam) {
+	if fam := localmodels.ModelFamily(cfg, id); fam != "" && !lifecycle.ProbeTrusted(snap, fam) {
 		return
 	}
 	if len(a.Sessions.Users(id)) > 0 {

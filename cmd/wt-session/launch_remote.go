@@ -8,7 +8,6 @@ import (
 
 	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/catalog"
-	"github.com/ohanaverse/wt/internal/cli"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/exitcode"
 	"github.com/ohanaverse/wt/internal/modelapi"
@@ -171,7 +170,7 @@ func launchFilteredRemote(ctx context.Context, a *app, agent, worktreePath strin
 	}
 
 	m := catalog.ToModel(row)
-	gw := agents.Gateway{Origin: ms.ep.Origin(), Token: ms.ep.Token, CAFile: ms.ep.CAFile}
+	gw := ms.gateway()
 	var models []config.Model
 	if _, ok := agents.ByName(agent).(agents.GatewaySyncer); ok && !m.Native {
 		models, err = gatewayModels(ctx, ms)
@@ -215,14 +214,7 @@ func startRemote(ctx context.Context, ms *modelSession, row modelapi.Row, others
 	defer stop()
 	ans := &cliAnswerer{
 		id: row.ID, replace: allowReplace, others: others, out: osStderr,
-		tty: func() (*os.File, error) {
-			// A redirected stdin is a script even with a terminal attached
-			// (#424): it is never asked.
-			if !stdinTTY() {
-				return nil, cli.ErrNoTerminal
-			}
-			return openTTY()
-		},
+		tty: interactiveTTY,
 	}
 	_, err := ms.client.RunStart(sctx, modelapi.StartRequest{Model: row.ID, AllowReplace: allowReplace}, ans, startProgressRemote(osStderr, row.ID))
 	if errors.Is(err, context.Canceled) && sctx.Err() != nil {

@@ -73,12 +73,19 @@ func LocalURL(listen string, tlsOn bool) string {
 	if tlsOn {
 		scheme = "https://"
 	}
+	return scheme + DialAddr(listen)
+}
+
+// DialAddr is the host:port a command on this machine reaches a server bound
+// to listen at: loopback when its host is unspecified (0.0.0.0, [::]), else
+// listen itself.
+func DialAddr(listen string) string {
 	if host, port, err := net.SplitHostPort(listen); err == nil {
 		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
-			return scheme + "127.0.0.1:" + port
+			return "127.0.0.1:" + port
 		}
 	}
-	return scheme + listen
+	return listen
 }
 
 // SwapLoopbackScheme returns u with its scheme set to https (tlsOn) or http

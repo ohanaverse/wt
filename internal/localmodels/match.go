@@ -30,25 +30,13 @@ func OllamaNameMatches(have, want string) bool {
 	return !strings.Contains(want, ":") && have == want+":latest"
 }
 
-// FetchModelIDs GETs an OpenAI-compatible /v1/models endpoint and returns every
-// id it lists, or nil on any failure. A "loaded" field is ignored here: a
+// FetchModelIDsErr GETs an OpenAI-compatible /v1/models endpoint and returns
+// every id it lists. A non-nil error means the server gave no usable answer
+// (refused connection, timeout, non-2xx, undecodable body), so an empty id list
+// must not be read as "nothing is serving". A nil error with zero ids means the
+// server answered and is serving nothing. A "loaded" field is ignored here: a
 // family that lists packs it has not loaded (sushi, FamilySpec.LoadedOnly) is
-// read through FetchLoadedModelIDsKeyed instead. Because nil cannot
-// distinguish "nothing is serving" from "could not ask", callers that need
-// that distinction must use FetchModelIDsErr instead.
-func FetchModelIDs(client *http.Client, url string) []string {
-	ids, err := FetchModelIDsErr(client, url)
-	if err != nil {
-		return nil
-	}
-	return ids
-}
-
-// FetchModelIDsErr is FetchModelIDs with the failure mode preserved. A non-nil
-// error means the server gave no usable answer (refused connection, timeout,
-// non-2xx, undecodable body), so an empty id list must not be read as "nothing
-// is serving". A nil error with zero ids means the server answered and is
-// serving nothing.
+// read through FetchLoadedModelIDsKeyed instead.
 func FetchModelIDsErr(client *http.Client, url string) ([]string, error) {
 	return FetchModelIDsKeyed(client, url, "")
 }

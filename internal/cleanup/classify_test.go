@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/dirtsnap"
 )
 
@@ -889,7 +890,7 @@ func TestFactsOnlyRowsArePendingAndNeverProven(t *testing.T) {
 	f.Squash("topic")
 	wt := f.Worktree("wt2")
 	common := gitIn(t, f.Dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	holderClaim(t, common, wt, "wt2", "codex")
+	claimtest.HolderClaim(t, common, wt, "wt2", "codex")
 
 	s, err := GatherFacts(Git{Dir: f.Dir}, GatherInputs{CWD: f.Dir, OwnRepo: "o/r", Parallel: 2})
 	if err != nil {

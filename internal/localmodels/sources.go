@@ -57,19 +57,6 @@ func ollamaModels(ctx context.Context, client *http.Client, url string) ([]Ollam
 	return models, nil
 }
 
-// ollamaModelNames is ollamaModels' names alone.
-func ollamaModelNames(ctx context.Context, client *http.Client, url string) ([]string, error) {
-	models, err := ollamaModels(ctx, client, url)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, len(models))
-	for i, m := range models {
-		names[i] = m.Name
-	}
-	return names, nil
-}
-
 // OllamaLoaded returns the local models ollama has loaded right now (its
 // /api/ps), each with the bytes it holds in memory, with the same parsing
 // inventory uses. An error means the daemon gave no usable answer, so an empty
@@ -108,7 +95,7 @@ func scanModelDirs(dir string) ([]string, error) {
 	return names, nil
 }
 
-// scanOmlxModels lists the models in omlx's model directory under the ids
+// scanOmlxModelPaths lists the models in omlx's model directory under the ids
 // omlx serves them by, following omlx's own discovery (omlx 0.7.0,
 // model_discovery.py discover_models). omlx looks two levels deep. For each
 // subdirectory of dir (as scanModelDirs lists them: symlinks to directories
@@ -137,15 +124,11 @@ func scanModelDirs(dir string) ([]string, error) {
 // The names are sorted. They must equal the ids of omlx's /v1/models/status,
 // since Pool.Find, matchArtifact and the load and unload requests match on
 // them.
-func scanOmlxModels(dir string) ([]string, error) {
-	names, _, err := scanOmlxModelPaths(dir)
-	return names, err
-}
-
-// scanOmlxModelPaths is scanOmlxModels plus where each model is: paths maps
-// a listed name to its directory. A name found in more than one directory is
-// listed once and has no path: the leaf name does not say which directory is
-// this model's, and a guess could name another organization's weights.
+//
+// paths maps a listed name to its directory. A name found in more than one
+// directory is listed once and has no path: the leaf name does not say which
+// directory is this model's, and a guess could name another organization's
+// weights.
 func scanOmlxModelPaths(dir string) (names []string, paths map[string]string, err error) {
 	tops, err := scanModelDirs(dir)
 	if err != nil {

@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/ohanaverse/wt/internal/agentcaps"
@@ -58,44 +57,28 @@ func profileCmd(h *host) *cobra.Command {
 // homePath is path, or a refusal when there is no config home to hold it.
 func homePath(path string) (string, error) {
 	if path == "" {
-		return "", errors.New("there is no config home (HOME and XDG_CONFIG_HOME are unset); " + profileStill)
+		return "", fmt.Errorf("%w; %s", profileadmin.ErrNoHome, profileStill)
 	}
 	return path, nil
 }
 
-// applyHostEdit runs edit on path through slotedit.Apply, refusing when the
-// file's mtime is no longer mtime, and prints the backup path (or
-// "created PATH"). It returns the backup path.
-func applyHostEdit(w io.Writer, path string, mtime time.Time, edit func([]byte) ([]byte, error), o slotedit.Options) (string, error) {
-	o.ExpectMTime = mtime
-	backup, err := slotedit.Apply(path, edit, o)
+// applyHostEdit runs save, a guarded write of path (profileadmin.SaveAuto or
+// SaveSlots), words its refusals and prints the backup path (or "created
+// PATH").
+func applyHostEdit(w io.Writer, path string, save func() (string, error)) error {
+	backup, err := save()
 	if errors.Is(err, slotedit.ErrChanged) {
-		return "", fmt.Errorf("%s changed while this command ran (another edit, or the Profiles tab); %s: run the command again", path, profileStill)
+		return fmt.Errorf("%s changed while this command ran (another edit, or the Profiles tab); %s: run the command again", path, profileStill)
 	}
 	if err != nil {
-		return "", fmt.Errorf("%w; %s", err, profileStill)
+		return fmt.Errorf("%w; %s", err, profileStill)
 	}
 	if backup == "" {
 		fmt.Fprintf(w, "created %s\n", path)
 	} else {
 		fmt.Fprintf(w, "backup: %s\n", backup)
 	}
-	return backup, nil
-}
-
-// matchValue is an automatic profile's match condition as `wt profile list`
-// shows it.
-func matchValue(p profiles.Profile) string {
-	switch p.Match {
-	case "location":
-		return "location=" + p.Location
-	case "provider":
-		return "provider=" + p.Provider
-	case "model":
-		return "model=" + p.Model
-	default:
-		return fmt.Sprintf("match=%q (invalid)", p.Match)
-	}
+	return nil
 }
 
 // writeAutoList prints the automatic-profile section of `profile list` from
@@ -113,7 +96,7 @@ func writeAutoList(w io.Writer, text string) error {
 		return nil
 	}
 	for _, p := range store.Profiles {
-		fmt.Fprintf(w, "  %s: match=%s %s\n", cli.VisibleID(p.Agent), cli.VisibleID(p.Match), cli.VisibleID(matchValue(p)))
+		fmt.Fprintf(w, "  %s: match=%s %s\n", cli.VisibleID(p.Agent), cli.VisibleID(p.Match), cli.VisibleID(p.MatchText()))
 	}
 	if verr := profiles.Validate(store, agentcaps.ProfileMechanisms, agentcaps.RequiredMechanism); verr != nil {
 		fmt.Fprintf(w, "  warning: failed validation, so sessions apply no automatic profile: %s\n", cli.VisibleID(verr.Error()))
@@ -211,9 +194,11 @@ func profileToggleCmd(use string, on bool) *cobra.Command {
 				return err
 			}
 			out := cmd.OutOrStdout()
-			if _, err := applyHostEdit(out, path, mtime, func(src []byte) ([]byte, error) {
-				return slotedit.SetEnabled(src, on)
-			}, slotedit.Options{Auto: true, CheckAuto: profileadmin.CheckAuto}); err != nil {
+			if err := applyHostEdit(out, path, func() (string, error) {
+				return profileadmin.SaveAuto(path, mtime, func(src []byte) ([]byte, error) {
+					return slotedit.SetEnabled(src, on)
+				})
+			}); err != nil {
 				return err
 			}
 			fmt.Fprintf(out, "profiles: %s\n", use)
@@ -261,7 +246,9 @@ func runHostSlotEdit(w io.Writer, edit func([]byte) ([]byte, error), o slotedit.
 	if err != nil {
 		return err
 	}
-	if _, err := applyHostEdit(w, path, mtime, edit, o); err != nil {
+	if err := applyHostEdit(w, path, func() (string, error) {
+		return profileadmin.SaveSlots(path, mtime, edit, o)
+	}); err != nil {
 		return err
 	}
 	return writeHostSlotList(w)
@@ -417,15 +404,11 @@ func runHostRepoint(w io.Writer, h *host, from, to string, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	mtime, err := profileadmin.MTime(path)
+	file, err := profileadmin.Read(path)
 	if err != nil {
 		return err
 	}
-	src, rerr := os.ReadFile(path)
-	if rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
-		return rerr
-	}
-	_, changed, err := slotedit.Repoint(src, from, to)
+	_, changed, err := slotedit.Repoint([]byte(file.Text), from, to)
 	if err != nil {
 		return err
 	}
@@ -449,11 +432,13 @@ func runHostRepoint(w io.Writer, h *host, from, to string, dryRun bool) error {
 		return nil
 	}
 	var done []string
-	if _, err := applyHostEdit(w, path, mtime, func(b []byte) ([]byte, error) {
-		out, names, err := slotedit.Repoint(b, from, to)
-		done = names
-		return out, err
-	}, profileadmin.SlotRemoveOptions()); err != nil {
+	if err := applyHostEdit(w, path, func() (string, error) {
+		return profileadmin.SaveSlots(path, file.MTime, func(b []byte) ([]byte, error) {
+			out, names, err := slotedit.Repoint(b, from, to)
+			done = names
+			return out, err
+		}, profileadmin.SlotRemoveOptions())
+	}); err != nil {
 		return err
 	}
 	fmt.Fprintf(w, "repointed %s -> %s in: %s\n", cli.VisibleID(from), cli.VisibleID(to), strings.Join(done, ", "))
@@ -529,12 +514,8 @@ func (h *host) runProfileImport(w io.Writer, from string, dryRun, yes, force boo
 		return nil
 	}
 	if !yes {
-		ok, err := h.confirmProfileImport(fmt.Sprintf("Copy %d profile file(s) into the wt-model home?", len(plan)))
-		if err != nil {
-			return cli.NoTerminalRefusal(err, "--yes", importStill)
-		}
-		if !ok {
-			return cli.Declined(importStill)
+		if err := approve(h.confirmProfileImport, fmt.Sprintf("Copy %d profile file(s) into the wt-model home?", len(plan)), "--yes", importStill); err != nil {
+			return err
 		}
 	}
 	for i, f := range plan {
@@ -566,7 +547,7 @@ func planImport(dir string, force bool) ([]importFile, error) {
 	var plan []importFile
 	for _, p := range pairs {
 		if p.dst == "" {
-			return nil, errors.New("there is no config home (HOME and XDG_CONFIG_HOME are unset); " + importStill)
+			return nil, fmt.Errorf("%w; %s", profileadmin.ErrNoHome, importStill)
 		}
 		src := filepath.Join(dir, p.name)
 		st, err := os.Stat(src)

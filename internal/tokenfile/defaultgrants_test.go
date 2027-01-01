@@ -153,7 +153,7 @@ func TestWriterKeepsDefaultTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("add")
-	if _, err := Rotate(dir, "a", tok("b"), now); err != nil {
+	if _, err := Rotate(dir, "a", tok("b")); err != nil {
 		t.Fatal(err)
 	}
 	check("rotate")
@@ -223,7 +223,7 @@ func TestWriterRefusesWhenIndexUnreadableAtRewrite(t *testing.T) {
 			case "revoke":
 				_, err = revoke(dir, "peer", hk)
 			case "rotate":
-				_, err = rotate(dir, "peer", tok("r"), now, hk)
+				_, err = rotate(dir, "peer", tok("r"), hk)
 			}
 			if err == nil {
 				t.Fatalf("%s went on with an index it could not re-read", op)

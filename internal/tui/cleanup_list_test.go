@@ -17,6 +17,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/removal"
 	"github.com/ohanaverse/wt/internal/rootmove"
@@ -1706,27 +1707,6 @@ func TestPickerHeaderShowsRootDrift(t *testing.T) {
 	}
 }
 
-// procStart returns pid's start time in epoch seconds — what a claim records
-// (docs/contracts/session-claims.md: equal to the real start within 5 s). A
-// fixture "other session" must read live under that rule, so the claim names
-// a real child's real start time, read from ps's lstart in the local zone,
-// never a manufactured timestamp. (Shape: cmd/wt-session's launch_test.go and
-// internal/cleanup's snapshot_test.go.)
-func procStart(t *testing.T, pid int) int64 {
-	t.Helper()
-	cmd := exec.Command("ps", "-o", "lstart=", "-p", fmt.Sprint(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month names for the parse
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ps lstart for %d: %v", pid, err)
-	}
-	start, err := time.ParseInLocation(time.ANSIC, strings.TrimSpace(string(out)), time.Local)
-	if err != nil {
-		t.Fatalf("parse lstart %q: %v", out, err)
-	}
-	return start.Unix()
-}
-
 // staleClaim claims path under repo's wt-sessions for a real child process
 // through sessionclaim.Hold, then kills AND reaps the child: the claim file
 // left behind is exactly what the claim contract's liveness rule calls stale
@@ -1742,7 +1722,7 @@ func staleClaim(t *testing.T, repo, path, branch, agent string) (sessionclaim.Cl
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	c := sessionclaim.Claim{PID: child.Process.Pid, Started: procStart(t, child.Process.Pid), Path: path, Branch: branch, Agent: agent}
+	c := sessionclaim.Claim{PID: child.Process.Pid, Started: claimtest.ProcStart(t, child.Process.Pid), Path: path, Branch: branch, Agent: agent}
 	common := rmGit(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	release, err := sessionclaim.Hold(common, c)
 	if err != nil {

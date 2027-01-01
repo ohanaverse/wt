@@ -3,8 +3,8 @@ package cleanup
 import (
 	"errors"
 	"fmt"
-	"strings"
-	"unicode"
+
+	"github.com/ohanaverse/wt/internal/modelapi"
 )
 
 // noPRLookupDetail is the detail of a PR-lookup reason when the lookup left
@@ -46,6 +46,16 @@ func OneLine(s string) string { return gitErrText(s) }
 // output stays capped through OneLine where it is quoted.
 func Flatten(s string) string { return flat(s) }
 
+// OneLines is ss as one sanitised line each (OneLine, which leaves text that
+// already is one unchanged), never nil.
+func OneLines(ss []string) []string {
+	out := make([]string, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, OneLine(s))
+	}
+	return out
+}
+
 // gitError is a gitFailure: its text is already one sanitised line with
 // only git's stderr capped, so it is never cut again.
 type gitError struct{ msg string }
@@ -64,29 +74,10 @@ func gitDetail(err error) string {
 	return gitErrText(err.Error())
 }
 
-// printable is s with a tab, newline or carriage return turned into a space
-// and every other control rune (C0, C1, ESC, BEL) and bidi control (U+202A–
-// U+202E, U+2066–U+2069, U+200E/U+200F, U+061C) dropped. Tool stderr shown
-// on the header must not drive the terminal (retitle it, recolour it,
-// reorder the line). It mirrors tui's printable; tui imports this package,
-// so it cannot be shared.
-func printable(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '\t' || r == '\n' || r == '\r' {
-			return ' '
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
-			return -1
-		}
-		return r
-	}, s)
-}
-
-// flat is s made printable with its whitespace runs collapsed to single
-// spaces: every line of s joined into one.
-func flat(s string) string {
-	return strings.Join(strings.Fields(printable(s)), " ")
-}
+// flat is s as one printable line (modelapi.CleanLine): every line of s
+// joined into one. Tool stderr shown on a header must not drive the terminal
+// (retitle it, recolour it, reorder the line).
+func flat(s string) string { return modelapi.CleanLine(s) }
 
 // capRunes cuts s to max runes, ending in "…" when it was longer.
 func capRunes(s string, max int) string {

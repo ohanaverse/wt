@@ -143,11 +143,7 @@ func costOf(t *tomlw.Table) *Cost {
 	return c
 }
 
-func str(t *tomlw.Table, key string) string {
-	v, _ := t.Get(key)
-	s, _ := v.(string)
-	return s
-}
+func str(t *tomlw.Table, key string) string { return t.GetString(key) }
 
 // number reads a price: a TOML integer or float. Anything else is no price.
 func number(t *tomlw.Table, key string) *float64 {

@@ -6,10 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
 const root = "/repo"
@@ -53,14 +50,29 @@ func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 func self() Claim { return Claim{PID: 900, Started: 5000, Path: root, Branch: "main", Agent: "pi"} }
 
-// TestJoinNoOthersWritesClaim checks a launch with no other claim writes its own
-// file without asking, so an unshared root costs the user no prompt.
-func TestJoinNoOthersWritesClaim(t *testing.T) {
+// claim reads the other live sessions on c's path and then claims it, the two
+// steps a launch takes.
+func claim(t *testing.T, procs Procs, dir string, c Claim) (release func(), others []Claim) {
+	t.Helper()
+	others, err := procs.Others(dir, c)
+	if err != nil {
+		t.Fatalf("Others: %v", err)
+	}
+	release, err = procs.Hold(dir, c)
+	if err != nil {
+		t.Fatalf("Hold: %v", err)
+	}
+	return release, others
+}
+
+// TestNoOthersWritesClaim checks a launch with no other claim sees no other
+// session and writes its own file, so an unshared root draws no warning.
+func TestNoOthersWritesClaim(t *testing.T) {
 	procs := fakeProcs(t, nil)
 	dir := t.TempDir()
-	rel, others, err := procs.Join(dir, self(), func([]Claim) bool { t.Fatal("ask called"); return true })
-	if err != nil || len(others) != 0 {
-		t.Fatalf("err=%v others=%v", err, others)
+	rel, others := claim(t, procs, dir, self())
+	if len(others) != 0 {
+		t.Fatalf("others=%v", others)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "wt-sessions", "900"))
 	if err != nil {
@@ -72,50 +84,15 @@ func TestJoinNoOthersWritesClaim(t *testing.T) {
 	rel()
 }
 
-// TestJoinLiveOtherCallsAsk checks a live claim for the same path is reported
-// and passed to ask, which is the whole point of the warning.
-func TestJoinLiveOtherCallsAsk(t *testing.T) {
-	procs := fakeProcs(t, map[int]int64{100: 1000})
-	dir := t.TempDir()
-	claimFile(t, dir, 100, body(100, 1000, root))
-	var asked []Claim
-	_, others, err := procs.Join(dir, self(), func(o []Claim) bool { asked = o; return true })
-	if err != nil || len(others) != 1 || len(asked) != 1 || asked[0].PID != 100 || asked[0].Agent != "claude" || asked[0].Branch != "main" {
-		t.Fatalf("err=%v others=%v asked=%v", err, others, asked)
-	}
-	if !exists(filepath.Join(dir, "wt-sessions", "900")) {
-		t.Fatal("continue must write the claim")
-	}
-}
-
-// TestJoinAskFalseWritesNothing checks declining leaves no claim, so a quit or
-// new-worktree choice never marks the root as held.
-func TestJoinAskFalseWritesNothing(t *testing.T) {
-	procs := fakeProcs(t, map[int]int64{100: 1000})
-	dir := t.TempDir()
-	claimFile(t, dir, 100, body(100, 1000, root))
-	rel, _, err := procs.Join(dir, self(), func([]Claim) bool { return false })
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel()
-	if exists(filepath.Join(dir, "wt-sessions", "900")) {
-		t.Fatal("claim written despite ask=false")
-	}
-	if !exists(filepath.Join(dir, "wt-sessions", "100")) {
-		t.Fatal("release removed another session's claim")
-	}
-}
-
 // TestStaleDeadPidDeleted checks a claim whose pid is gone is deleted and not
 // reported, so a killed wt never blocks the root.
 func TestStaleDeadPidDeleted(t *testing.T) {
 	procs := fakeProcs(t, nil)
 	dir := t.TempDir()
 	p := claimFile(t, dir, 100, body(100, 1000, root))
-	_, others, err := procs.Join(dir, self(), func([]Claim) bool { return true })
-	if err != nil || len(others) != 0 || exists(p) {
-		t.Fatalf("err=%v others=%v exists=%v", err, others, exists(p))
+	_, others := claim(t, procs, dir, self())
+	if len(others) != 0 || exists(p) {
+		t.Fatalf("others=%v exists=%v", others, exists(p))
 	}
 }
 
@@ -125,7 +102,7 @@ func TestReusedPidIsStale(t *testing.T) {
 	procs := fakeProcs(t, map[int]int64{100: 1100})
 	dir := t.TempDir()
 	p := claimFile(t, dir, 100, body(100, 1000, root))
-	_, others, _ := procs.Join(dir, self(), func([]Claim) bool { return true })
+	_, others := claim(t, procs, dir, self())
 	if len(others) != 0 || exists(p) {
 		t.Fatalf("others=%v exists=%v", others, exists(p))
 	}
@@ -141,7 +118,7 @@ func TestStartedWithinFiveSecondsIsLive(t *testing.T) {
 		procs := fakeProcs(t, map[int]int64{100: tc.real})
 		dir := t.TempDir()
 		claimFile(t, dir, 100, body(100, 1000, root))
-		_, others, _ := procs.Join(dir, self(), func([]Claim) bool { return true })
+		_, others := claim(t, procs, dir, self())
 		if (len(others) == 1) != tc.live {
 			t.Errorf("real=%d: live=%v, want %v", tc.real, len(others) == 1, tc.live)
 		}
@@ -159,9 +136,9 @@ func TestMalformedAndMissingKeysStale(t *testing.T) {
 		claimFile(t, dir, 103, "pid=103\npath=/repo\n"),
 		claimFile(t, dir, 104, "pid=104\nstarted=1000\n"),
 	}
-	_, others, err := procs.Join(dir, self(), func([]Claim) bool { return true })
-	if err != nil || len(others) != 0 {
-		t.Fatalf("err=%v others=%v", err, others)
+	_, others := claim(t, procs, dir, self())
+	if len(others) != 0 {
+		t.Fatalf("others=%v", others)
 	}
 	for _, p := range ps {
 		if exists(p) {
@@ -176,7 +153,7 @@ func TestUnknownKeyIgnored(t *testing.T) {
 	procs := fakeProcs(t, map[int]int64{100: 1000})
 	dir := t.TempDir()
 	claimFile(t, dir, 100, body(100, 1000, root)+"future=thing\n")
-	_, others, _ := procs.Join(dir, self(), func([]Claim) bool { return true })
+	_, others := claim(t, procs, dir, self())
 	if len(others) != 1 {
 		t.Fatalf("others=%v", others)
 	}
@@ -187,10 +164,7 @@ func TestUnknownKeyIgnored(t *testing.T) {
 func TestReleaseRemovesClaim(t *testing.T) {
 	procs := fakeProcs(t, nil)
 	dir := t.TempDir()
-	rel, _, err := procs.Join(dir, self(), func([]Claim) bool { return true })
-	if err != nil {
-		t.Fatal(err)
-	}
+	rel, _ := claim(t, procs, dir, self())
 	p := filepath.Join(dir, "wt-sessions", "900")
 	if !exists(p) {
 		t.Fatal("claim missing")
@@ -198,71 +172,6 @@ func TestReleaseRemovesClaim(t *testing.T) {
 	rel()
 	if exists(p) {
 		t.Fatal("claim survived release")
-	}
-}
-
-// TestConcurrentJoinOnlyOneSeesEmpty checks the lock: two simultaneous launches
-// cannot both see an empty directory, so exactly one is asked.
-func TestConcurrentJoinOnlyOneSeesEmpty(t *testing.T) {
-	// Both claims are "alive" with matching start times.
-	procs := fakeProcs(t, map[int]int64{900: 5000, 901: 5000})
-	dir := t.TempDir()
-	var asks int32
-	var wg sync.WaitGroup
-	for _, pid := range []int{900, 901} {
-		wg.Add(1)
-		go func(pid int) {
-			defer wg.Done()
-			c := Claim{PID: pid, Started: 5000, Path: root, Branch: "main", Agent: "pi"}
-			if _, _, err := procs.Join(dir, c, func([]Claim) bool { atomic.AddInt32(&asks, 1); return true }); err != nil {
-				t.Error(err)
-			}
-		}(pid)
-	}
-	wg.Wait()
-	if asks != 1 {
-		t.Fatalf("ask calls = %d, want 1", asks)
-	}
-}
-
-// TestConcurrentJoinDoesNotWaitOnAnotherAsk checks the lock is not held while
-// ask runs: a launch whose question waits on the person must not block another
-// launch of the same root, and once the waiting one continues it is claimed.
-func TestConcurrentJoinDoesNotWaitOnAnotherAsk(t *testing.T) {
-	procs := fakeProcs(t, map[int]int64{100: 1000, 900: 5000, 901: 5000})
-	dir := t.TempDir()
-	claimFile(t, dir, 100, body(100, 1000, root))
-	asking, answer := make(chan struct{}), make(chan bool)
-	firstDone := make(chan error, 1)
-	go func() {
-		_, _, err := procs.Join(dir, self(), func([]Claim) bool { close(asking); return <-answer })
-		firstDone <- err
-	}()
-	<-asking
-	second := make(chan error, 1)
-	go func() {
-		c := Claim{PID: 901, Started: 5000, Path: root, Branch: "main", Agent: "pi"}
-		_, _, err := procs.Join(dir, c, func([]Claim) bool { return false })
-		second <- err
-	}()
-	select {
-	case err := <-second:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		answer <- false
-		t.Fatal("a second Join waited on the first one's ask")
-	}
-	answer <- true
-	if err := <-firstDone; err != nil {
-		t.Fatal(err)
-	}
-	if !exists(filepath.Join(dir, "wt-sessions", "900")) {
-		t.Fatal("continuing after the unlocked ask wrote no claim")
-	}
-	if exists(filepath.Join(dir, "wt-sessions", "901")) {
-		t.Fatal("the declined Join wrote a claim")
 	}
 }
 
@@ -282,12 +191,13 @@ func TestAncestorClaimIgnoredAndKept(t *testing.T) {
 	if err != nil || len(others) != 0 {
 		t.Fatalf("Others: err=%v others=%v; want none", err, others)
 	}
-	_, others, err = Join(dir, self(), func([]Claim) bool { t.Error("ask called"); return true })
-	if err != nil || len(others) != 0 {
-		t.Fatalf("Join: err=%v others=%v; want none", err, others)
+	rel, err := Hold(dir, self())
+	if err != nil {
+		t.Fatalf("Hold: %v", err)
 	}
+	defer rel()
 	if !exists(p) {
-		t.Fatal("Join deleted the parent's claim")
+		t.Fatal("Hold deleted the parent's claim")
 	}
 
 	child := exec.Command("sleep", "60")
@@ -307,37 +217,19 @@ func TestAncestorClaimIgnoredAndKept(t *testing.T) {
 
 // TestStartTimeErrorNeitherPrunesNorCounts checks a running pid whose start
 // time ps cannot read is left alone: deleting it could drop a live session's
-// claim, and counting it would ask about a session nobody can describe.
+// claim, and counting it would warn about a session nobody can describe.
 func TestStartTimeErrorNeitherPrunesNorCounts(t *testing.T) {
 	procs := fakeProcs(t, map[int]int64{100: 1000})
 	procs.StartTime = func(int) (int64, error) { return 0, fmt.Errorf("ps failed") }
 	dir := t.TempDir()
 	p := claimFile(t, dir, 100, body(100, 1000, root))
-	_, others, err := procs.Join(dir, self(), func([]Claim) bool { t.Error("ask called"); return true })
-	if err != nil || len(others) != 0 {
-		t.Fatalf("err=%v others=%v; want none", err, others)
+	_, others := claim(t, procs, dir, self())
+	if len(others) != 0 {
+		t.Fatalf("others=%v; want none", others)
 	}
 	if !exists(p) {
 		t.Fatal("a ps failure deleted a live session's claim")
 	}
-}
-
-// TestUnwritableDirReturnsErrorNotPanic checks a commonDir that cannot hold
-// wt-sessions yields an error the caller can downgrade to a warning.
-func TestUnwritableDirReturnsErrorNotPanic(t *testing.T) {
-	procs := fakeProcs(t, nil)
-	f := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(f, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rel, _, err := procs.Join(f, self(), func([]Claim) bool { return true })
-	if err == nil {
-		t.Fatal("want error")
-	}
-	if rel == nil {
-		t.Fatal("release must be non-nil even on error")
-	}
-	rel()
 }
 
 // TestStartTimeParsesEtime checks the etime parser and a real-process
@@ -355,27 +247,6 @@ func TestStartTimeParsesEtime(t *testing.T) {
 	}
 	if _, err := Self(root, "main", "pi"); err != nil {
 		t.Fatalf("Self on a real process: %v", err)
-	}
-}
-
-// TestReleaseAfterContinueRemovesClaim checks the release Join returns after
-// the person continued past another session removes the claim written in the
-// second lock, so a continued root launch does not leave a stale claim behind.
-func TestReleaseAfterContinueRemovesClaim(t *testing.T) {
-	procs := fakeProcs(t, map[int]int64{100: 1000})
-	dir := t.TempDir()
-	claimFile(t, dir, 100, body(100, 1000, root))
-	rel, _, err := procs.Join(dir, self(), func([]Claim) bool { return true })
-	if err != nil {
-		t.Fatal(err)
-	}
-	mine := filepath.Join(dir, "wt-sessions", "900")
-	if !exists(mine) {
-		t.Fatal("continue must write the claim")
-	}
-	rel()
-	if exists(mine) {
-		t.Fatal("claim survived release after continue")
 	}
 }
 

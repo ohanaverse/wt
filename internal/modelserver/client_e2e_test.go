@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/modelclient"
 )
@@ -80,20 +79,5 @@ func TestClientAgainstTheRealServer(t *testing.T) {
 	}
 	if d := time.Until(c.Now()); d > time.Minute || d < -time.Minute {
 		t.Errorf("Now() is %v from local", d)
-	}
-}
-
-// TestCleanAgreesWithCleanupFlatten keeps modelclient's own copy of the
-// one-line rule equal to cleanup.Flatten, which it cannot import: the two
-// must not drift, or a server string would read differently from a git one.
-func TestCleanAgreesWithCleanupFlatten(t *testing.T) {
-	corpus := []string{
-		"", "plain", "a\nb", "a\r\n\tb", "x\x1b[31mred\x07", "\x1b]0;title\x07", "‮evil‬",
-		"⁦a⁩‎‏؜", "c1\u0085\u009bctl", "  lots   of space  ", "emoji 🙂\ttab", "nul\x00byte", " line sep",
-	}
-	for _, s := range corpus {
-		if got, want := modelclient.CleanForTest(s), cleanup.Flatten(s); got != want {
-			t.Errorf("clean(%q) = %q, Flatten = %q", s, got, want)
-		}
 	}
 }

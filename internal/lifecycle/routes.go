@@ -314,8 +314,6 @@ func applyAndReport(ctx context.Context, cfg *config.Config, ch litellm.Change, 
 	res, err := applyRoutes(cfg, ch, litellm.Options{
 		// The restart is always deferred here: the caller decides whether to
 		// restart, and runs that restart asynchronously, below.
-		// ForceRestart is deliberately not passed — ApplyChange restarts on it even
-		// with NoRestart set, which would put the bounce back on this path.
 		NoRestart: true,
 		// The caller's ctx bounds the config.yaml lock wait too, so a
 		// contended lock cannot outlive a caller that set a deadline.

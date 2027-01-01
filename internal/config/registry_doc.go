@@ -146,9 +146,7 @@ func (d *RegistryDoc) setRows(key string, rows []*tomlw.Table) {
 }
 
 func rowID(row *tomlw.Table) string {
-	v, _ := row.Get("id")
-	id, _ := v.(string)
-	return id
+	return row.GetString("id")
 }
 
 func findRow(rows []*tomlw.Table, id string) int {
@@ -689,9 +687,7 @@ func (d *RegistryDoc) SetAliasContextWindow(id string, n int) error {
 
 // rowRedirect is an alias table's redirect_to, "" when it has none.
 func rowRedirect(row *tomlw.Table) string {
-	v, _ := row.Get("redirect_to")
-	s, _ := v.(string)
-	return s
+	return row.GetString("redirect_to")
 }
 
 // AliasRedirectTo is the redirect_to of the alias id, "" when the alias has

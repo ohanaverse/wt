@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ohanaverse/wt/internal/identity"
+	"github.com/ohanaverse/wt/internal/jsonshape"
 )
 
 // identityListFixture is `wt-model identity list --json`'s contract fixture
@@ -99,7 +100,7 @@ func TestIdentityListJSONMatchesFixture(t *testing.T) {
 	if out != string(want) {
 		t.Fatalf("identity list --json =\n%s\nwant the fixture\n%s", out, want)
 	}
-	checkJSONShape(t, "identity-list", want, reflect.TypeFor[identityListJSON]())
+	jsonshape.Check(t, "identity-list", want, reflect.TypeFor[identityListJSON]())
 	if keys := jsonKeySet(t, want); !reflect.DeepEqual(keys, []string{"catalog_version", "identities", "notes", "overlay", "schema"}) {
 		t.Errorf("top-level keys %v", keys)
 	}
@@ -145,7 +146,7 @@ func TestIdentitySuggestJSONMatchesFixture(t *testing.T) {
 	if out != string(want) {
 		t.Fatalf("identity suggest --json =\n%s\nwant the fixture\n%s", out, want)
 	}
-	checkJSONShape(t, "identity-suggest", want, reflect.TypeFor[identitySuggestJSON]())
+	jsonshape.Check(t, "identity-suggest", want, reflect.TypeFor[identitySuggestJSON]())
 	if keys := jsonKeySet(t, want); !reflect.DeepEqual(keys, []string{"notes", "schema", "suggestions"}) {
 		t.Errorf("top-level keys %v", keys)
 	}

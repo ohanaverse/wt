@@ -1,7 +1,6 @@
 package litellm
 
 import (
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -102,7 +101,7 @@ func realLoadProxyEnv() ProxyEnv {
 		return ambient
 	}
 	path := ProxyPlistPath()
-	data, err := os.ReadFile(path)
+	data, err := readXMLPlist(path)
 	if err != nil {
 		return ambient
 	}
@@ -110,7 +109,7 @@ func realLoadProxyEnv() ProxyEnv {
 	if err != nil {
 		return ambient
 	}
-	info, err := ReadProxyPlist(path)
+	info, err := parseProxyPlist(ProxyPlistInfo{Path: path}, data)
 	if err != nil {
 		return ambient
 	}
@@ -118,27 +117,18 @@ func realLoadProxyEnv() ProxyEnv {
 }
 
 // plistEnvironment returns the top-level EnvironmentVariables dict of an XML
-// property list (empty when the key is absent). A binary plist, or XML that
-// does not parse as <plist><dict>…, is an error. Only string values are kept;
-// launchd accepts nothing else there.
+// property list (empty when the key is absent). XML that does not parse as
+// <plist><dict>… is an error (a binary plist is refused before, by
+// readXMLPlist). Only string values are kept; launchd accepts nothing else
+// there.
 func plistEnvironment(data []byte) (map[string]string, error) {
-	if bytes.HasPrefix(data, []byte("bplist")) {
-		return nil, errors.New("binary property list")
-	}
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	// Find the root <dict>.
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return nil, fmt.Errorf("no root dict: %w", err)
-		}
-		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "dict" {
-			break
-		}
+	dec, err := plistRootDict(data)
+	if err != nil {
+		return nil, err
 	}
 	vars := map[string]string{}
 	found := false
-	err := eachDictEntry(dec, func(key string, value xml.StartElement) error {
+	err = eachDictEntry(dec, func(key string, value xml.StartElement) error {
 		if key != "EnvironmentVariables" || value.Name.Local != "dict" || found {
 			return dec.Skip()
 		}

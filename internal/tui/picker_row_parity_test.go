@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/themes"
 )
@@ -36,7 +37,8 @@ func divergentRoots(t *testing.T, dir string) (string, string) {
 // TestPickerRefreshDropsAStalePRTag pins #578's first half: the launch
 // picker's post-run rebuild applies the same stale-PR-tag rule its loads do
 // (dropStalePRTags), so a reused branch's rows do not shift after a removal.
-// The manage list's rebuild keeps its own behavior — its loads never dropped
+// The rule runs in the refresh command, off the update loop, because it runs
+// git. The manage list's rebuild keeps its own behavior — its loads never dropped
 // the tag.
 func TestPickerRefreshDropsAStalePRTag(t *testing.T) {
 	dir := t.TempDir()
@@ -48,9 +50,14 @@ func TestPickerRefreshDropsAStalePRTag(t *testing.T) {
 			Tip: tip, PRTag: &cleanup.PRInfo{State: "MERGED", HeadRefOid: head},
 		}}}
 		m := newRowList(rep, rowListOpts{Mode: mode, Theme: themes.Default, Now: time.Now()})
-		m.phase = cleanupPhaseRefreshing
+		m.phase = cleanupPhaseResults
 		m.run = &cleanupRun{}
-		next, _ := m.Update(cleanupRefreshMsg{report: rep})
+		m.rm.Refresh = func() (cleanup.Report, error) { return rep, nil }
+		m, cmd := m.resultsKey(tea.KeyMsg{Type: tea.KeyEnter})
+		if cmd == nil {
+			t.Fatal("the results screen's enter started no refresh")
+		}
+		next, _ := m.Update(cmd())
 		return next.(cleanupListModel).report.Rows[0].PRTag
 	}
 	if got := rebuild(modeLaunch); got != nil {

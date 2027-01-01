@@ -18,7 +18,7 @@ type omlxDirsCase struct {
 
 // TestScanOmlxModelsMatchesSharedFixture builds each tree in
 // docs/contracts/omlx-model-dirs.sample.json under a temp dir and checks that
-// scanOmlxModels lists the expected names. The fixture is read by this test;
+// scanOmlxModelPaths lists the expected names. The fixture is read by this test;
 // a regression here means wt lists a model omlx does not serve (or hides one
 // it does), and the picker offers a start that fails.
 func TestScanOmlxModelsMatchesSharedFixture(t *testing.T) {
@@ -53,7 +53,7 @@ func TestScanOmlxModelsMatchesSharedFixture(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := scanOmlxModels(filepath.Join(root, filepath.FromSlash(c.ModelDir)))
+			got, _, err := scanOmlxModelPaths(filepath.Join(root, filepath.FromSlash(c.ModelDir)))
 			if err != nil {
 				t.Fatalf("case %q: %v", c.Name, err)
 			}

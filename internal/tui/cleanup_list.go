@@ -1375,15 +1375,7 @@ func (m cleanupListModel) View() string {
 	end := min(len(l.lines), l.offset+l.listH)
 	view := l.top + strings.Join(l.lines[l.offset:end], "\n")
 	if l.hint {
-		var more []string
-		if l.offset > 0 {
-			more = append(more, "↑ more above")
-		}
-		if end < len(l.lines) {
-			more = append(more, "↓ more below")
-		}
-		dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-		view += "\n" + dim.Render(clip("  "+strings.Join(more, " · "), m.width))
+		view += "\n" + m.scrollHint(l.offset > 0, end < len(l.lines))
 	}
 	// Anchor the bottom block to the last terminal line: when the list shows
 	// fewer lines than its room (few rows), blank filler fills the gap

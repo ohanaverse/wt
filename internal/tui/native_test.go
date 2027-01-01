@@ -1,12 +1,12 @@
 package tui
 
 import (
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/list"
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/themes"
@@ -109,7 +109,7 @@ func TestPickerEnterOnAnAgentLaunchesNatively(t *testing.T) {
 }
 
 // TestPickerPinnedAgentLaunchesNatively is the same through the pinned-agent
-// entry (proceedWithPath with an initial agent).
+// entry (proceedFromSelectedPath with an initial agent).
 func TestPickerPinnedAgentLaunchesNatively(t *testing.T) {
 	m := nativeModelFor()
 	built := 0
@@ -120,7 +120,7 @@ func TestPickerPinnedAgentLaunchesNatively(t *testing.T) {
 	defer func(p func(string) bool) { installed = p }(installed)
 	installed = func(string) bool { return true }
 	m.initialAgent = "claude"
-	next, cmd := m.proceedWithPath()
+	next, cmd := m.proceedFromSelectedPath()
 	if cmd == nil || !next.committed || built != 1 {
 		t.Errorf("cmd nil %v, committed %v, built %d; want a committed native launch", cmd == nil, next.committed, built)
 	}

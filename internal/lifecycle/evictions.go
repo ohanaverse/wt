@@ -286,19 +286,15 @@ var unregisteredAnswering = localmodels.UnregisteredAnswering
 // (loadingServer). A pidfile wt cannot check makes the family unknown; one
 // that names nothing wt can verify is left out, as the stop picker leaves it.
 func (e *env) residents(cfg *config.Config, snap localmodels.Snapshot, family string, t Target) ([]Resident, []string) {
-	others, unknown := residentOthers(snap, family, t)
-	if !isRunning(snap, family, t) && !isLoading(snap, family, t) {
-		// A family with no registry footprint is never probed, so the snapshot
-		// cannot tell it is serving. Ask its server: one that answers is
-		// unknown (never empty), one that refuses holds nothing and stays quiet.
-		if extra := unregisteredAnswering(cfg, e.probeClient, snap, family); len(extra) > 0 {
-			unknown = append(unknown, extra...)
-			sort.Strings(unknown)
-		}
-	}
+	// The start is a no-op, or has already asked.
 	if isRunning(snap, family, t) || isLoading(snap, family, t) {
-		return others, unknown
+		return nil, nil
 	}
+	others, unknown := residentOthers(snap, family, t)
+	// A family with no registry footprint is never probed, so the snapshot
+	// cannot tell it is serving. Ask its server: one that answers is unknown
+	// (never empty), one that refuses holds nothing and stays quiet.
+	unknown = append(unknown, unregisteredAnswering(cfg, e.probeClient, snap, family)...)
 	for _, f := range provider.ProcessFamilies() {
 		if f == family || !snap.Down[f] {
 			continue
@@ -307,11 +303,11 @@ func (e *env) residents(cfg *config.Config, snap localmodels.Snapshot, family st
 		switch {
 		case l.Err != nil:
 			unknown = append(unknown, f)
-			sort.Strings(unknown)
 		case l.PID > 0:
 			others = append(others, Resident{Entry: loadingServerEntry(snap, f, id.model), Stoppable: true, PID: l.PID})
 		}
 	}
+	sort.Strings(unknown)
 	return others, unknown
 }
 

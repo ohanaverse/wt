@@ -75,15 +75,7 @@ func Collect(t Target) (warnings []Warning, info string) {
 		add(CodeRootDrift, t.RootDrift)
 	}
 	if len(t.Holders) > 0 {
-		n := now()
-		text := "in use by another session:"
-		for i, h := range t.Holders {
-			if i > 0 {
-				text += ";"
-			}
-			text += " " + sessionclaim.Describe(h, n)
-		}
-		add(CodeHeld, text)
+		add(CodeHeld, "in use by another session: "+sessionclaim.DescribeAll(t.Holders, now()))
 		if t.Dirty {
 			add(CodeDirtyHeld, "it has uncommitted changes and another session is using it")
 		}

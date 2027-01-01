@@ -828,12 +828,16 @@ func (m cleanupListModel) resultsKey(msg tea.KeyMsg) (cleanupListModel, tea.Cmd)
 		return m, tea.Quit
 	}
 	m.phase = cleanupPhaseRefreshing
-	return m, refreshCmd(m.rm.Refresh)
+	return m, refreshCmd(m.rm.Refresh, m.launch())
 }
 
 // refreshCmd re-reads the repository off the update loop; a panic is an
-// error.
-func refreshCmd(refresh func() (cleanup.Report, error)) tea.Cmd {
+// error. dropStale applies the launch picker's reused-branch tag rule to the
+// fresh report here, off the update loop, because it runs git: the picker's
+// loads apply it too (dropStalePRTags), so the rows do not shift after a
+// removal (#578). The manage list's loads never dropped the tag; its refresh
+// does not either.
+func refreshCmd(refresh func() (cleanup.Report, error), dropStale bool) tea.Cmd {
 	return func() (msg tea.Msg) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -841,6 +845,9 @@ func refreshCmd(refresh func() (cleanup.Report, error)) tea.Cmd {
 			}
 		}()
 		rep, err := refresh()
+		if err == nil && dropStale {
+			dropStalePRTags(cleanup.Git{Dir: rep.Repo}, rep.Rows)
+		}
 		return cleanupRefreshMsg{report: rep, err: err}
 	}
 }
@@ -859,14 +866,6 @@ func (m cleanupListModel) gotRefresh(msg cleanupRefreshMsg) (tea.Model, tea.Cmd)
 	// The post-run refresh rebuilds from its own full report: any fill
 	// dispatched before it is stale now.
 	m.fillGen++
-	if m.launch() {
-		// The launch picker's post-run rows come from the same builder as
-		// its loads: the reused-branch tag rule the loads apply
-		// (dropStalePRTags) runs on the rebuild's report too, so the rows
-		// do not shift after a removal (#578). The manage list's loads
-		// never dropped the tag; its rebuild does not either.
-		dropStalePRTags(cleanup.Git{Dir: msg.report.Repo}, msg.report.Rows)
-	}
 	o := m.opts
 	o.Theme, o.Now = m.theme, m.clock()
 	n := newRowList(msg.report, o)
@@ -1149,18 +1148,29 @@ func (m *cleanupListModel) lossLines(e confirmEntry) []string {
 	pv := e.pv
 	var out []string
 	add := func(s string) { out = append(out, wrapIndented(s, "      ", m.width)...) }
+	for _, l := range previewLines(pv, e.runnable() && !(pv.CanDeleteBranch && e.delBranch)) {
+		add(l)
+	}
+	return out
+}
+
+// previewLines are the engine's preview of what a removal costs, one unwrapped
+// line each: the losses, the processes running in the worktree, the warnings
+// and, with notes, the notes.
+func previewLines(pv removal.ItemPreview, notes bool) []string {
+	var out []string
 	for _, l := range pv.LossLines {
-		add("will lose: " + cleanup.OneLine(l))
+		out = append(out, "will lose: "+cleanup.OneLine(l))
 	}
 	for _, p := range pv.Procs {
-		add(fmt.Sprintf("running in it: pid %d %s", p.PID, cleanup.OneLine(p.Command)))
+		out = append(out, fmt.Sprintf("running in it: pid %d %s", p.PID, cleanup.OneLine(p.Command)))
 	}
 	for _, w := range pv.Warnings {
-		add("warning: " + cleanup.OneLine(w))
+		out = append(out, "warning: "+cleanup.OneLine(w))
 	}
-	if e.runnable() && !(pv.CanDeleteBranch && e.delBranch) {
+	if notes {
 		for _, n := range pv.Notes {
-			add("note: " + cleanup.OneLine(n))
+			out = append(out, "note: "+cleanup.OneLine(n))
 		}
 	}
 	return out
@@ -1472,21 +1482,26 @@ func (m *cleanupListModel) framed(top, body []string, offset int, foot []string)
 	return m.framedRoom(top, body, offset, m.bodyRoom(len(top)+len(foot), len(body)), foot)
 }
 
+// scrollHint is the dim line saying which way there is more to scroll to.
+func (m *cleanupListModel) scrollHint(above, below bool) string {
+	var more []string
+	if above {
+		more = append(more, "↑ more above")
+	}
+	if below {
+		more = append(more, "↓ more below")
+	}
+	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	return dim.Render(clip("  "+strings.Join(more, " · "), m.width))
+}
+
 // framedRoom is framed with the body's room given.
 func (m *cleanupListModel) framedRoom(top, body []string, offset, room int, foot []string) string {
 	end := min(len(body), offset+room)
 	lines := append([]string{}, top...)
 	lines = append(lines, body[offset:end]...)
 	if end-offset < len(body) {
-		var more []string
-		if offset > 0 {
-			more = append(more, "↑ more above")
-		}
-		if end < len(body) {
-			more = append(more, "↓ more below")
-		}
-		dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
-		lines = append(lines, dim.Render(clip("  "+strings.Join(more, " · "), m.width)))
+		lines = append(lines, m.scrollHint(offset > 0, end < len(body)))
 	}
 	lines = append(lines, foot...)
 	// A terminal too short for the title and the prompt together loses the

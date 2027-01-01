@@ -12,11 +12,11 @@ import (
 	"time"
 )
 
-// TestOllamaModelNames verifies decoding of ollama's tags/ps body and that
+// TestOllamaModels verifies decoding of ollama's tags/ps body and that
 // cloud entries (non-empty remote_host) are excluded — they are hosted at
 // ollama.com, not local models, and would otherwise show up as local
 // artifacts in the selector.
-func TestOllamaModelNames(t *testing.T) {
+func TestOllamaModels(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"models":[
 			{"name":"qwen3.8:27b-mlx"},
@@ -24,9 +24,13 @@ func TestOllamaModelNames(t *testing.T) {
 			{"name":"medgemma:27b","remote_host":""}]}`))
 	}))
 	defer srv.Close()
-	got, err := ollamaModelNames(context.Background(), &http.Client{Timeout: time.Second}, srv.URL)
+	models, err := ollamaModels(context.Background(), &http.Client{Timeout: time.Second}, srv.URL)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range models {
+		got = append(got, m.Name)
 	}
 	want := []string{"qwen3.8:27b-mlx", "medgemma:27b"}
 	if !reflect.DeepEqual(got, want) {
@@ -34,22 +38,22 @@ func TestOllamaModelNames(t *testing.T) {
 	}
 }
 
-// TestOllamaModelNamesErrors verifies a non-2xx status, bad JSON and an
+// TestOllamaModelsErrors verifies a non-2xx status, bad JSON and an
 // unreachable daemon are all errors, so the inventory can report the ollama
 // provider as unreachable instead of silently listing nothing.
-func TestOllamaModelNamesErrors(t *testing.T) {
+func TestOllamaModelsErrors(t *testing.T) {
 	client := &http.Client{Timeout: time.Second}
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "x", 500) }))
 	defer bad.Close()
-	if _, err := ollamaModelNames(context.Background(), client, bad.URL); err == nil {
+	if _, err := ollamaModels(context.Background(), client, bad.URL); err == nil {
 		t.Error("500: want error")
 	}
 	junk := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("nope")) }))
 	defer junk.Close()
-	if _, err := ollamaModelNames(context.Background(), client, junk.URL); err == nil {
+	if _, err := ollamaModels(context.Background(), client, junk.URL); err == nil {
 		t.Error("bad json: want error")
 	}
-	if _, err := ollamaModelNames(context.Background(), client, "http://127.0.0.1:1/"); err == nil {
+	if _, err := ollamaModels(context.Background(), client, "http://127.0.0.1:1/"); err == nil {
 		t.Error("unreachable: want error")
 	}
 }
@@ -144,7 +148,7 @@ func TestScanOmlxModelsFollowsOmlxsTwoLevelRule(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".DS_Store"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := scanOmlxModels(root)
+	got, _, err := scanOmlxModelPaths(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +156,7 @@ func TestScanOmlxModelsFollowsOmlxsTwoLevelRule(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if got, err := scanOmlxModels(filepath.Join(root, "missing")); got != nil || err != nil {
+	if got, _, err := scanOmlxModelPaths(filepath.Join(root, "missing")); got != nil || err != nil {
 		t.Errorf("missing dir = %v, %v; want nil, nil (a fresh install has no model dir yet)", got, err)
 	}
 }
@@ -169,12 +173,12 @@ func TestScanOmlxModelsSingleModelFallback(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "tokenizer"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	got, err := scanOmlxModels(root)
+	got, _, err := scanOmlxModelPaths(root)
 	if err != nil || !reflect.DeepEqual(got, []string{"Solo-4bit"}) {
 		t.Errorf("got %v, %v; want [Solo-4bit]", got, err)
 	}
 	mkOmlxModels(t, root, "Inner-4bit")
-	got, err = scanOmlxModels(root)
+	got, _, err = scanOmlxModelPaths(root)
 	if err != nil || !reflect.DeepEqual(got, []string{"Inner-4bit"}) {
 		t.Errorf("with a model inside: got %v, %v; want [Inner-4bit] only", got, err)
 	}

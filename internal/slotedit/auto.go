@@ -324,17 +324,8 @@ func AddAuto(src []byte, p AutoProfile) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	var b strings.Builder
-	b.Write(src)
-	if len(src) > 0 {
-		if !bytes.HasSuffix(src, []byte("\n")) {
-			b.WriteString("\n")
-		}
-		if !isBlank(lines[len(lines)-1]) {
-			b.WriteString("\n")
-		}
-	}
-	writeComment(&b, p.Comment)
+	b := startEntry(src, lines)
+	writeComment(b, p.Comment)
 	b.WriteString("[[profiles]]\n")
 	for _, f := range fields {
 		b.WriteString(f.key + " = " + f.val + "\n")
@@ -428,22 +419,11 @@ func SetAuto(src []byte, index int, patch AutoPatch) ([]byte, error) {
 		}
 	}
 
-	var b strings.Builder
-	for i, l := range lines {
-		if r, ok := replace[i]; ok {
-			l = r
-		}
-		if !drop[i] {
-			b.WriteString(l)
-		}
-		if i == last && len(inserted) > 0 {
-			if !drop[i] && !strings.HasSuffix(l, "\n") {
-				b.WriteString("\n")
-			}
-			b.WriteString(strings.Join(inserted, ""))
-		}
+	insert := map[int][]string{}
+	if len(inserted) > 0 {
+		insert[last] = inserted
 	}
-	return []byte(b.String()), nil
+	return applyLines(lines, replace, drop, insert), nil
 }
 
 // RemoveAuto deletes the entry at index the way Remove deletes a slot

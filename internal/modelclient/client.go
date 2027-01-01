@@ -16,12 +16,10 @@ import (
 
 const (
 	defaultRequestTimeout = modelping.DefaultTimeout
-	dialTimeout           = modelping.DialTimeout
 	endBound              = 3 * time.Second
 	gatewayWaitCap        = 3 * time.Minute
 	gatewayRetryDefault   = 5 * time.Second
 	maxResponse           = modelping.MaxResponse
-	serverName            = modelping.ServerName
 )
 
 // Client talks to the model server's control API. It is safe for concurrent

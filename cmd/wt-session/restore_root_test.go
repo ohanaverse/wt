@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/rootmove"
 	"github.com/ohanaverse/wt/internal/sessionclaim"
@@ -167,28 +168,12 @@ func liveClaim(t *testing.T, repo string) {
 	}
 }
 
-// holderClaim spawns a short-lived real process and claims the root of repo
-// for it under the repository's wt-sessions — a fixture "other session" that
-// reads live under the claim contract's liveness rule (real pid, real start
-// time via procStart, never a manufactured timestamp). The child and its
-// claim are cleaned up. (Shape: rootclaim's holdlaunch_test, cleanup's
-// snapshot_test, rescue's and rootmove's preflight_test.)
+// holderClaim claims the root of repo for another live session
+// (claimtest.HolderClaim), under the repository's common directory.
 func holderClaim(t *testing.T, repo, branch, agent string) sessionclaim.Claim {
 	t.Helper()
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	c := sessionclaim.Claim{PID: child.Process.Pid, Started: procStart(t, child.Process.Pid),
-		Path: cleanup.ResolvePath(repo), Branch: branch, Agent: agent}
 	common := cgit(t, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	release, err := sessionclaim.Hold(common, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	return c
+	return claimtest.HolderClaim(t, common, cleanup.ResolvePath(repo), branch, agent)
 }
 
 // rootState is sourceState for the root: its HEAD, index and .git/config

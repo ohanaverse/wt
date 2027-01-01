@@ -52,31 +52,30 @@ func TestOllamaNameMatches(t *testing.T) {
 }
 
 // TestFetchModelIDs verifies the /v1/models probe returns served ids on 2xx
-// and nil on every failure (bad status, bad JSON, unreachable) — nil must
-// read as "nothing serving", never as an error a caller could mistake for
-// "unknown".
+// and an error on every failure (bad status, bad JSON, unreachable), so that a
+// caller never reads "could not ask" as "nothing is serving".
 func TestFetchModelIDs(t *testing.T) {
 	ok := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"a"},{"id":""},{"id":"b"}]}`))
 	}))
 	defer ok.Close()
 	client := &http.Client{Timeout: time.Second}
-	if got := FetchModelIDs(client, ok.URL); len(got) != 2 || got[0] != "a" || got[1] != "b" {
-		t.Errorf("ok = %v, want [a b]", got)
+	if got, err := FetchModelIDsErr(client, ok.URL); err != nil || len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("ok = %v, %v, want [a b]", got, err)
 	}
 
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "x", 500) }))
 	defer bad.Close()
-	if got := FetchModelIDs(client, bad.URL); got != nil {
-		t.Errorf("500 = %v, want nil", got)
+	if got, err := FetchModelIDsErr(client, bad.URL); err == nil || got != nil {
+		t.Errorf("500 = %v, %v, want nil and an error", got, err)
 	}
 	junk := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("not json")) }))
 	defer junk.Close()
-	if got := FetchModelIDs(client, junk.URL); got != nil {
-		t.Errorf("junk = %v, want nil", got)
+	if got, err := FetchModelIDsErr(client, junk.URL); err == nil || got != nil {
+		t.Errorf("junk = %v, %v, want nil and an error", got, err)
 	}
-	if got := FetchModelIDs(client, "http://127.0.0.1:1/"); got != nil {
-		t.Errorf("unreachable = %v, want nil", got)
+	if got, err := FetchModelIDsErr(client, "http://127.0.0.1:1/"); err == nil || got != nil {
+		t.Errorf("unreachable = %v, %v, want nil and an error", got, err)
 	}
 }
 
@@ -168,9 +167,6 @@ func TestFetchModelIDsIgnoresTheLoadedFlag(t *testing.T) {
 	client := &http.Client{Timeout: time.Second}
 	url := bodySrv(t, `{"data":[{"id":"a","loaded":false},{"id":"b","loaded":true},{"id":"c"},{"id":"d","loaded":null}]}`)
 	want := []string{"a", "b", "c", "d"}
-	if got := FetchModelIDs(client, url); !slices.Equal(got, want) {
-		t.Errorf("FetchModelIDs = %v, want %v", got, want)
-	}
 	if got, err := FetchModelIDsErr(client, url); err != nil || !slices.Equal(got, want) {
 		t.Errorf("FetchModelIDsErr = %v, %v, want %v", got, err, want)
 	}

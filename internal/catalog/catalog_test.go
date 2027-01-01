@@ -130,7 +130,10 @@ func TestModelRowsReadNoInventory(t *testing.T) {
 		{ID: "acme/n", ProviderID: "acme", ModelName: "n", Native: true},
 		{ID: "omlx/a", ProviderID: "omlx", ModelName: "a"},
 	}
-	rows := ModelRows(cfg, models)
+	rows := make([]Row, len(models))
+	for i, m := range models {
+		rows[i] = ModelRow(cfg, m)
+	}
 	if len(rows) != len(models) {
 		t.Fatalf("rows = %d, want one per model (%d)", len(rows), len(models))
 	}

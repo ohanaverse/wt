@@ -290,7 +290,7 @@ func TestWriterKeepsTheSuffix(t *testing.T) {
 		if chk, err := CheckRotate(dir, "laptop"); err != nil || chk.Grants != want {
 			t.Fatalf("CheckRotate %d: %+v %v", i, chk, err)
 		}
-		rot, err := Rotate(dir, "laptop", value, now)
+		rot, err := Rotate(dir, "laptop", value)
 		if err != nil || rot.Grants != want {
 			t.Fatalf("Rotate %d: %+v %v", i, rot, err)
 		}
@@ -303,7 +303,7 @@ func TestWriterKeepsTheSuffix(t *testing.T) {
 	if _, _, err := NamedPath(dir, "laptop"); !errors.Is(err, ErrAmbiguous) {
 		t.Fatalf("NamedPath of both: %v", err)
 	}
-	if _, err := Rotate(dir, "laptop", tok("e"), now); !errors.Is(err, ErrAmbiguous) {
+	if _, err := Rotate(dir, "laptop", tok("e")); !errors.Is(err, ErrAmbiguous) {
 		t.Fatalf("Rotate of both: %v", err)
 	}
 	rev, err := Revoke(dir, "laptop")
@@ -447,7 +447,7 @@ func TestHostLocalIsNotAFormOfHost(t *testing.T) {
 	if _, _, err := NamedPath(dir, HostName); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("NamedPath with only host.local: %v", err)
 	}
-	if _, err := Rotate(dir, HostName, tok("n"), time.Now()); !errors.Is(err, ErrNotFound) {
+	if _, err := Rotate(dir, HostName, tok("n")); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Rotate with only host.local: %v", err)
 	}
 	writeFile(t, plain, tok("h")+"\n", 0o600)

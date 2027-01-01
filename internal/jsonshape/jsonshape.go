@@ -1,4 +1,6 @@
-package main
+// Package jsonshape checks a JSON document against the Go type that writes it,
+// for the contract tests of both binaries (docs/contracts).
+package jsonshape
 
 import (
 	"bytes"
@@ -11,24 +13,19 @@ import (
 	"testing"
 )
 
-// The JSON shape helpers wt-session's contract tests use (cleanup, remove,
-// rescue, restore-root and the host commands). They were in
-// model_list_contract_test.go, which moved to cmd/wt-model with
-// `wt-model model list` (Task 37); cmd/wt-model keeps its own copy there.
-
-// jsonFieldSpec is one struct field as encoding/json writes it.
-type jsonFieldSpec struct {
-	typ reflect.Type
-	// optional: the key is left out for a zero value (omitempty, omitzero).
-	optional bool
+// FieldSpec is one struct field as encoding/json writes it.
+type FieldSpec struct {
+	Type reflect.Type
+	// Optional: the key is left out for a zero value (omitempty, omitzero).
+	Optional bool
 }
 
-// jsonFieldSpecs returns typ's fields by the key encoding/json gives each.
+// FieldSpecs returns typ's fields by the key encoding/json gives each.
 // It fails on anything the shape check below does not model (an embedded
 // struct, an unexported field), so a new kind of field cannot go unchecked.
-func jsonFieldSpecs(t *testing.T, typ reflect.Type) map[string]jsonFieldSpec {
+func FieldSpecs(t testing.TB, typ reflect.Type) map[string]FieldSpec {
 	t.Helper()
-	specs := map[string]jsonFieldSpec{}
+	specs := map[string]FieldSpec{}
 	for i := range typ.NumField() {
 		f := typ.Field(i)
 		if f.Anonymous || !f.IsExported() {
@@ -42,16 +39,16 @@ func jsonFieldSpecs(t *testing.T, typ reflect.Type) map[string]jsonFieldSpec {
 			name = f.Name
 		}
 		options := strings.Split(opts, ",")
-		specs[name] = jsonFieldSpec{
-			typ:      f.Type,
-			optional: slices.Contains(options, "omitempty") || slices.Contains(options, "omitzero"),
+		specs[name] = FieldSpec{
+			Type:     f.Type,
+			Optional: slices.Contains(options, "omitempty") || slices.Contains(options, "omitzero"),
 		}
 	}
 	return specs
 }
 
-// rawJSONKind names the JSON type of one encoded value.
-func rawJSONKind(raw json.RawMessage) string {
+// Kind names the JSON type of one encoded value.
+func Kind(raw json.RawMessage) string {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return "nothing"
@@ -71,16 +68,16 @@ func rawJSONKind(raw json.RawMessage) string {
 	return "number"
 }
 
-// checkJSONShape reports every place where raw is not a value encoding/json
+// Check reports every place where raw is not a value encoding/json
 // could have written for typ: a key the type does not write, a key the type
 // always writes that is absent, or a value of another JSON type. Only a
 // pointer field accepts null, because a string, a bool, a slice built with
 // append([]string{}, ...) and a map made with a literal never encode as null.
 // The match is on the exact key: encoding/json's own decoder folds case, and
 // a reader in another language does not.
-func checkJSONShape(t *testing.T, path string, raw json.RawMessage, typ reflect.Type) {
+func Check(t testing.TB, path string, raw json.RawMessage, typ reflect.Type) {
 	t.Helper()
-	kind := rawJSONKind(raw)
+	kind := Kind(raw)
 	if typ.Kind() == reflect.Pointer {
 		if kind == "null" {
 			return
@@ -112,17 +109,17 @@ func checkJSONShape(t *testing.T, path string, raw json.RawMessage, typ reflect.
 		if err := json.Unmarshal(raw, &object); err != nil {
 			t.Fatalf("%s: %v", path, err)
 		}
-		specs := jsonFieldSpecs(t, typ)
+		specs := FieldSpecs(t, typ)
 		for _, key := range slices.Sorted(maps.Keys(object)) {
 			spec, ok := specs[key]
 			if !ok {
 				t.Errorf("%s.%s is in the fixture, and %s writes no such key", path, key, typ)
 				continue
 			}
-			checkJSONShape(t, path+"."+key, object[key], spec.typ)
+			Check(t, path+"."+key, object[key], spec.Type)
 		}
 		for _, key := range slices.Sorted(maps.Keys(specs)) {
-			if _, ok := object[key]; !ok && !specs[key].optional {
+			if _, ok := object[key]; !ok && !specs[key].Optional {
 				t.Errorf("%s.%s is missing from the fixture, and %s always writes it", path, key, typ)
 			}
 		}
@@ -132,7 +129,7 @@ func checkJSONShape(t *testing.T, path string, raw json.RawMessage, typ reflect.
 			t.Fatalf("%s: %v", path, err)
 		}
 		for _, key := range slices.Sorted(maps.Keys(object)) {
-			checkJSONShape(t, path+"."+key, object[key], typ.Elem())
+			Check(t, path+"."+key, object[key], typ.Elem())
 		}
 	case reflect.Slice:
 		var array []json.RawMessage
@@ -140,7 +137,7 @@ func checkJSONShape(t *testing.T, path string, raw json.RawMessage, typ reflect.
 			t.Fatalf("%s: %v", path, err)
 		}
 		for i, element := range array {
-			checkJSONShape(t, path+"["+strconv.Itoa(i)+"]", element, typ.Elem())
+			Check(t, path+"["+strconv.Itoa(i)+"]", element, typ.Elem())
 		}
 	}
 }

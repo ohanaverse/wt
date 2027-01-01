@@ -55,6 +55,13 @@ func ReadProxyPlist(path string) (ProxyPlistInfo, error) {
 	if err != nil {
 		return info, err
 	}
+	return parseProxyPlist(info, data)
+}
+
+// parseProxyPlist fills info from the XML bytes of the plist at info.Path,
+// which its errors name.
+func parseProxyPlist(info ProxyPlistInfo, data []byte) (ProxyPlistInfo, error) {
+	path := info.Path
 	dec, err := plistRootDict(data)
 	if err != nil {
 		return info, fmt.Errorf("%s: %w", path, err)

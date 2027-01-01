@@ -687,46 +687,42 @@ func ensureMapping(root *yaml.Node, key string) *yaml.Node {
 	return n
 }
 
-// ensureCancelOnDisconnect sets general_settings.cancel_on_disconnect: true
-// when the key is absent or an empty null. Without it LiteLLM never notices a
-// client that left a non-streamed request, so omlx keeps generating for nobody
-// until the proxy restarts (#399; streamed requests are cancelled either way).
-// A value written by hand, false included, is the one opt-out. Both lookups
-// look through YAML merge keys like dburl.go's database_url read: a false the
-// block inherits counts as written, and a general_settings the root merges in
-// is shared with whatever else merges it, so it is left alone rather than
-// shadowed by a literal block that would replace it wholesale.
-func ensureCancelOnDisconnect(root *yaml.Node) {
-	if cancelOnDisconnectSkipped(root) != "" {
+// ensureGeneralDefault sets general_settings.<key>: true when the key is
+// absent or an empty null. A value written by hand, false included, is the
+// one opt-out. Both lookups look through YAML merge keys like dburl.go's
+// database_url read: a false the block inherits counts as written, and a
+// general_settings the root merges in is shared with whatever else merges it,
+// so it is left alone rather than shadowed by a literal block that would
+// replace it wholesale (blockSkipped).
+func ensureGeneralDefault(root *yaml.Node, key string) {
+	if blockSkipped(root, "general_settings") != "" {
 		return
 	}
 	gs := ensureMapping(root, "general_settings")
-	if gs.Kind != yaml.MappingNode {
-		return
-	}
-	if v := aliasValue(mergedGet(gs, "cancel_on_disconnect")); v == nil || isNull(v) {
-		mapSet(gs, "cancel_on_disconnect", boolNode(true))
+	if v := aliasValue(mergedGet(gs, key)); v == nil || isNull(v) {
+		mapSet(gs, key, boolNode(true))
 	}
 }
 
-// cancelOnDisconnectSkipped says why ensureCancelOnDisconnect leaves the
-// document alone, or "" when it does not: general_settings is a whole-value
-// alias or comes from a root merge key, so a write would change a block other
-// keys share (or shadow it with a literal one), it is a literal block that is
-// not a mapping (#762), or it is a literal block read through repeated "<<"
-// keys, where wt's first-wins reading and the proxy's last-wins one can differ
-// and a default written beside the merges would beat a value the proxy sees
-// (#761).
-func cancelOnDisconnectSkipped(root *yaml.Node) string {
-	gs := mapGet(root, "general_settings")
+// blockSkipped says why a write of defaults into the top-level block key
+// leaves the document alone, or "" when it does not: the block is a
+// whole-value alias or comes from a root merge key, so a write would change a
+// block other keys share (or shadow it with a literal one), it is a literal
+// block that is not a mapping (#762), or it is a literal block read through
+// repeated "<<" keys, where wt's first-wins reading and the proxy's last-wins
+// one can differ and a default written beside the merges would beat a value
+// the proxy sees (#761). "" therefore means the block is absent, null or a
+// literal mapping.
+func blockSkipped(root *yaml.Node, key string) string {
+	b := mapGet(root, key)
 	switch {
-	case gs == nil && mergedGet(root, "general_settings") != nil:
+	case b == nil && mergedGet(root, key) != nil:
 		return "comes from a root merge key (<<)"
-	case gs != nil && gs.Kind == yaml.AliasNode:
+	case b != nil && b.Kind == yaml.AliasNode:
 		return "is a YAML alias"
-	case gs != nil && !isNull(gs) && gs.Kind != yaml.MappingNode:
+	case b != nil && !isNull(b) && b.Kind != yaml.MappingNode:
 		return reasonNotMapping
-	case literalBlockAmbiguous(root, "general_settings"):
+	case literalBlockAmbiguous(root, key):
 		return reasonRepeatedMerge
 	}
 	return ""
@@ -758,41 +754,17 @@ func affinityValue(key string) *yaml.Node {
 	return boolNode(true)
 }
 
-// routerSettingsSkipped says why ensureRouterSettings leaves the document
-// alone, or "" when it does not: router_settings is a whole-value alias or
-// comes from a root merge key, so a write would change a block other keys
-// share (or shadow it with a literal one), it is a literal block that is not a
-// mapping (#762), or it is a literal block read through repeated "<<" keys
-// (#761). Same shape as cancelOnDisconnectSkipped.
-func routerSettingsSkipped(root *yaml.Node) string {
-	rs := mapGet(root, "router_settings")
-	switch {
-	case rs == nil && mergedGet(root, "router_settings") != nil:
-		return "comes from a root merge key (<<)"
-	case rs != nil && rs.Kind == yaml.AliasNode:
-		return "is a YAML alias"
-	case rs != nil && !isNull(rs) && rs.Kind != yaml.MappingNode:
-		return reasonNotMapping
-	case literalBlockAmbiguous(root, "router_settings"):
-		return reasonRepeatedMerge
-	}
-	return ""
-}
-
 // routerSettingsToAdd names the affinitySettingKeys ensureRouterSettings
 // would write now, in write order: each one absent or null (read through
 // merge keys, a whole-value alias resolved), in a router_settings that is
-// absent, null or a mapping. A skipped block (routerSettingsSkipped, which
-// includes one that is not a mapping) gets none. It never mutates, so a dry run
+// absent, null or a mapping. A skipped block (blockSkipped, which includes one
+// that is not a mapping) gets none. It never mutates, so a dry run
 // may call it.
 func routerSettingsToAdd(root *yaml.Node) []string {
-	if routerSettingsSkipped(root) != "" {
+	if blockSkipped(root, "router_settings") != "" {
 		return nil
 	}
 	rs := mapGet(root, "router_settings")
-	if rs != nil && !isNull(rs) && rs.Kind != yaml.MappingNode {
-		return nil
-	}
 	var out []string
 	for _, k := range affinitySettingKeys {
 		if v := aliasValue(mergedGet(rs, k)); v == nil || isNull(v) {
@@ -969,11 +941,11 @@ func affinityOffWarning(rs *yaml.Node) string {
 func (f *File) settingsWarnings() []string {
 	root := f.root()
 	var out []string
-	if why := cancelOnDisconnectSkipped(root); why != "" && sharedBlockLacks(root, "general_settings", "cancel_on_disconnect") {
+	if why := blockSkipped(root, "general_settings"); why != "" && sharedBlockLacks(root, "general_settings", "cancel_on_disconnect") {
 		out = append(out, "general_settings "+why+", so wt did not write cancel_on_disconnect: true; set it there by hand or the proxy keeps generating for abandoned non-streamed requests (#399)")
 	}
 	rs := resolvedBlock(root, "router_settings")
-	if why := routerSettingsSkipped(root); why != "" {
+	if why := blockSkipped(root, "router_settings"); why != "" {
 		if sharedBlockLacks(root, "router_settings", affinitySettingKeys...) {
 			out = append(out, "router_settings "+why+", so wt did not write the session affinity settings (optional_pre_call_checks: [session_affinity], deployment_affinity_ttl_seconds, session_affinity_repin_on_failover); set them there by hand or a model group may send one conversation to several deployments")
 		}
@@ -1013,25 +985,6 @@ func storeModelInDB(root *yaml.Node) storeState {
 	return storeOff
 }
 
-// ensureStoreModelInDB sets general_settings.store_model_in_db: true when the
-// key is absent or an empty null, exactly as ensureCancelOnDisconnect does
-// (same merge-key and shared-block rules, same skip). Without it LiteLLM
-// refuses /model/new, so every local route stays in config.yaml and each
-// start and stop costs a proxy restart (#598). A hand-written value, false
-// included, is the opt-out.
-func ensureStoreModelInDB(root *yaml.Node) {
-	if cancelOnDisconnectSkipped(root) != "" {
-		return
-	}
-	gs := ensureMapping(root, "general_settings")
-	if gs.Kind != yaml.MappingNode {
-		return
-	}
-	if v := aliasValue(mergedGet(gs, "store_model_in_db")); v == nil || isNull(v) {
-		mapSet(gs, "store_model_in_db", boolNode(true))
-	}
-}
-
 // dbRoutesOffWarning says why database routes are off for a config.yaml
 // whose store_model_in_db is not on and that EnsureSettings will not turn on
 // (a hand-written opt-out, or a general_settings it cannot write: shared,
@@ -1053,7 +1006,7 @@ func (f *File) dbRoutesOffWarning() string {
 	case storeOff:
 		return "general_settings.store_model_in_db is not true; " + off
 	}
-	if why := cancelOnDisconnectSkipped(root); why != "" {
+	if why := blockSkipped(root, "general_settings"); why != "" {
 		return "general_settings " + why + ", so wt did not write store_model_in_db: true; " + off
 	}
 	return ""
@@ -1076,8 +1029,14 @@ func (f *File) EnsureSettings() {
 			}
 		}
 	}
-	ensureCancelOnDisconnect(root)
-	ensureStoreModelInDB(root)
+	// Without cancel_on_disconnect LiteLLM never notices a client that left a
+	// non-streamed request, so omlx keeps generating for nobody until the proxy
+	// restarts (#399; streamed requests are cancelled either way).
+	ensureGeneralDefault(root, "cancel_on_disconnect")
+	// Without store_model_in_db LiteLLM refuses /model/new, so every local
+	// route stays in config.yaml and each start and stop costs a proxy restart
+	// (#598).
+	ensureGeneralDefault(root, "store_model_in_db")
 	ensureRouterSettings(root)
 	ml := f.modelListSeq()
 	if ml == nil {
@@ -1174,29 +1133,7 @@ func (f *File) Save() error {
 	if st, err := os.Stat(target); err == nil {
 		mode = st.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(target), ".litellm-config-*.yaml")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(out); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Chmod(name, mode); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Rename(name, target); err != nil {
-		os.Remove(name)
-		return err
-	}
-	return nil
+	return config.WriteFileAtomic(target, out, mode)
 }
 
 // WithLock serializes read-modify-write cycles on path across processes with

@@ -253,16 +253,7 @@ func fetchCatalogCmd(r catalogRequest) tea.Cmd {
 		for _, pr := range profileRows {
 			rows = append(rows, tableRow{Row: pr, at: at, slotTiers: wireSlotTiers(pr, byID), shortBlock: shortBlocked[pr.Model.ID]})
 		}
-		if store := newUsageStore(); store != nil {
-			ids := make([]string, len(rows))
-			for i, tr := range rows {
-				ids[i] = tr.Model.ID
-			}
-			counts := store.CountsForAgent(r.agent.Name, ids)
-			for i := range rows {
-				rows[i].counts = counts[rows[i].Model.ID]
-			}
-		}
+		fillCounts(rows, newUsageStore(), r.agent.Name)
 		sortRows(rows)
 		refs := make(map[string]int, len(rows))
 		for _, tr := range rows {
@@ -278,11 +269,7 @@ func fetchCatalogCmd(r catalogRequest) tea.Cmd {
 		// Why the catalog's scores are missing or doubtful, on the mode line
 		// of whichever row is highlighted (a profile row's slot line ignores
 		// it): the one place a remote session learns there is no scores file.
-		if note := scoresNote(cat.Scores); note != "" {
-			for _, it := range msg.tbl.items {
-				it.scoresNote = note
-			}
-		}
+		msg.tbl.setScoresNote(scoresNote(cat.Scores))
 		msg.cursor = r.pinned
 		if msg.cursor == "" {
 			msg.cursor = usableRowID(msg.tbl, lastID)
@@ -302,10 +289,10 @@ func hasUsableSlotProfile(checks []profiles.SlotCheck, agent, pin string) bool {
 
 // wireProfileRows is the API table's slot-profile rows: one per usable profile
 // of agent, in file order, resolved against the server's catalog
-// (catalog.ResolveSlotProfileWire). As on the registry path (catalog's
-// slotRows) there are none under a -T/-F filter or while the catalog holds
-// the "profile/" prefix, and a group of profiles sharing a name gets one row,
-// blocked by the duplicate error every member carries.
+// (catalog.ResolveSlotProfileWire). There are none under a -T/-F filter or
+// while the catalog holds the "profile/" prefix, and a group of profiles
+// sharing a name gets one row, blocked by the duplicate error every member
+// carries.
 func wireProfileRows(rows []modelapi.Row, checks []profiles.SlotCheck, agent, tags, family string) []catalog.Row {
 	if len(checks) == 0 || tags != "" || family != "" || catalog.SlotPrefixHolderWire(rows) != "" {
 		return nil
@@ -490,13 +477,8 @@ func usableRowID(tbl modelTable, id string) string {
 // pin, else the remembered row usableRowID found), else on the first row that
 // is not blocked, else row 0 when every row is blocked.
 func (m model) newModelList(tbl modelTable, cursor string) list.Model {
-	delegate := themes.ListDelegate(m.theme)
-	delegate.ShowDescription = false
-	delegate.SetSpacing(0)
-	items := make([]list.Item, len(tbl.items))
 	pos, first := -1, -1
 	for i, it := range tbl.items {
-		items[i] = it
 		if pos < 0 && cursor != "" && it.model.ID == cursor {
 			pos = i
 		}
@@ -504,17 +486,31 @@ func (m model) newModelList(tbl modelTable, cursor string) list.Model {
 			first = i
 		}
 	}
-	ml := list.New(items, delegate, m.width-2, m.height-2)
-	ml.Title = tbl.header
-	styleTableTitle(&ml, m.theme)
-	// As every picker list: no status bar (its "N items" line is room the
-	// fit does not count) and a cursor that wraps at either edge (spec §6).
-	ml.SetShowStatusBar(false)
-	ml.InfiniteScrolling = true
+	ml := newTableList(tbl, m.theme, m.width-2, m.height-2)
 	if pos < 0 {
 		pos = max(first, 0)
 	}
 	ml.Select(pos)
+	return ml
+}
+
+// newTableList is the list every model table is shown in: one line per row
+// under the table's header as the title.
+func newTableList(tbl modelTable, theme themes.Theme, width, height int) list.Model {
+	delegate := themes.ListDelegate(theme)
+	delegate.ShowDescription = false
+	delegate.SetSpacing(0)
+	items := make([]list.Item, len(tbl.items))
+	for i, it := range tbl.items {
+		items[i] = it
+	}
+	ml := list.New(items, delegate, width, height)
+	ml.Title = tbl.header
+	styleTableTitle(&ml, theme)
+	// As every picker list: no status bar (its "N items" line is room the
+	// fit does not count) and a cursor that wraps at either edge (spec §6).
+	ml.SetShowStatusBar(false)
+	ml.InfiniteScrolling = true
 	return ml
 }
 

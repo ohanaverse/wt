@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ohanaverse/wt/internal/cleanup"
+	"github.com/ohanaverse/wt/internal/jsonshape"
 	"github.com/ohanaverse/wt/internal/removal"
 )
 
@@ -127,7 +128,7 @@ func TestRemoveFixturesMatchEnvelopeShape(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkJSONShape(t, name, raw, reflect.TypeFor[removal.Envelope]())
+		jsonshape.Check(t, name, raw, reflect.TypeFor[removal.Envelope]())
 		doc := readJSONFile(t, path).(map[string]any)
 		if errs := checkAgainst(schema, doc, name); len(errs) > 0 {
 			t.Errorf("%s violates the schema:\n%s", name, strings.Join(errs, "\n"))
@@ -441,7 +442,7 @@ func TestRemoveLiveEncodeValidatesAgainstSchema(t *testing.T) {
 		if errs := checkAgainst(schema, v, name); len(errs) > 0 {
 			t.Errorf("%s document violates the schema:\n%s\n%s", name, strings.Join(errs, "\n"), b)
 		}
-		checkJSONShape(t, name, b, reflect.TypeFor[removal.Envelope]())
+		jsonshape.Check(t, name, b, reflect.TypeFor[removal.Envelope]())
 		var items []map[string]any
 		for _, it := range v["items"].([]any) {
 			items = append(items, it.(map[string]any))

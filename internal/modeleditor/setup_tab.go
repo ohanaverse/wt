@@ -11,13 +11,11 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/editorkit"
 	"github.com/ohanaverse/wt/internal/modelmode"
 	"github.com/ohanaverse/wt/internal/modelsetup"
 	"github.com/ohanaverse/wt/internal/modeview"
-	"github.com/ohanaverse/wt/internal/themes"
 )
 
 // remoteElsewhere is the line under the mode when the machine's mode is
@@ -278,7 +276,7 @@ func (m *model) ensureSetupInputs() {
 	if st.inputs {
 		return
 	}
-	dim := lipgloss.NewStyle().Foreground(m.theme.Token(themes.TokenDim))
+	dim := m.dim()
 	for f := range st.fields {
 		in := editorkit.NewTextInput("", setupFieldHints[f])
 		in.Prompt = ""
@@ -498,29 +496,11 @@ func (m *model) applySetupPlanned(msg setupPlannedMsg) {
 	st.planOut = false
 	st.busy, st.status, st.pending = false, "", false
 	if msg.err != nil {
-		var ref *modelsetup.RefusalError
-		if errors.As(msg.err, &ref) {
-			st.status = editorkit.Scrub(ref.Error())
-		} else {
-			st.status = "no plan: " + editorkit.Scrub(msg.err.Error()) + "; nothing was changed"
-		}
+		st.status = modeview.PlanError(msg.err)
 		return
 	}
-	st.plan, st.planText = msg.plan, setupPlanText(st.state, msg.plan)
+	st.plan, st.planText = msg.plan, modeview.PlanText(st.state.State, msg.plan.Format(), msg.plan.WritesURL())
 	st.phase, st.prompt = setupConfirm, promptApply
-}
-
-// setupPlanText is the text the user confirms: the plan's Format, and a
-// note when the plan writes a url (Plan.WritesURL) over a stored one that
-// held an '@' (ConfigState.URLHadCredentials; Observe shows it only as a
-// placeholder), since the url written replaces it and its credentials are
-// gone. Both are data, not wording.
-func setupPlanText(s modelsetup.State, p modelsetup.Plan) string {
-	text := editorkit.Scrub(p.Format())
-	if s.Config.URLHadCredentials && p.WritesURL() {
-		text += "the stored url's credentials are not kept: it contained an @, and the url above replaces it\n"
-	}
-	return text
 }
 
 // setupApplyCmd runs the confirmed plan in a command. The deps and the plan
@@ -538,64 +518,21 @@ func (m *model) setupApplyCmd() tea.Cmd {
 	}
 }
 
-// stepKinds lists steps by kind, for a status line.
-func stepKinds(steps []modelsetup.Step) string {
-	var kinds []string
-	for _, s := range steps {
-		kinds = append(kinds, string(s.Kind))
+// setupErrText words a wait that ran out: the url, how the last ping failed
+// and the log to read. "" for any other error (modeview.ResultText words it).
+func setupErrText(err error) string {
+	var wait *modelsetup.WaitError
+	if errors.As(err, &wait) {
+		return "wt-model did not answer at " + editorkit.Scrub(wait.URL) + " (" + modeview.KindWord(wait.Kind) + "); see " + wait.Log
 	}
-	return strings.Join(kinds, ", ")
-}
-
-// setupResultText says what an apply did: the progress lines, then what
-// ran or where it stopped and why, then the warnings. A wait that ran out
-// names the url, how the last ping failed and the log to read.
-func setupResultText(res modelsetup.Result, progress []string) string {
-	var lines []string
-	for _, l := range progress {
-		lines = append(lines, editorkit.Scrub(l))
-	}
-	if res.Failed == nil && res.Err == nil {
-		if len(res.Done) == 0 {
-			lines = append(lines, "applied: nothing needed changing")
-		} else {
-			lines = append(lines, "applied: "+strconv.Itoa(len(res.Done))+" "+pluralWord(len(res.Done), "step", "steps")+" done ("+stepKinds(res.Done)+")")
-		}
-	} else {
-		line := "not applied"
-		if res.Failed != nil {
-			line = "stopped at the " + string(res.Failed.Kind) + " step"
-		}
-		var wait *modelsetup.WaitError
-		switch {
-		case errors.As(res.Err, &wait):
-			line += ": wt-model did not answer at " + editorkit.Scrub(wait.URL) + " (" + modeview.KindWord(wait.Kind) + "); see " + wait.Log
-		case res.Err != nil:
-			line += ": " + editorkit.Scrub(res.Err.Error())
-		}
-		if len(res.Done) > 0 {
-			line += "; done before it: " + stepKinds(res.Done)
-		}
-		lines = append(lines, line+"; nothing after it was changed")
-	}
-	for _, w := range res.Warnings {
-		lines = append(lines, "warning: "+editorkit.Scrub(w))
-	}
-	return strings.Join(lines, "\n")
-}
-
-func pluralWord(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
+	return ""
 }
 
 // applySetupApplied takes an apply's result: it says what ran, clears the
 // secrets after a success, and reads the machine again.
 func (m *model) applySetupApplied(msg setupAppliedMsg) tea.Cmd {
 	st := &m.setup
-	st.status = setupResultText(msg.res, msg.progress)
+	st.status = modeview.ResultText(msg.res, msg.progress, setupErrText)
 	st.result = editorkit.NewResultScreen(msg.res.Recovery, msg.res.Notes, st.status)
 	ok := msg.res.Failed == nil && msg.res.Err == nil
 	if ok {
@@ -1012,19 +949,7 @@ func (st *setupTab) stepMode(step int) {
 // when it may act. The hints and the handlers both read it (T5).
 func (m *model) setupWriteBlocked() string {
 	st := &m.setup
-	switch {
-	case !st.loaded:
-		return "the model server's state is still being read; nothing was changed"
-	case st.state.Config.ParseErr != "":
-		return "config.toml at " + st.state.Config.Path + " does not parse, so nothing is written; fix it, then press r; nothing was changed"
-	case st.state.Config.TableErr != "":
-		return "[model-server] in " + st.state.Config.Path + " cannot be read, so nothing is written; fix it, then press r; nothing was changed"
-	case st.state.Config.RestErr != "":
-		return "config.toml at " + st.state.Config.Path + " has a key that cannot be read, so nothing is written; fix it, then press r; nothing was changed"
-	case st.busy:
-		return "wait: the last action is still running; nothing was changed"
-	}
-	return ""
+	return modeview.WriteBlocked(st.state.State, st.loaded, st.busy)
 }
 
 // setupControlBlocked is why s, x and R do nothing now, or "".
@@ -1273,66 +1198,54 @@ func (m *model) updateSetupConfirm(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "y", "Y":
 		yes = true
 	case "n", "N":
+		// On the unused-agent question n answers it (plan without removing);
+		// on every other it cancels, as esc does.
+		if st.prompt != promptRemoveAgent {
+			m.declineSetup()
+			return m, nil
+		}
 	case "esc":
-		st.phase, st.queue, st.plan, st.planText, st.planWant = setupView, nil, modelsetup.Plan{}, "", modelsetup.Desired{}
-		st.rotate, st.rotateText = modelsetup.ServicePlan{}, ""
-		st.status = "not applied; nothing was changed"
-		if st.prompt == promptGateway {
-			st.status = "subscription switch not written; nothing was changed"
-		}
-		if st.prompt == promptRotate {
-			st.status = "token not rotated; nothing was changed"
-		}
-		if st.prompt == promptRunUnused {
-			// The unused-server gate starts nothing, so it cancels in its own
-			// words, exactly as its n does (G2N).
-			st.status = "not " + controlWords[st.control][1] + "; nothing was changed"
-		}
+		m.declineSetup()
 		return m, nil
 	default:
 		return m, nil
 	}
 	switch st.prompt {
 	case promptGateway:
-		if yes {
-			return m, m.setupGatewayCmd()
-		}
-		st.phase = setupView
-		st.status = "subscription switch not written; nothing was changed"
-		return m, nil
+		return m, m.setupGatewayCmd()
 	case promptRotate:
-		if yes {
-			return m, m.setupRotateApplyCmd()
-		}
-		st.phase, st.rotate, st.rotateText = setupView, modelsetup.ServicePlan{}, ""
-		st.status = "token not rotated; nothing was changed"
-		return m, nil
+		return m, m.setupRotateApplyCmd()
 	case promptRunUnused:
-		if yes {
-			return m, m.setupControlCmd(st.control)
-		}
-		st.phase = setupView
-		st.status = "not " + controlWords[st.control][1] + "; nothing was changed"
-		return m, nil
+		return m, m.setupControlCmd(st.control)
 	case promptReplaceRemote:
-		if !yes {
-			st.phase, st.queue, st.planWant = setupView, nil, modelsetup.Desired{}
-			st.status = "not applied; nothing was changed"
-			return m, nil
-		}
 		// y: go on to the plan and its own confirm.
 		return m, m.nextSetupStep()
 	case promptRemoveAgent:
 		st.planWant.RemoveAgent = yes
+		return m, m.nextSetupStep()
 	default:
-		if yes {
-			return m, m.setupApplyCmd()
-		}
-		st.phase, st.plan, st.planText = setupView, modelsetup.Plan{}, ""
-		st.status = "not applied; nothing was changed"
-		return m, nil
+		return m, m.setupApplyCmd()
 	}
-	return m, m.nextSetupStep()
+}
+
+// declineSetup cancels whatever is being planned: nothing is written, and the
+// status says so in the words of the question showing.
+func (m *model) declineSetup() {
+	st := &m.setup
+	st.phase, st.queue, st.plan, st.planText, st.planWant = setupView, nil, modelsetup.Plan{}, "", modelsetup.Desired{}
+	st.rotate, st.rotateText = modelsetup.ServicePlan{}, ""
+	switch st.prompt {
+	case promptGateway:
+		st.status = "subscription switch not written; nothing was changed"
+	case promptRotate:
+		st.status = "token not rotated; nothing was changed"
+	case promptRunUnused:
+		// The unused-server gate starts nothing, so it cancels in its own
+		// words (G2N).
+		st.status = "not " + controlWords[st.control][1] + "; nothing was changed"
+	default:
+		st.status = "not applied; nothing was changed"
+	}
 }
 
 // updateSetupApplying takes keys while an apply or a start/stop is out:

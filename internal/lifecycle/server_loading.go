@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -150,29 +149,11 @@ func (e *env) recordStart(family string, pid int) {
 	}
 	path := p.startfile()
 	if info, found, err := e.describe(pid); err == nil && found && info.start != "" {
-		if b, err := json.Marshal(startRecord{PID: pid, Started: info.start}); err == nil && writeFileAtomic(path, b) == nil {
+		if b, err := json.Marshal(startRecord{PID: pid, Started: info.start}); err == nil && config.WriteFileAtomic(path, b, 0o600) == nil {
 			return
 		}
 	}
 	_ = os.Remove(path)
-}
-
-func writeFileAtomic(path string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(b)
-	if cerr := f.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(f.Name(), path)
-	}
-	if werr != nil {
-		_ = os.Remove(f.Name())
-	}
-	return werr
 }
 
 // recordedStart is the start time wt recorded for family's server as pid, ""

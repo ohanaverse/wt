@@ -49,14 +49,9 @@ type askState struct {
 	decline   func(model) (model, tea.Cmd)
 }
 
-// newAskState builds a popup. The cursor starts on the yes item, matching the
-// default-yes raw prompts it replaces.
-func newAskState(theme themes.Theme, width, height int, title string, body []string, backPhase phase, bind, decline func(model) (model, tea.Cmd)) *askState {
-	return newAskStateFor(theme, width, height, title, body, backPhase, bind, decline)
-}
-
-// newAskStateFor is newAskState with the gate's two answers. Only askGate is
-// built here; the profile popup's three answers come from newAskProfileState,
+// newAskStateFor builds a popup with the gate's two answers. The cursor starts
+// on the yes item, matching the default-yes raw prompts it replaces. Only
+// askGate is built here; the profile popup's three answers come from newAskProfileState,
 // which labels itself askProfile — a purpose argument would silently hand a
 // caller gate wording for the profile question.
 func newAskStateFor(theme themes.Theme, width, height int, title string, body []string, backPhase phase, bind, decline func(model) (model, tea.Cmd)) *askState {

@@ -354,16 +354,7 @@ func withTargetLock(target string, fn func() error) error {
 	if err := os.MkdirAll(backupDir(), 0o700); err != nil {
 		return err
 	}
-	lf, err := os.OpenFile(backupKey(target)+".lock", os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return err
-	}
-	defer lf.Close()
-	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX); err != nil {
-		return err
-	}
-	defer syscall.Flock(int(lf.Fd()), syscall.LOCK_UN) //nolint:errcheck
-	return fn()
+	return config.WithFileLock(backupKey(target)+".lock", fn)
 }
 
 // snapshotAndWrite self-heals any leftover backup for target first (see

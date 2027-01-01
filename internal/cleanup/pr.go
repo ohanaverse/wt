@@ -68,11 +68,18 @@ func realGhPRList(dir, branch string) ([]byte, error) {
 	if r := forgeOf(dir); r.Kind == forge.KindGitea {
 		return forge.PRsByHead(r, branch)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "pr", "list",
+	return runGhPRList(dir, "gh pr list",
 		"--head", branch, "--state", "all", "--limit", strconv.Itoa(prLimit),
 		"--json", "number,state,headRefOid,baseRefName,mergeCommit,headRepository,headRepositoryOwner,isCrossRepository")
+}
+
+// runGhPRList runs `gh pr list` with args in dir, bounded by prTimeout and
+// with every prompt, pager and notifier off. label names the query in the
+// timeout error.
+func runGhPRList(dir, label string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", append([]string{"pr", "list"}, args...)...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -83,7 +90,7 @@ func realGhPRList(dir, branch string) ([]byte, error) {
 	out, err := cmd.Output()
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, fmt.Errorf("gh pr list timed out after %s", prTimeout)
+			return nil, fmt.Errorf("%s timed out after %s", label, prTimeout)
 		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
@@ -212,30 +219,34 @@ func lookupBranch(dir, branch, ownRepo string, in GatherInputs) PRResult {
 // gets an entry; any failure for a branch is LookupUnknown, never LookupNone.
 // parallel is deliberately kept beside in GatherInputs and not folded into it: Rescan's live re-asks pass 1 where Gather passes in.Parallel, so folding would silently change re-ask concurrency at nil hooks.
 func LookupPRs(dir string, branches []string, ownRepo string, parallel int, in GatherInputs) map[string]PRResult {
-	if parallel < 1 {
-		parallel = 1
-	}
-	res := make(map[string]PRResult, len(branches))
 	if strings.TrimSpace(ownRepo) == "" {
+		res := make(map[string]PRResult, len(branches))
 		for _, b := range branches {
 			res[b] = PRResult{Lookup: LookupUnknown, Err: "own repository unknown; cannot filter fork PRs"}
 		}
 		return res
 	}
+	return lookupEach(branches, parallel, func(b string) PRResult { return lookupOne(dir, b, ownRepo, in) })
+}
+
+// lookupEach runs one for every name, at most parallel (at least 1) at a
+// time, and returns the results by name.
+func lookupEach(names []string, parallel int, one func(string) PRResult) map[string]PRResult {
+	res := make(map[string]PRResult, len(names))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, parallel)
-	for _, b := range branches {
+	sem := make(chan struct{}, max(parallel, 1))
+	for _, n := range names {
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(b string) {
+		go func(n string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			r := lookupOne(dir, b, ownRepo, in)
+			r := one(n)
 			mu.Lock()
-			res[b] = r
+			res[n] = r
 			mu.Unlock()
-		}(b)
+		}(n)
 	}
 	wg.Wait()
 	return res
@@ -252,30 +263,9 @@ func realGhPRBaseList(dir, base string) ([]byte, error) {
 	if r := forgeOf(dir); r.Kind == forge.KindGitea {
 		return forge.PRsByBase(r, base)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), prTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "pr", "list",
+	return runGhPRList(dir, "gh pr list --base",
 		"--base", base, "--state", "open", "--limit", strconv.Itoa(prLimit),
 		"--json", "number,headRefName,isCrossRepository")
-	if dir != "" {
-		cmd.Dir = dir
-	}
-	cmd.Env = append(os.Environ(),
-		"GH_PROMPT_DISABLED=1", "GH_PAGER=cat", "PAGER=cat",
-		"GH_NO_UPDATE_NOTIFIER=1", "GH_SPINNER_DISABLED=1", "NO_COLOR=1")
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("gh pr list --base timed out after %s", prTimeout)
-		}
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-			return nil, ghFailure(err, ee.Stderr)
-		}
-		return nil, err
-	}
-	return out, nil
 }
 
 // lookupBaseOne is the open PRs whose base is name, from any head repository:
@@ -318,25 +308,5 @@ func lookupBaseOne(dir, name string, in GatherInputs) PRResult {
 // entry; any failure is LookupUnknown, never LookupNone.
 // parallel is deliberately kept beside in GatherInputs and not folded into it: Rescan's live re-asks pass 1 where Gather passes in.Parallel, so folding would silently change re-ask concurrency at nil hooks.
 func LookupBaseOf(dir string, names []string, parallel int, in GatherInputs) map[string]PRResult {
-	if parallel < 1 {
-		parallel = 1
-	}
-	res := make(map[string]PRResult, len(names))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, parallel)
-	for _, n := range names {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(n string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			r := lookupBaseOne(dir, n, in)
-			mu.Lock()
-			res[n] = r
-			mu.Unlock()
-		}(n)
-	}
-	wg.Wait()
-	return res
+	return lookupEach(names, parallel, func(n string) PRResult { return lookupBaseOne(dir, n, in) })
 }

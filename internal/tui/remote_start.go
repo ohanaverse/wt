@@ -40,7 +40,7 @@ type launchHooks struct {
 	// the model server's gateway (cmd/wt-session's `hooks.build` on the
 	// non-TUI path).
 	gateway gatewayBuildFunc
-	// slot replaces agents.BuildSlotLaunchCmdGateway, the slot-profile build
+	// slot replaces agents.BuildSlotLaunchCmdGatewayInfo, the slot-profile build
 	// (launchRemoteSlot).
 	slot slotBuildFunc
 }
@@ -251,7 +251,7 @@ func (m model) beginRemoteStart(it *modelItem, allow bool, others othersPlan) (m
 	id := m.startRun
 	req := modelapi.StartRequest{Model: it.model.ID, AllowReplace: allow, Others: wireOthers(others)}
 	ch, _ := runRemoteStart(ctx, m.client, m.hold, req, id, m.guardFor(it.model, m.rslot != nil))
-	m.start = &startState{id: id, item: it, allow: allow, others: others, began: time.Now(), cancel: cancel, ch: ch}
+	m.start = &startState{id: id, item: it, allow: allow, others: others, cancel: cancel, ch: ch}
 	m.phase = phaseStarting
 	m.status = ""
 	return m, waitForStart(ch)
@@ -329,8 +329,8 @@ func (m model) handleRemoteStartKey(msg tea.KeyMsg) (model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c":
 		if m.start.jobID == "" {
-			// A copy, as handleStartKey's quit: Update leaves the model it was
-			// given as it found it. quitting drops the start's late result.
+			// A copy: Update leaves the model it was given as it found it.
+			// quitting drops the start's late result.
 			quitting := *m.start
 			quitting.quitting = true
 			m.start = &quitting
@@ -730,11 +730,7 @@ func (m model) staleDropCmd(msg remotePreparedMsg) tea.Cmd {
 	if msg.modelID == "" || m.hold == nil || m.prep != nil || m.phase != phaseModel {
 		return nil
 	}
-	h, id := m.hold, msg.modelID
-	return func() tea.Msg {
-		h.drop(context.Background(), id)
-		return nil
-	}
+	return dropAllCmd(m.hold, []string{msg.modelID})
 }
 
 // handleLaunchingKey is the launching screen's keyboard: esc goes back to the

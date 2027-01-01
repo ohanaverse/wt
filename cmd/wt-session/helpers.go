@@ -108,7 +108,7 @@ func removeGuard() error {
 // in main.go, so a non-interactive invocation (CI, cron, piped command) gets a
 // clear error pointing at -A instead of Bubble Tea's opaque "could not open a
 // new TTY" failure, and `wt start`'s two questions — the others question
-// (decideOthers) and the replace question (askReplace) — the same way (#424).
+// (decideOthers) and the replace question — the same way (#424).
 // Tests override it to control the TTY state deterministically.
 var stdinTTY = cli.IsStdinTTY
 

@@ -173,14 +173,8 @@ func checkAuto(old, newData []byte, o Options) error {
 	if err != nil {
 		return fmt.Errorf("edited file does not parse: %w", err)
 	}
-	var added []string
-	for _, k := range afterUnknown {
-		if !slices.Contains(beforeUnknown, k) {
-			added = append(added, k)
-		}
-	}
-	if len(added) > 0 {
-		return fmt.Errorf("edit adds unknown keys: %v", added)
+	if err := newUnknownKeys(beforeUnknown, afterUnknown); err != nil {
+		return err
 	}
 	if o.CheckAuto == nil {
 		return nil
@@ -310,9 +304,15 @@ func check(before, after profiles.SlotStore, o Options) error {
 	if o.Target != "" && !targetFound {
 		return fmt.Errorf("profile %q is not in the edited file", o.Target)
 	}
+	return newUnknownKeys(before.Unknown, after.Unknown)
+}
+
+// newUnknownKeys refuses an edit that leaves a key in after which before did
+// not hold; keys the file already had are no reason to refuse.
+func newUnknownKeys(before, after []string) error {
 	var added []string
-	for _, k := range after.Unknown {
-		if !slices.Contains(before.Unknown, k) {
+	for _, k := range after {
+		if !slices.Contains(before, k) {
 			added = append(added, k)
 		}
 	}

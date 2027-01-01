@@ -1,8 +1,6 @@
 package removal
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -97,16 +95,6 @@ var (
 		BrRetainedCheckedOut, BrRetainedDefault, BrRetainedUnknown}
 )
 
-// sanitised is ss as one sanitised line each (cleanup.OneLine, which leaves
-// text that already is one unchanged), never nil.
-func sanitised(ss []string) []string {
-	out := make([]string, 0, len(ss))
-	for _, s := range ss {
-		out = append(out, cleanup.OneLine(s))
-	}
-	return out
-}
-
 // enumValue is v when it is one of allowed, else InvalidValue and a problem
 // line naming item i, what (the field) and v.
 func enumValue[T ~string](i int, what string, v T, allowed []T, problems *[]string) string {
@@ -130,8 +118,8 @@ func itemJSON(i int, o Outcome, problems *[]string) ItemJSON {
 		// Reason and Warnings are set through SetReason/AddWarning, but an
 		// Outcome is a plain struct: sanitise again, never trust the input.
 		Reason:   o.ShownReason(),
-		Warnings: sanitised(o.Warnings),
-		Losses:   sanitised(o.LossLines),
+		Warnings: cleanup.OneLines(o.Warnings),
+		Losses:   cleanup.OneLines(o.LossLines),
 	}
 	switch {
 	case o.DeletedTip == "":
@@ -153,7 +141,7 @@ func recordJSON(i int, o RecordOutcome, problems *[]string) RecordJSON {
 		Ref: cleanup.OneLine(o.Item.Ref), ID: cleanup.OneLine(o.Item.Name),
 		Outcome:  enumValue(i, "record outcome", o.Outcome, jsonRecords, problems),
 		Reason:   cleanup.OneLine(o.Reason),
-		Warnings: sanitised(o.Warnings),
+		Warnings: cleanup.OneLines(o.Warnings),
 	}
 	switch {
 	case o.Commit == "":
@@ -163,17 +151,6 @@ func recordJSON(i int, o RecordOutcome, problems *[]string) RecordJSON {
 		*problems = append(*problems, fmt.Sprintf("record %d: commit %q is not a full commit id", i, o.Commit))
 	}
 	return j
-}
-
-func marshal(e Envelope) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(e); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 // Encode renders outcomes as the envelope, every one of them, in the order
@@ -204,7 +181,7 @@ func EncodeReport(outcomes []Outcome, meta Meta) (doc []byte, partial bool, err 
 	if len(problems) > 0 {
 		e.Error = &ErrorJSON{Message: partialMessage(problems)}
 	}
-	doc, err = marshal(e)
+	doc, err = cleanup.EncodeDocument(e)
 	return doc, e.Error != nil, err
 }
 
@@ -233,5 +210,5 @@ func EncodeError(meta Meta, err error) ([]byte, error) {
 	if err != nil {
 		msg = cleanup.OneLine(err.Error())
 	}
-	return marshal(Envelope{Version: EnvelopeVersion, Repo: meta.Repo, DryRun: meta.DryRun, Items: []ItemJSON{}, Error: &ErrorJSON{Message: msg}})
+	return cleanup.EncodeDocument(Envelope{Version: EnvelopeVersion, Repo: meta.Repo, DryRun: meta.DryRun, Items: []ItemJSON{}, Error: &ErrorJSON{Message: msg}})
 }

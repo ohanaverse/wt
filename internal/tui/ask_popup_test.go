@@ -46,7 +46,7 @@ func TestAskKeysRoute(t *testing.T) {
 		bind := func(mm model) (model, tea.Cmd) { answered = "yes"; return mm, nil }
 		decline := func(mm model) (model, tea.Cmd) { answered = "no"; return mm, nil }
 		m := model{}
-		s := newAskState(themes.Theme{}, 80, 24, "launch here?", []string{"root is on feat"}, phaseModel, bind, decline)
+		s := newAskStateFor(themes.Theme{}, 80, 24, "launch here?", []string{"root is on feat"}, phaseModel, bind, decline)
 		next, _ := m.seedAsk(s)
 		var cmd tea.Cmd
 		for _, k := range tc.keys {
@@ -93,7 +93,7 @@ func TestAskHintsMatchTheHandlers(t *testing.T) {
 		if tc.skip {
 			s = newAskProfileState(m.theme, 80, 24, "apply profile?", []string{"omlx/qwen3.8"}, phaseModel, bind, skipFn, decline)
 		} else {
-			s = newAskState(m.theme, 80, 24, "launch here?", []string{"root is on feat"}, phaseModel, bind, decline)
+			s = newAskStateFor(m.theme, 80, 24, "launch here?", []string{"root is on feat"}, phaseModel, bind, decline)
 		}
 		next, _ := m.seedAsk(s)
 
@@ -126,7 +126,7 @@ func TestAskHintsMatchTheHandlers(t *testing.T) {
 // person sees the warnings before the terminal is released.
 func TestAskViewShowsTitleBodyAndChoices(t *testing.T) {
 	m := model{theme: themes.Theme{}, width: 80, height: 24}
-	next, _ := m.seedAsk(newAskState(m.theme, 80, 24, "launch here?", []string{"root is on feat, not main"}, phaseModel, nil, nil))
+	next, _ := m.seedAsk(newAskStateFor(m.theme, 80, 24, "launch here?", []string{"root is on feat, not main"}, phaseModel, nil, nil))
 	v := next.View()
 	for _, want := range []string{"launch here?", "root is on feat, not main", "launch anyway", "go back"} {
 		if !strings.Contains(v, want) {

@@ -72,27 +72,12 @@ func (m *pickModel) fit() {
 // (with their reason) but Enter on them does not select.
 func newPickModel(rows []modelapi.Row, scores modelapi.ScoresInfo, theme themes.Theme) pickModel {
 	tbl := buildTable(tableInput{agent: "", rows: rows, usage: newUsageStore()}, "")
-	items := tbl.items
 	note := scoresNote(scores)
-	for _, it := range items {
-		it.scoresNote = note
-	}
-	delegate := themes.ListDelegate(theme)
-	delegate.ShowDescription = false
-	delegate.SetSpacing(0)
-	listItems := make([]list.Item, len(items))
-	for i, it := range items {
-		listItems[i] = it
-	}
+	tbl.setScoresNote(note)
 	// 80x24 matches the common default terminal size other picker fixtures
 	// in this package use; the real program resizes via the WindowSizeMsg
 	// bubbletea sends immediately on start.
-	l := list.New(listItems, delegate, 80, 24)
-	l.Title = tbl.header
-	styleTableTitle(&l, theme)
-	l.SetShowStatusBar(false)
-	l.InfiniteScrolling = true // the cursor wraps at either edge (spec §6)
-	return pickModel{list: l, scoresNote: note}
+	return pickModel{list: newTableList(tbl, theme, 80, 24), scoresNote: note}
 }
 
 func (m pickModel) Init() tea.Cmd { return nil }

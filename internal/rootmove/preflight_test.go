@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/cleanup"
 	"github.com/ohanaverse/wt/internal/rescue"
 	"github.com/ohanaverse/wt/internal/sessionclaim"
@@ -384,49 +385,6 @@ func heldWarnings(p *Plan) []string {
 	return out
 }
 
-// procStart returns pid's start time in epoch seconds — what a claim records
-// (docs/contracts/session-claims.md: equal to the real start within 5 s). A
-// fixture "other session" must read live under that rule, and this package
-// cannot fake sessionclaim's process seams (unexported), so the claim names a
-// real child's real start time, read from ps's lstart in the local zone.
-// (Shape: rootclaim's holdlaunch_test, cleanup's snapshot_test, rescue's
-// preflight_test.)
-func procStart(t *testing.T, pid int) int64 {
-	t.Helper()
-	cmd := exec.Command("ps", "-o", "lstart=", "-p", fmt.Sprint(pid))
-	cmd.Env = append(os.Environ(), "LC_ALL=C") // English month names for the parse
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatalf("ps lstart for %d: %v", pid, err)
-	}
-	start, err := time.ParseInLocation(time.ANSIC, strings.TrimSpace(string(out)), time.Local)
-	if err != nil {
-		t.Fatalf("parse lstart %q: %v", out, err)
-	}
-	return start.Unix()
-}
-
-// holderClaim spawns a short-lived real process and claims path for it under
-// commonDir — a fixture "other session" that reads live under the claim
-// contract's liveness rule (real pid, real start time, never manufactured).
-// The child and its claim are cleaned up. (Shape: rootclaim's holdlaunch_test,
-// cleanup's snapshot_test, rescue's preflight_test.)
-func holderClaim(t *testing.T, commonDir, path, branch, agent string) sessionclaim.Claim {
-	t.Helper()
-	child := exec.Command("sleep", "30")
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	c := sessionclaim.Claim{PID: child.Process.Pid, Started: procStart(t, child.Process.Pid), Path: path, Branch: branch, Agent: agent}
-	release, err := sessionclaim.Hold(commonDir, c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(release)
-	return c
-}
-
 // TestPreflightHeldWarnsAndPlans checks a root another live wt session holds
 // warns and still plans: Preflight appends exactly one HeldWarningPrefix
 // warning naming the holder (pid included) to the plan and returns the plan —
@@ -466,7 +424,7 @@ func TestPreflightHeldWarnsAndPlans(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t)
 			f.onBranch("topic")
-			claim := holderClaim(t, f.commonDir(), c.path(t, f), "topic", "codex")
+			claim := claimtest.HolderClaim(t, f.commonDir(), c.path(t, f), "topic", "codex")
 			eng := f.engine()
 			t0 := time.Now()
 			p, err := eng.Preflight("")
@@ -510,7 +468,7 @@ func TestPreflightHeldFromLinkedWorktreeClaimIsIgnored(t *testing.T) {
 	f := newFixture(t)
 	f.onBranch("topic")
 	side := f.Worktree("side")
-	holderClaim(t, f.commonDir(), side, "side", "codex")
+	claimtest.HolderClaim(t, f.commonDir(), side, "side", "codex")
 	p, err := f.engine().Preflight("")
 	if err != nil {
 		t.Fatalf("Preflight: %v", err)

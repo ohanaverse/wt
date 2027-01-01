@@ -401,8 +401,8 @@ func TestFetchModelIDsSendsNoHeaderWithoutAKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"a"}]}`))
 	}))
 	defer srv.Close()
-	if ids := FetchModelIDs(testClient, srv.URL); !slices.Equal(ids, []string{"a"}) {
-		t.Fatalf("FetchModelIDs = %v, want [a]", ids)
+	if ids, err := FetchModelIDsErr(testClient, srv.URL); err != nil || !slices.Equal(ids, []string{"a"}) {
+		t.Fatalf("FetchModelIDsErr = %v, %v, want [a]", ids, err)
 	}
 	if _, err := FetchModelIDsKeyed(testClient, srv.URL, ""); err != nil {
 		t.Fatalf("FetchModelIDsKeyed(no key): %v", err)

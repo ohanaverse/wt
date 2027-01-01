@@ -1,6 +1,6 @@
 // Package hoststop is `wt-model stop <provider>|--all`: one live inventory
 // round read into the stoppable candidates and provider families
-// (ReadStopState), and the stop loop that takes them down (StopEntries).
+// (ReadStopStateSessions), and the stop loop that takes them down (StopEntries).
 // It drives the lifecycle engine and reads the local inventory, so it sits
 // on the admin side of the import graph (internal/depcheck): a session
 // library package never links it. The numbered picker a client session
@@ -23,15 +23,15 @@ import (
 	"github.com/ohanaverse/wt/internal/localmodels"
 )
 
-// stopDeps are `wt-model stop`'s seams: live inventory, the two live-session
-// reads, the batch of stops, the batch's single proxy restart and the pidfile
-// read behind a refused port. Tests substitute all six.
+// stopDeps are `wt-model stop`'s seams: live inventory, the live client
+// sessions, the batch of stops, the batch's single proxy restart, the pidfile
+// read behind a refused port and the readiness-command probe of a
+// machine-scoped family. Tests substitute all six.
 type stopDeps struct {
 	inventory func(*config.Config) localmodels.Snapshot
-	counts    func(modelIDs []string) map[string]int
-	// live is the session count of every model id with a live session,
-	// unregistered ids included — the family-wide count.
-	live func() map[string]int
+	// sessions is the session count of every model id with a live session,
+	// unregistered ids included, so a family-wide count reads them all.
+	sessions map[string]int
 	// begin starts a batch of stops (lifecycle.BeginStops): it sends every
 	// ollama stop at once, and the batch's Stop then finishes one model at a
 	// time under one shared wait (#379).
@@ -63,21 +63,11 @@ type stopBatch interface {
 // store was deleted with Task 19, and a client session's use of a model is the
 // model server's to know (the catalog's per-row session count), so the caller
 // reads it there and passes it in, by model id (nil: none known, nothing
-// asked about). counts and live stay seams for the tests that pin how a count
-// would be worded.
+// asked about).
 func defaultStopDeps(sessions map[string]int) stopDeps {
 	return stopDeps{
 		inventory: localmodels.Inventory,
-		counts: func(ids []string) map[string]int {
-			out := map[string]int{}
-			for _, id := range ids {
-				if n := sessions[id]; n > 0 {
-					out[id] = n
-				}
-			}
-			return out
-		},
-		live: func() map[string]int { return sessions },
+		sessions:  sessions,
 		begin: func(ctx context.Context, cfg *config.Config, entries []localmodels.Entry) stopBatch {
 			return lifecycle.BeginStops(ctx, cfg, entries)
 		},
@@ -113,7 +103,7 @@ type FamilyState struct {
 	Down bool
 	// Sessions is the number of live wt sessions on any model of the family,
 	// and Users the model ids they use, sorted. Taken from every live
-	// session (stopDeps.live; none since Task 19 deleted the refcount store),
+	// session (stopDeps.sessions; none since Task 19 deleted the refcount store),
 	// so it does not depend on the candidates: it counts a
 	// model that does not read as running and a discovered model no registry
 	// lists. A stop that takes the whole provider down asks about these.
@@ -135,19 +125,6 @@ type StopState struct {
 	Families   map[string]FamilyState
 }
 
-// Unknown lists, sorted, the families whose probe was neither trusted nor
-// refused: wt cannot say whether they are running anything.
-func (s StopState) Unknown() []string {
-	var out []string
-	for fam, fs := range s.Families {
-		if fs.Untrusted && !fs.Down {
-			out = append(out, fam)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 // Loading returns, by family, what a pidfile behind a refused port said
 // (FamilyState.Loading) for the families where it said anything: a server
 // still loading, a live process that is not one, or a process table wt could
@@ -162,15 +139,10 @@ func (s StopState) Loading() map[string]lifecycle.Loading {
 	return out
 }
 
-// ReadStopState takes one live inventory snapshot and one read of the live
-// sessions and returns what `wt-model stop` needs from them.
-func ReadStopState(cfg *config.Config) StopState {
-	return ReadStopStateSessions(cfg, nil)
-}
-
-// ReadStopStateSessions is ReadStopState with the live client sessions the
-// caller read from the model server: the count of sessions using each model
-// id. A model one uses is asked about before a stop takes it down.
+// ReadStopStateSessions takes one live inventory snapshot and returns what
+// `wt-model stop` needs from it and from the live client sessions the caller
+// read from the model server: the count of sessions using each model id. A
+// model one uses is asked about before a stop takes it down.
 func ReadStopStateSessions(cfg *config.Config, sessions map[string]int) StopState {
 	return stopState(cfg, defaultStopDeps(sessions))
 }
@@ -194,8 +166,8 @@ func stopState(cfg *config.Config, d stopDeps) StopState {
 			st.Families[fam] = fs
 		}
 	}
-	for id, n := range d.live() {
-		fam := modelFamily(cfg, id)
+	for id, n := range d.sessions {
+		fam := localmodels.ModelFamily(cfg, id)
 		if n == 0 || !lifecycle.CanStop(fam) {
 			continue
 		}
@@ -228,24 +200,7 @@ func machineCandidate(cfg *config.Config, snap localmodels.Snapshot, family stri
 	if !ok {
 		return Candidate{}, false
 	}
-	return Candidate{Entry: en, Sessions: d.counts([]string{en.ModelID})[en.ModelID]}, true
-}
-
-// modelFamily is the provider family a session's model id belongs to: the
-// registry model's provider when the id is registered (a cloud model has no
-// local server, so none), else the id's own prefix — a discovered model's id
-// is family-prefixed (config.DiscoveredModelID). "" when wt has no probe for
-// it.
-func modelFamily(cfg *config.Config, id string) string {
-	if i := config.IndexModelByID(cfg.Models, id); i >= 0 {
-		m := cfg.Models[i]
-		if loc, err := cfg.ResolveLocation(m); err != nil || loc != config.LocationLocal {
-			return ""
-		}
-		return localmodels.Family(m.ProviderID)
-	}
-	prefix, _, _ := strings.Cut(id, "/")
-	return localmodels.Family(prefix)
+	return Candidate{Entry: en, Sessions: d.sessions[en.ModelID]}, true
 }
 
 func candidatesFrom(snap localmodels.Snapshot, d stopDeps) []Candidate {
@@ -284,21 +239,10 @@ func candidatesFrom(snap localmodels.Snapshot, d stopDeps) []Candidate {
 		}
 		return ids
 	}
-	allIDs := make([]string, 0, len(cands))
-	seen := map[string]bool{}
-	for _, e := range cands {
-		for _, id := range aliasOf(e) {
-			if !seen[id] {
-				seen[id] = true
-				allIDs = append(allIDs, id)
-			}
-		}
-	}
-	counts := d.counts(allIDs)
 	own := func(e localmodels.Entry) int {
 		n := 0
 		for _, id := range aliasOf(e) {
-			n += counts[id]
+			n += d.sessions[id]
 		}
 		return n
 	}
@@ -320,19 +264,6 @@ func candidatesFrom(snap localmodels.Snapshot, d stopDeps) []Candidate {
 		out = append(out, Candidate{Entry: e, Sessions: n})
 	}
 	return out
-}
-
-// stopSignalCtx is a test seam: production uses realStopSignalCtx, following the
-// var/realfunc shape CLAUDE.md documents for package-level seams.
-var stopSignalCtx = realStopSignalCtx
-
-// realStopSignalCtx returns a context cancelled by Ctrl+C or SIGTERM. Without
-// a context of its own, a wedged `ollama stop`/`omlx stop`/`mtplx stop` would
-// block `wt-model stop` with no way out but killing the terminal. Cancelling is
-// deliberately not fatal — the stop in flight is killed, the rest are skipped,
-// and wt still prints its summary.
-func realStopSignalCtx() (context.Context, context.CancelFunc) {
-	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
 // ErrStopCancelled is what a stop loop returns when Ctrl+C or SIGTERM ended it
@@ -440,7 +371,11 @@ func stopEntries(ctx context.Context, w io.Writer, cfg *config.Config, d stopDep
 // anything else. Its one caller, `wt-model stop`, reaches the wait from
 // wt-model's main exit path.
 func StopEntries(w io.Writer, cfg *config.Config, entries []localmodels.Entry) error {
-	ctx, cancel := stopSignalCtx()
+	// Without a context of its own, a wedged `ollama stop`/`omlx stop`/`mtplx
+	// stop` would block `wt-model stop` with no way out but killing the
+	// terminal. Cancelling is deliberately not fatal: the stop in flight is
+	// killed, the rest are skipped, and wt still prints its summary.
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	return stopEntries(ctx, w, cfg, defaultStopDeps(nil), entries)
 }

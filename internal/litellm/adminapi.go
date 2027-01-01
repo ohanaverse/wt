@@ -134,24 +134,6 @@ func dbModelsOf(rows []modelInfoRow) []DBModel {
 	return out
 }
 
-// Routes lists the route names (model_name) of the database rows wt owns:
-// marked wt_managed and under a DBIDPrefix id, the rows a sync plans with.
-// Sorted, each name once. Rows of any other owner are left out.
-func (c *AdminClient) Routes(ctx context.Context) ([]string, error) {
-	rows, err := c.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, m := range rows {
-		if isManagedDB(m) && strings.HasPrefix(m.ID, DBIDPrefix) && !slices.Contains(names, m.ModelName) {
-			names = append(names, m.ModelName)
-		}
-	}
-	slices.Sort(names)
-	return names, nil
-}
-
 // ListedRoute is one route `wt-model litellm list` shows from the database:
 // a model route (Kind "model", one per name) or one alias deployment (Kind
 // "alias", one per row: Name the alias id, Target the registry model id and
@@ -162,7 +144,8 @@ type ListedRoute struct {
 }
 
 // RouteList lists, from one listing, the routes wt owns in the database: the
-// model routes Routes names (Kind "model"), then every alias row (IsAliasDB;
+// model routes (the route names, model_name, of the rows isModelDB holds for;
+// Kind "model"), then every alias row (IsAliasDB;
 // alias and target read from the row id, #596) sorted by alias, order and
 // target. Rows of any other owner are left out.
 func (c *AdminClient) RouteList(ctx context.Context) ([]ListedRoute, error) {
@@ -173,7 +156,7 @@ func (c *AdminClient) RouteList(ctx context.Context) ([]ListedRoute, error) {
 	var models, aliases []ListedRoute
 	for _, m := range rows {
 		switch {
-		case isManagedDB(m) && strings.HasPrefix(m.ID, DBIDPrefix):
+		case isModelDB(m):
 			if !slices.ContainsFunc(models, func(r ListedRoute) bool { return r.Name == m.ModelName }) {
 				models = append(models, ListedRoute{Name: m.ModelName, Kind: "model"})
 			}

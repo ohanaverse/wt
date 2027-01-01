@@ -346,6 +346,52 @@ func applyResolvedProfile(cmd *exec.Cmd, agent string, rp profiles.ResolvedProfi
 	return contentCleanup, nil
 }
 
+// claimRun wires this process's stdio to cmd and claims the worktree it runs
+// in; release takes the claim down, is never nil and is safe to call twice.
+//
+// Every launch claims the worktree the agent runs in, for exactly the agent's
+// run (Task 405): another launch there warns about this session (held) while it
+// lasts. A slot-profile launch is a launch path like any other. The site is
+// read from cmd.Dir — the directory the agent will actually run in — after any
+// worktree creation, so a bare-branch launch claims the worktree it created,
+// never the root. A command with no Dir names no directory and claims nothing:
+// filepath.Abs("") is the working directory, and a claim there would give every
+// other session a false held warning for a root this launch never named
+// (claimLaunch guards the same way). holdLaunch's early claim (launchHere) is
+// the same claim file, twice-safe. HoldLaunch's others are dropped on purpose:
+// the launch warnings' pass (RunE's confirmLaunch, or the TUI's gate) named any
+// other holder already, and a launch prints exactly one held line. A claim that
+// cannot be read or written is one note and never a refusal.
+func claimRun(cmd *exec.Cmd, agent string) (release func()) {
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	release = func() {} // the no-Dir release, so a caller's defer is unconditional
+	if cmd.Dir != "" {
+		held, _, cerr := rootclaim.HoldLaunch(cmd.Dir, agent)
+		release = held
+		if cerr != nil {
+			fmt.Fprintf(osStderr, "wt: note: %s\n", sessionclaim.CheckFailed(cmd.Dir, cerr))
+		}
+	}
+	return release
+}
+
+// exitAsAgent ends a run as the agent ended: nil for nil, os.Exit with the
+// agent's status for a non-zero exit (so a deferred call does not run), and
+// any other error returned.
+func exitAsAgent(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		os.Exit(ee.ExitCode())
+	}
+	return err
+}
+
 // runTail is what runAgentCmd does after the agent exits beyond the shared
 // steps: End ends the client session (it runs before the os.Exit branch, so
 // the DELETE goes out on every exit) and PriceNote, when set, prints the
@@ -376,31 +422,7 @@ func (t runTail) release() {
 // os.Exit(ExitCode) branch so a non-zero agent exit is still surveyed — a
 // crashed session is exactly a "did it work? no" data point.
 func runAgentCmd(cmd *exec.Cmd, agent string, m config.Model, cfg *config.Config, pp *precomputedProfiles, tail runTail) error {
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	// Every launch claims the worktree the agent runs in, for exactly the
-	// agent's run (Task 405): another launch there warns about this session
-	// (held) while it lasts. The site is read from cmd.Dir — the directory
-	// the agent will actually run in — after any worktree creation, so a
-	// bare-branch launch claims the worktree it created, never the root.
-	// A command with no Dir names no directory and claims nothing:
-	// filepath.Abs("") is the working directory, and a claim there would
-	// give every other session a false held warning for a root this launch
-	// never named (claimLaunch guards the same way). holdLaunch's early claim
-	// (launchHere) is the same claim file, twice-safe.
-	// HoldLaunch's others are dropped on purpose: RunE's confirmLaunch named
-	// any other holder already, and a launch prints exactly one held line. A
-	// claim that cannot be read or written is one note and never a refusal.
-	claimRelease := func() {} // the no-Dir release, so the defer below is unconditional
-	if cmd.Dir != "" {
-		release, _, cerr := rootclaim.HoldLaunch(cmd.Dir, agent)
-		claimRelease = release
-		if cerr != nil {
-			fmt.Fprintf(osStderr, "wt: note: %s\n", sessionclaim.CheckFailed(cmd.Dir, cerr))
-		}
-	}
+	claimRelease := claimRun(cmd, agent)
 	defer claimRelease() // every exit path below releases; safe twice
 
 	profileCleanup, perr := applyProfileForLaunch(cmd, agent, m, cfg, pp, tail.HeaderMode)
@@ -441,12 +463,5 @@ func runAgentCmd(cmd *exec.Cmd, agent string, m config.Model, cfg *config.Config
 	if tail.PriceNote != nil {
 		tail.PriceNote()
 	}
-	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			os.Exit(ee.ExitCode())
-		}
-		return err
-	}
-	return nil
+	return exitAsAgent(err)
 }
