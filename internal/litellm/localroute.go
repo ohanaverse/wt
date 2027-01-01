@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,6 +90,22 @@ func LocalRouteFor(cfg *config.Config, m config.Model) (LocalRoute, bool) {
 	return LocalRoute{Model: model, APIBase: base}, true
 }
 
+// LoopbackBase reports whether apiBase is plainly an address of this host: an
+// http or https URL with no userinfo whose host is localhost, in 127.0.0.0/8 or
+// ::1. Everything else is no, other spellings of loopback included.
+func LoopbackBase(apiBase string) bool {
+	u, err := url.Parse(apiBase)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+		return false
+	}
+	// Not EqualFold, which also takes a long s for an s.
+	if strings.ToLower(u.Hostname()) == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	return err == nil && ip.Zone() == "" && !ip.Is4In6() && ip.IsLoopback()
+}
+
 // localParams are the litellm_params, besides model and api_base, a local
 // deployment may carry with any value: none selects a model, an endpoint or a
 // credential. Anything not listed here or in offParams refuses.
@@ -99,7 +117,7 @@ var localParams = []string{
 }
 
 // offParams are the flags LiteLLM adds to every listed row with a false default
-// (GenericLiteLLMParams in litellm/types/router.py, 1.113.3). Only false is
+// (GenericLiteLLMParams in litellm/types/router.py, 1.116.0). Only false is
 // allowed: use_litellm_proxy, for one, sends the request to another proxy.
 var offParams = []string{
 	"allow_client_keepalive_override", "merge_reasoning_content_in_choices",
@@ -119,8 +137,8 @@ var offParams = []string{
 // with: a config.yaml other than the one checked, when the proxy's LaunchAgent
 // does not say which it uses; a model the proxy was started with (--model), a
 // model_alias_map or completion_model set only in the database or edited out of
-// config.yaml without a restart, router_settings on the host's own key or its
-// team, and guardrails or callbacks that change the model.
+// config.yaml without a restart, and callbacks that change the model. The
+// settings of the key a request is forwarded with are CheckLocalKey's.
 func OnlyLocalRoutes(deps []Deployment, name string, want []LocalRoute) bool {
 	// LiteLLM splits a model on commas before looking any name up
 	// (proxy/route_llm_request.py) and calls each part, so the rows under the
@@ -165,15 +183,20 @@ func isLocalDeployment(d Deployment, want []LocalRoute) bool {
 
 // GroupAliases is every name router_settings.model_group_alias renames, hidden
 // ones included, from config.yaml and the database alike. It is an error, and
-// so refuses every name, when the router's default_litellm_params could redirect
-// a call: LiteLLM fills them into every request, over the deployment it picked.
+// so refuses every name, when the router's default_litellm_params could
+// redirect a call: LiteLLM fills them into every request, over the deployment
+// it picked. It is one too when the running proxy could hand a request to
+// anything else, or does not show that it cannot: a callback or an alert
+// (checkQuiet), a response cache or a guardrail.
 //
-// It takes two reads (LiteLLM 1.113.3). /router/settings lays the configured
+// It takes four reads (LiteLLM 1.116.0). /router/settings lays the configured
 // values over the running router's, so a changed file or database row hides
 // what the router still does: until the next config poll for an alias, until a
 // restart for the default params. /get/config/callbacks has the running
 // router's aliases, but no default params, so those count only when nothing is
-// configured over them (source "default").
+// configured over them (source "default"). Neither shows the cache the process
+// runs with, which /health/readiness/details does (null when there is none), or
+// the guardrails, which /v2/guardrails/list does, config.yaml's included.
 //
 // No error quotes an answer: /get/config/callbacks carries secrets.
 func (c *AdminClient) GroupAliases(ctx context.Context) (map[string]bool, error) {
@@ -185,9 +208,18 @@ func (c *AdminClient) GroupAliases(ctx context.Context) (map[string]bool, error)
 		return nil, err
 	}
 	var running struct {
-		Values map[string]json.RawMessage `json:"router_settings"`
+		Values       map[string]json.RawMessage `json:"router_settings"`
+		Callbacks    json.RawMessage            `json:"callbacks"`
+		Destinations json.RawMessage            `json:"active_alerting_destinations"`
+		Alerts       json.RawMessage            `json:"alerts"`
 	}
 	if err := c.readAnswer(ctx, "/get/config/callbacks", &running); err != nil {
+		return nil, err
+	}
+	if err := checkQuiet(running.Callbacks, running.Destinations, running.Alerts); err != nil {
+		return nil, err
+	}
+	if err := c.checkNoCacheOrGuardrail(ctx); err != nil {
 		return nil, err
 	}
 	names := map[string]bool{}
@@ -216,6 +248,64 @@ func (c *AdminClient) GroupAliases(ctx context.Context) (map[string]bool, error)
 	return names, nil
 }
 
+// checkQuiet is an error unless /get/config/callbacks shows that nothing logs
+// or alerts (LiteLLM 1.116.0, get_config in proxy/proxy_server.py): callbacks,
+// from config.yaml, the database or the running process, and the alerting
+// destinations are empty lists, and no listed alert has active_alerts. email
+// and ms_teams are always listed, without active_alerts, so a listing alone is
+// not one that is on.
+func checkQuiet(callbacks, destinations, alerts json.RawMessage) error {
+	if !emptyList(callbacks) {
+		return errors.New("litellm: the proxy has a logging callback, or did not say that it has none")
+	}
+	if !emptyList(destinations) {
+		return errors.New("litellm: the proxy has alerting on, or did not say that it is off")
+	}
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(alerts, &list) != nil || list == nil {
+		return errors.New("litellm: the proxy did not say which alerts it has")
+	}
+	for _, a := range list {
+		var name string
+		if json.Unmarshal(a["name"], &name) != nil || name == "" {
+			return errors.New("litellm: the proxy lists an alert wt cannot read")
+		}
+		if on, ok := a["active_alerts"]; ok && !emptyList(on) {
+			return errors.New("litellm: the proxy has an active alert")
+		}
+	}
+	return nil
+}
+
+// checkNoCacheOrGuardrail is an error unless the running proxy says it has no
+// response cache, which can be on another host, and no guardrail, which can be
+// a service the prompt is sent to.
+func (c *AdminClient) checkNoCacheOrGuardrail(ctx context.Context) error {
+	var ready map[string]json.RawMessage
+	if err := c.readAnswer(ctx, "/health/readiness/details", &ready); err != nil {
+		return err
+	}
+	if string(ready["cache"]) != "null" {
+		return errors.New("litellm: the proxy has a response cache, or did not say that it has none")
+	}
+	var list struct {
+		Guardrails json.RawMessage `json:"guardrails"`
+	}
+	if err := c.readAnswer(ctx, "/v2/guardrails/list", &list); err != nil {
+		return err
+	}
+	if !emptyList(list.Guardrails) {
+		return errors.New("litellm: the proxy has a guardrail, or did not say that it has none")
+	}
+	return nil
+}
+
+// emptyList reports whether raw is the JSON empty array: not absent, not null.
+func emptyList(raw json.RawMessage) bool {
+	var l []json.RawMessage
+	return json.Unmarshal(raw, &l) == nil && l != nil && len(l) == 0
+}
+
 // harmlessDefault reports whether a default param cannot redirect a call.
 // LiteLLM skips null values, and always adds metadata with its caching groups,
 // which when set can answer one model's request from another's cache.
@@ -239,8 +329,9 @@ func harmlessDefault(key string, value any) bool {
 // takes every name that matches it and has no route of its own, so a local
 // model's requests would go to it once that model's route is gone. LiteLLM
 // lists one as written when it knows no model for it, else as one row per known
-// model, all with the deployment's id (expand_wildcard_deployments_for_model_info
-// in proxy/auth/model_checks.py, 1.113.3), so the pattern is lost and any
+// model no deployment serves by name, all with the deployment's id
+// (expand_wildcard_deployments_for_model_info in proxy/auth/model_checks.py,
+// 1.116.0), so the pattern is lost and any
 // wildcard counts. A model_group_alias is listed with its target's id too:
 // aliases, from GroupAliases, tells those rows apart. A database wildcard that
 // expands to a single model cannot be told from an ordinary row.
@@ -263,23 +354,40 @@ func HasWildcard(deps []Deployment, aliases map[string]bool) bool {
 }
 
 // CheckProxyConfig is an error when the proxy's config.yaml renames requested
-// models (litellm_settings.model_alias_map, general_settings.completion_model)
-// or has a wildcard route, or when wt cannot tell: no answer of the proxy shows
-// the first two. It reads the file as SubscriptionHazards does. cfgPath ""
-// (PairedConfigPath: which file the proxy runs on is not known), a file that
-// is missing or cannot be read, YAML wt does not evaluate as LiteLLM does and an
-// env that names another config are errors, and so is a LaunchAgent that starts
-// the proxy with another one. When its plist cannot be read, or names no
-// config, the file is taken to be the right one: the host is trusted with that.
-// No error quotes a value.
+// models (litellm_settings.model_alias_map, general_settings.completion_model),
+// has a wildcard route, or could hand a request to something else: a logger,
+// cache or alert, an input or service callback, a guardrail, a pass-through
+// endpoint, a forward proxy, a global api_base or the MCP semantic tool
+// filter, in the file or in env. It is one too when debug logging is on, when
+// the proxy's database is not one on this Mac (checkLocalDatabase), and when wt
+// cannot tell: no answer of the proxy shows the renames. It reads the file as
+// SubscriptionHazards does. cfgPath "" (PairedConfigPath: which file the proxy
+// runs on is not known), a file that is missing or cannot be read, YAML wt does
+// not evaluate as LiteLLM does and an env that names another config are errors,
+// and so is a LaunchAgent that starts the proxy with another one. When its
+// plist cannot be read, or names no config, the file is taken to be the right
+// one: the host is trusted with that. No error quotes a value.
 func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 	if cfgPath == "" {
 		return errors.New("litellm: " + ConfigNotIdentifiedHazard)
 	}
-	for _, name := range []string{"LITELLM_CONFIG_BUCKET_NAME", "CONFIG_FILE_PATH"} {
+	for _, name := range configLoaderEnvNames {
 		if env.IsSet(name) {
 			return fmt.Errorf("litellm: %s is set in the proxy's environment, so it does not load the config.yaml wt checks", name)
 		}
+	}
+	// httpx takes these for a loopback api_base too, unless NO_PROXY names it.
+	// Python matches these names whatever their case.
+	for _, name := range env.names() {
+		switch strings.ToUpper(name) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+			if env.value(name) != "" {
+				return fmt.Errorf("litellm: %s is set in %s, so the proxy may send a local model's requests to it", name, env.Source)
+			}
+		}
+	}
+	if err := checkCommand(env); err != nil {
+		return err
 	}
 	if env.config != "" && !samePath(env.config, cfgPath) {
 		return errors.New("litellm: the proxy's LaunchAgent starts it with another --config than the config.yaml wt checks (set WT_LITELLM_CONFIG in serve's own environment, its LaunchAgent plist, to that file)")
@@ -301,6 +409,38 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 	if v := mapGet(mapGet(root, "general_settings"), "completion_model"); v != nil && !isNull(v) {
 		return errors.New("litellm: config.yaml sets general_settings.completion_model, which replaces the requested model")
 	}
+	for _, path := range []string{
+		"litellm_settings.success_callback", "litellm_settings.failure_callback", "litellm_settings.callbacks",
+		"litellm_settings.input_callback", "litellm_settings.service_callback", "litellm_settings.guardrails",
+		"general_settings.alerting", "general_settings.pass_through_endpoints", "guardrails",
+	} {
+		v := root
+		for _, key := range strings.Split(path, ".") {
+			v = mapGet(v, key)
+		}
+		if v != nil && !isNull(v) && (v.Kind != yaml.SequenceNode || len(v.Content) > 0) {
+			return fmt.Errorf("litellm: config.yaml sets %s, which can send request data elsewhere", path)
+		}
+	}
+	if vars := mapGet(root, "environment_variables"); vars != nil && vars.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(vars.Content); i += 2 {
+			name, v := vars.Content[i].Value, vars.Content[i+1]
+			// LiteLLM re-reads these on every get_config, so any value counts.
+			if slices.Contains(configLoaderEnvNames, name) {
+				return fmt.Errorf("litellm: config.yaml sets environment_variables.%s, so the proxy may not load the config.yaml wt checks", name)
+			}
+			switch strings.ToUpper(name) {
+			case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY":
+				// LiteLLM 1.116.0 sets a null to the string "None".
+				if v.Kind != yaml.ScalarNode || isNull(v) || v.Value != "" {
+					return fmt.Errorf("litellm: config.yaml sets environment_variables.%s, a forward proxy", name)
+				}
+			}
+		}
+	}
+	if v := mapGet(mapGet(root, "litellm_settings"), "cache"); v != nil && !isNull(v) && (v.Tag != "!!bool" || !strings.EqualFold(v.Value, "false")) {
+		return errors.New("litellm: config.yaml sets litellm_settings.cache, which keeps answers in a store that can be on another host")
+	}
 	if list := mapGet(root, "model_list"); list != nil {
 		for _, row := range list.Content {
 			if name := mapGet(row, "model_name"); name != nil && strings.Contains(name.Value, "*") {
@@ -308,8 +448,22 @@ func CheckProxyConfig(cfgPath string, env ProxyEnv) error {
 			}
 		}
 	}
-	return nil
+	if err := checkGlobals(root); err != nil {
+		return err
+	}
+	if v := mapGet(mapGet(root, "environment_variables"), "LITELLM_LOG"); v != nil && !isNull(v) &&
+		(v.Kind != yaml.ScalarNode || strings.EqualFold(strings.TrimSpace(v.Value), "debug") || strings.HasPrefix(v.Value, environRef)) {
+		return errors.New("litellm: config.yaml sets environment_variables.LITELLM_LOG to debug logging, or to a value wt cannot check")
+	}
+	if err := checkNoDebug(root, env); err != nil {
+		return err
+	}
+	// Last: a setting above is the more telling reason.
+	return checkLocalDatabase(root, env)
 }
+
+// configLoaderEnvNames make LiteLLM load another config than its config.yaml.
+var configLoaderEnvNames = []string{"LITELLM_CONFIG_BUCKET_NAME", "CONFIG_FILE_PATH"}
 
 // samePath reports whether named, a path in the proxy's command, is the file at
 // path. A relative one is not: it depends on where the proxy was started.

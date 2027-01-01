@@ -103,7 +103,7 @@ func TestLocalCatalog(t *testing.T) {
 	}
 	body := getAs(t, ts, "/control/v1/catalog", localAuth, &c)
 
-	want := []string{"omlx/a", "omlx/b", "mtplx/x", "mtplx/y", "llamacpp/l", "ollama/q", "ollama/new:latest", "omlx/found", "alias/m", "alias/two", "alias/to-two"}
+	want := []string{"omlx/a", "omlx/b", "ollama/q", "ollama/new:latest", "omlx/found", "alias/two", "alias/to-two"}
 	got := make([]string, len(c.Rows))
 	for _, r := range c.Rows {
 		if r.Order < 0 || r.Order >= len(got) || got[r.Order] != "" {
@@ -200,7 +200,7 @@ func TestLocalCandidates(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	if got, want := ids("", localAuth), []string{"llamacpp/l", "mtplx/x", "mtplx/y", "ollama/q", "omlx/a", "omlx/b"}; !slices.Equal(got, want) {
+	if got, want := ids("", localAuth), []string{"ollama/q", "omlx/a", "omlx/b"}; !slices.Equal(got, want) {
 		t.Errorf("candidates = %q, want %q", got, want)
 	}
 	near := "?per_provider=1&near=omlx/a"
@@ -491,7 +491,7 @@ func TestLocalProfileValues(t *testing.T) {
 // it a copy without those that name an unregistered model.
 func TestLocalProfilesDoNotProbe(t *testing.T) {
 	const slots = "[[profile]]\nname = \"p\"\nagent = \"claude\"\ndefault = \"opus\"\nslots = {opus = \"omlx/not-seen\"}\n"
-	const auto = "[[profiles]]\nagent = \"claude\"\nmatch = \"model\"\nmodel = \"mtplx/org/not-seen\"\nenv = {A = \"1\"}\n"
+	const auto = "[[profiles]]\nagent = \"claude\"\nmatch = \"model\"\nmodel = \"omlx/org/not-seen\"\nenv = {A = \"1\"}\n"
 	var probes atomic.Int32
 	_, ts, _ := localControlServer(t, func(d *Deps) {
 		d.Inventory = func(*config.Config) localmodels.Snapshot { probes.Add(1); return localmodels.Snapshot{} }
@@ -501,7 +501,7 @@ func TestLocalProfilesDoNotProbe(t *testing.T) {
 	})
 	var doc modelapi.ProfileDoc
 	getAs(t, ts, "/control/v1/profiles", localAuth, &doc)
-	if !strings.Contains(doc.Slots.Text, "omlx/not-seen") || !strings.Contains(doc.Automatic.Text, "mtplx/org/not-seen") {
+	if !strings.Contains(doc.Slots.Text, "omlx/not-seen") || !strings.Contains(doc.Automatic.Text, "omlx/org/not-seen") {
 		t.Errorf("a profile naming an unregistered local model was dropped: %+v", doc)
 	}
 	if n := probes.Load(); n != 0 {
@@ -680,7 +680,7 @@ func TestLocalStartDisplacesOnlyLocalModels(t *testing.T) {
 				return nil
 			}
 		})
-		st, b := callAuth(t, ts, "POST", "/control/v1/start", `{"model":"mtplx/x","allow_replace":true}`, tc.auth)
+		st, b := callAuth(t, ts, "POST", "/control/v1/start", `{"model":"omlx/a","allow_replace":true}`, tc.auth)
 		var ref modelapi.JobRef
 		if err := json.Unmarshal(b, &ref); err != nil || st != http.StatusAccepted {
 			t.Fatalf("%s: start = %d %s", name, st, b)

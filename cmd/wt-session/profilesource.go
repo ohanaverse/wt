@@ -6,17 +6,12 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/modelclient"
 	"github.com/ohanaverse/wt/internal/profiles"
 )
-
-// profileFetchTimeout bounds the one profile request of a command: a launch
-// never waits longer than this on the model server for its profiles.
-const profileFetchTimeout = 2 * time.Second
 
 // The origins of a profileSource.
 const (
@@ -53,7 +48,7 @@ type profileSource struct {
 }
 
 // profileSource is the command's one read of its profiles, memoized: with a
-// model server configured, one request (profileFetchTimeout) and the server's
+// model server configured, one request (modelclient.ProfileFetchTimeout) and the server's
 // copy, which is then cached for that server; when the server does not
 // answer, answers with something this wt cannot use (skew, a refused token,
 // a profiles_version other than the one it reads) or its setting cannot be
@@ -94,7 +89,7 @@ func (a *app) readProfileSource(ctx context.Context) profileSource {
 		// else none. Never this machine's files.
 		return cachedProfileSource(a.knownServerURL(), whySetting, errors.Unwrap(err))
 	}
-	fctx, cancel := context.WithTimeout(ctx, profileFetchTimeout)
+	fctx, cancel := context.WithTimeout(ctx, modelclient.ProfileFetchTimeout)
 	defer cancel()
 	doc, ferr := ms.client.Profiles(fctx)
 	if ferr != nil && modelclient.IsCode(ferr, modelapi.CodeNotFound) {

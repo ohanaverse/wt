@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -146,6 +148,46 @@ func TestLocalPolicyChecksDeployments(t *testing.T) {
 	p.set(func(p *fakeProxy) { p.deps = append(slices.Clone(p.deps), q) })
 	gone, _ := policyServer(t, p, func(d *Deps) { d.Inventory = func(*config.Config) localmodels.Snapshot { return serverSnap() } })
 	wantAllowed(t, gone, "ollama/q", false)
+}
+
+// TestLocalPolicyRefusesRemoteBase pins that a model whose provider is marked
+// local but served from another host is refused, with the route LiteLLM lists
+// matching the registry's.
+func TestLocalPolicyRefusesRemoteBase(t *testing.T) {
+	for base, want := range map[string]bool{"http://127.0.0.1:8000": true, "http://192.168.1.5:8000": false} {
+		cfg := localAliasCfg()
+		cfg.Providers[slices.IndexFunc(cfg.Providers, func(p config.Provider) bool { return p.ID == "omlx" })].Auth.BaseURL = base
+		p := &fakeProxy{deps: []litellm.Deployment{{ModelName: "omlx/a", ID: "a", Params: map[string]any{"model": "openai/a", "api_base": base + "/v1"}}}}
+		s, _ := policyServer(t, p, func(d *Deps) { d.Config = func() *config.Config { return cfg } })
+		wantAllowed(t, s, "omlx/a", want)
+	}
+}
+
+// TestLocalPolicyRefusesOtherBackends pins that only ollama and omlx, omlx's
+// variants included, serve local-only requests, however local the route is.
+func TestLocalPolicyRefusesOtherBackends(t *testing.T) {
+	cfg := localAliasCfg()
+	p := &fakeProxy{}
+	want := map[string]bool{"omlx-6bit": true, "mtplx": false, "rec": false}
+	for id := range want {
+		base := "http://localhost:8123"
+		if i := slices.IndexFunc(cfg.Providers, func(p config.Provider) bool { return p.ID == id }); i < 0 {
+			cfg.Providers = append(cfg.Providers, config.Provider{ID: id, Location: config.LocationLocal})
+		}
+		i := slices.IndexFunc(cfg.Providers, func(p config.Provider) bool { return p.ID == id })
+		cfg.Providers[i].Auth.BaseURL = base
+		m := config.Model{ID: id + "/only", ProviderID: id, ModelName: "only", Location: config.LocationLocal}
+		cfg.Models = append(cfg.Models, m)
+		r, ok := litellm.LocalRouteFor(cfg, m)
+		if !ok {
+			t.Fatalf("%s has no local route, so the test proves nothing", id)
+		}
+		p.deps = append(p.deps, litellm.Deployment{ModelName: m.ID, ID: id, Params: map[string]any{"model": r.Model, "api_base": r.APIBase}})
+	}
+	s, _ := policyServer(t, p, func(d *Deps) { d.Config = func() *config.Config { return cfg } })
+	for id, ok := range want {
+		wantAllowed(t, s, id+"/only", ok)
+	}
 }
 
 // TestLocalPolicyRefusesWithoutReading pins that a name not spelled as a local
@@ -651,13 +693,18 @@ func TestLocalPolicyModelsIsFresh(t *testing.T) {
 }
 
 // policyProxy is an httptest LiteLLM with omlx/a and a chat endpoint; defaults
-// is its default_litellm_params. It counts the chat requests.
+// is its default_litellm_params. It counts the chat requests, which a
+// local-only token's carry the local key; the admin reads carry the main one.
 func policyProxy(t *testing.T, defaults *string, status *int) (*url.URL, func() int) {
 	t.Helper()
 	var mu sync.Mutex
 	chats := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer upstream-key" {
+		want := "Bearer upstream-key"
+		if r.URL.Path == "/v1/chat/completions" {
+			want = "Bearer local-key"
+		}
+		if r.Header.Get("Authorization") != want {
 			t.Errorf("%s: Authorization = %q", r.URL.Path, r.Header.Get("Authorization"))
 		}
 		switch r.URL.Path {
@@ -666,8 +713,12 @@ func policyProxy(t *testing.T, defaults *string, status *int) (*url.URL, func() 
 		case "/router/settings":
 			w.WriteHeader(*status)
 			_, _ = w.Write([]byte(`{"current_values":{"model_group_alias":{},"default_litellm_params":` + *defaults + `},"source":{"default_litellm_params":"default"}}`))
+		case "/health/readiness/details":
+			_, _ = w.Write([]byte(`{"cache":null}`))
+		case "/v2/guardrails/list":
+			_, _ = w.Write([]byte(`{"guardrails":[]}`))
 		case "/get/config/callbacks":
-			_, _ = w.Write([]byte(`{"router_settings":{"model_group_alias":{}}}`))
+			_, _ = w.Write([]byte(`{"router_settings":{"model_group_alias":{}},"callbacks":[],"active_alerting_destinations":[],"alerts":[]}`))
 		case "/v1/chat/completions":
 			mu.Lock()
 			chats++
@@ -727,11 +778,13 @@ func TestLocalPolicyOnTheGateway(t *testing.T) {
 	u, chats := policyProxy(t, &defaults, &status)
 	s, err := NewServer(Options{
 		Listen: "127.0.0.1:0", IdleGrace: time.Hour, Upstream: u, UpstreamKey: "upstream-key",
-		Tokens: tokenfile.StaticSource(tokenfile.NewStaticStore(tokenfile.Entry{Name: "laptop", Token: "local-tok", LocalOnly: true})),
+		Tokens:   tokenfile.StaticSource(tokenfile.NewStaticStore(tokenfile.Entry{Name: "laptop", Token: "local-tok", LocalOnly: true})),
+		LocalKey: func(context.Context) (string, error) { return "local-key", nil },
 	}, proxyReads(u))
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.checkLocalKey(t.Context())
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
 	body := func(model string) string {
@@ -750,6 +803,37 @@ func TestLocalPolicyOnTheGateway(t *testing.T) {
 	}
 }
 
+// TestProxyConfigNeedsALoopbackUpstream pins that local-only requests are
+// refused when the LiteLLM wt forwards to is not on this host, whatever its
+// config says.
+func TestProxyConfigNeedsALoopbackUpstream(t *testing.T) {
+	quiet := func() error { return nil }
+	for raw, ok := range map[string]bool{
+		"http://localhost:4000": true, "http://127.0.0.1:4000/base": true, "https://[::1]:4000": true,
+		"http://192.168.1.5:4000": false, "https://proxy.example.com": false, "http://u:p@localhost:4000": false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := onHostConfig(u, quiet)(); (err == nil) != ok {
+			t.Errorf("%s: err = %v, want ok %v", raw, err, ok)
+		}
+	}
+	if onHostConfig(nil, quiet)() == nil {
+		t.Error("no upstream is accepted")
+	}
+	u, _ := url.Parse("http://localhost:4000")
+	if onHostConfig(u, func() error { return errors.New("config") })() == nil {
+		t.Error("the config check's error is lost")
+	}
+	remote, _ := url.Parse("http://192.168.1.5:4000")
+	d := DefaultDeps(serverCfg(), func() (*config.Config, error) { return serverCfg(), nil }, remote, "k")
+	if err := d.ProxyConfig(); err == nil || !strings.Contains(err.Error(), "this host") {
+		t.Errorf("DefaultDeps over a remote proxy: ProxyConfig = %v", err)
+	}
+}
+
 // TestDefaultDepsWithoutAProxyPair pins that half a proxy pair leaves both
 // reads nil, which refuses local-only requests instead of asking a server
 // without its key.
@@ -763,5 +847,36 @@ func TestDefaultDepsWithoutAProxyPair(t *testing.T) {
 	}
 	if d := DefaultDeps(serverCfg(), reload, u, "k"); d.Deployments == nil || d.GroupAliases == nil || d.ProxyConfig == nil {
 		t.Error("a whole pair left a proxy read nil")
+	}
+}
+
+// TestDefaultProxyConfigChecksThePort pins that the default check refuses when
+// the LaunchAgent it read is not for the port wt forwards to.
+func TestDefaultProxyConfigChecksThePort(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath, plist := filepath.Join(dir, "config.yaml"), filepath.Join(dir, "proxy.plist")
+	write := func(path, body string) {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(cfgPath, "model_list: []\n")
+	write(plist, "<plist><dict><key>ProgramArguments</key><array><string>/bin/litellm</string><string>--port</string><string>4000</string></array>"+
+		"<key>EnvironmentVariables</key><dict><key>DATABASE_URL</key><string>postgresql://u@localhost/db</string></dict></dict></plist>")
+	t.Setenv("WT_LITELLM_CONFIG", cfgPath)
+	t.Setenv("WT_LITELLM_PLIST", plist)
+	for _, name := range []string{"WT_LITELLM_RESTART_CMD", "MODELMAN_LITELLM_RESTART_CMD", "LITELLM_CONFIG_BUCKET_NAME", "CONFIG_FILE_PATH"} {
+		t.Setenv(name, "")
+		_ = os.Unsetenv(name)
+	}
+	reload := func() (*config.Config, error) { return serverCfg(), nil }
+	for raw, ok := range map[string]bool{"http://localhost:4000": true, "http://localhost:4001": false} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := DefaultDeps(serverCfg(), reload, u, "k").ProxyConfig(); (err == nil) != ok {
+			t.Errorf("%s: err = %v, want ok %v", raw, err, ok)
+		}
 	}
 }

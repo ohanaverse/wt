@@ -66,6 +66,10 @@ type Config struct {
 	// Local decides which models a local-only token may use. Nil refuses
 	// every request of such a token (503); no other token ever consults it.
 	Local LocalPolicy
+	// LocalKey is the upstream credential of a local-only request, one under
+	// which the proxy stores no prompts; ok only while it has passed its
+	// check. Nil or not ok refuses the request; UpstreamKey never stands in.
+	LocalKey func() (key string, ok bool)
 	// receive bounds the bodies of local-only requests while they arrive; the
 	// zero value is defaultReceiveLimits (a test seam).
 	receive receiveLimits

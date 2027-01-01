@@ -45,6 +45,21 @@ type TokenGrants struct {
 	LocalOnly bool `json:"local_only"`
 }
 
+// The names Ping.LocalProtections lists.
+const (
+	// ProtectionNoPromptStorage: requests are forwarded with a LiteLLM key
+	// that stores no prompts, and it passed its last check.
+	ProtectionNoPromptStorage = "no_prompt_storage"
+	// ProtectionNoWebSearch: web search is taken out of a request.
+	ProtectionNoWebSearch = "no_web_search"
+	// ProtectionLoopbackBackendsOnly: a model is served only by a route to a
+	// loopback address of the host.
+	ProtectionLoopbackBackendsOnly = "loopback_backends_only"
+	// ProtectionNoCallbacks: nothing of the LiteLLM proxy's settings would
+	// send a request, or a copy of it, elsewhere.
+	ProtectionNoCallbacks = "no_callbacks"
+)
+
 // Ping is the reply to the server's liveness/version probe.
 type Ping struct {
 	APIMajor int    `json:"api_major"`
@@ -70,6 +85,11 @@ type Ping struct {
 	Commit  string `json:"commit,omitempty"`
 	// Epoch is the server's ClientServerEpoch; omitted by an older server.
 	Epoch int `json:"epoch,omitempty"`
+	// LocalProtections names what keeps the requests of THIS ping's token on
+	// the server's host (the Protection constants), each only while in force.
+	// Omitted for a token that is not local-only, when none is in force and
+	// by an older server: a missing name always means "not protected".
+	LocalProtections []string `json:"local_protections,omitempty"`
 }
 
 // Price is a model's per-token price, in the unit config.PriceInForce uses.
@@ -614,6 +634,10 @@ const (
 	// TypePermission naming it. A model the token may not use is not this but
 	// CodeUnknownModel, as if it did not exist.
 	CodeLocalOnlyRefused = "local_only_refused"
+	// CodeLocalKeyUnavailable: the server has no checked key under which the
+	// proxy stores no prompts, so it forwards nothing of a local-only token:
+	// a 503 of type TypeAPI.
+	CodeLocalKeyUnavailable = "local_key_unavailable"
 )
 
 // Shared error wording and the OpenAI-style error types.
@@ -628,6 +652,9 @@ const (
 	MsgForbiddenScope = "this token may not stop models or cancel jobs; use the host's default token or ask the host for one made with --admin"
 	// MsgProxyUnavailable is the gateway's 503 wording.
 	MsgProxyUnavailable = "model proxy is restarting"
+	// MsgLocalKeyUnavailable words the gateway's 503 for a local-only request
+	// with no usable local key. Fixed text: the reason is in serve's log.
+	MsgLocalKeyUnavailable = "local-only requests are refused: the model server has no usable key that stores no prompts"
 	// MsgPathNotServed is the gateway's 404 wording for a path off its
 	// allowlist.
 	MsgPathNotServed = "path is not served by the gateway"
@@ -699,5 +726,5 @@ var ErrorCodes = []string{
 	CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable, CodeForbiddenScope,
 	CodeSpendNotConfigured, CodeSpendUnavailable,
 	CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin,
-	CodeSubscriptionTokenScope, CodeLocalOnlyRefused,
+	CodeSubscriptionTokenScope, CodeLocalOnlyRefused, CodeLocalKeyUnavailable,
 }

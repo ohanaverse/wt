@@ -59,13 +59,13 @@ func TestTokenAddLocalOnly(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "box")); !os.IsNotExist(err) {
 		t.Errorf("a plain file exists too (%v)", err)
 	}
-	for _, want := range []string{"local_only=yes", tokenfile.Fingerprint(tok), "accepts it"} {
+	for _, want := range []string{"local_only=yes", tokenfile.Fingerprint(tok), "accepts it", "wt-model litellm local-key create"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout lacks %q:\n%s", want, stdout)
 		}
 	}
 	out, _, err := f.exec(t, h, "token", "add", "plain")
-	if err != nil || strings.Contains(out, "local_only") {
+	if err != nil || strings.Contains(out, "local_only") || strings.Contains(out, "local-key") {
 		t.Errorf("an ordinary add mentions local_only (%v):\n%s", err, out)
 	}
 }
@@ -577,5 +577,15 @@ func TestTokenRevokeLocalOnly(t *testing.T) {
 	}
 	if strings.Contains(stdout+stderr, tok) || strings.Contains(stdout+stderr, plain) {
 		t.Error("a value reached an output")
+	}
+}
+
+// TestTokenAddHelpNamesTheLocalKey pins that the help of --local-only says the
+// local key is needed too: without it every request of the token is refused.
+func TestTokenAddHelpNamesTheLocalKey(t *testing.T) {
+	f, h, _ := namedRig(t, "")
+	out, _, err := f.exec(t, h, "token", "add", "--help")
+	if err != nil || !strings.Contains(out, "wt-model litellm local-key create") {
+		t.Errorf("help (%v) does not name the local key:\n%s", err, out)
 	}
 }

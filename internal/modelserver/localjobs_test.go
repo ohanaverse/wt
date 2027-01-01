@@ -77,16 +77,16 @@ func TestLocalDoesNotJoinMixedAliasStart(t *testing.T) {
 // asked for. Two local-only starts still share one job.
 func TestLocalStartIsNotJoined(t *testing.T) {
 	_, ts, entered, _ := heldServer(t)
-	first := postJob(t, ts, `{"model":"mtplx/x"}`, localAuth)
+	first := postJob(t, ts, `{"model":"omlx/a"}`, localAuth)
 	<-entered
-	if again := postJob(t, ts, `{"model":"mtplx/x"}`, localOpsAuth); again != first {
+	if again := postJob(t, ts, `{"model":"omlx/a"}`, localOpsAuth); again != first {
 		t.Errorf("a second local-only start got job %s, want to join %s", again, first)
 	}
-	full := postJob(t, ts, `{"model":"mtplx/x","allow_replace":true}`, everyoneToken)
+	full := postJob(t, ts, `{"model":"omlx/a","allow_replace":true}`, everyoneToken)
 	if full == first {
 		t.Fatalf("an unrestricted start joined the local-only job %s", first)
 	}
-	if again := postJob(t, ts, `{"model":"mtplx/x"}`, everyoneToken); again != full {
+	if again := postJob(t, ts, `{"model":"omlx/a"}`, everyoneToken); again != full {
 		t.Errorf("a second unrestricted start got job %s, want to join %s", again, full)
 	}
 }
@@ -411,7 +411,7 @@ func TestLocalReadsItsOwnRefusal(t *testing.T) {
 			return lifecycle.ErrMayNotDisplace
 		}
 	})
-	js, _ := finished(t, ts, postJob(t, ts, `{"model":"mtplx/x"}`, localAuth), localAuth)
+	js, _ := finished(t, ts, postJob(t, ts, `{"model":"omlx/a"}`, localAuth), localAuth)
 	if p := js.Result.Error; p == nil || p.Code != modelapi.CodeBlocked || p.Message != msgMayNotReplace {
 		t.Errorf("problem = %+v", p)
 	}

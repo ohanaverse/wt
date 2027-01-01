@@ -37,7 +37,7 @@ Bare `wt-model` prints its help and exits 0.
 | `wt-model model` | Bare: the Models tab (a TUI) over this host's `registry.toml` | [below](#wt-model-model), [wt-model.md](wt-model.md) |
 | `wt-model model init\|list\|add\|edit\|rm` | The registry commands, no terminal needed | [wt-model.md](wt-model.md) |
 | `wt-model cloud-sync` | Refresh OpenRouter prices and mirror the ollama cloud catalog | [wt-cloud-sync.md](wt-cloud-sync.md) |
-| `wt-model litellm sync\|list\|providers\|status\|set\|restart` | The LiteLLM routes (routes in LiteLLM's database when the pair is set and `store_model_in_db` is on, else in `config.yaml`), the proxy pair, the proxy restart | [wt-agents/README.md](wt-agents/README.md#litellm-routes-are-wt-owned), [Proxy url and key](#proxy-url-and-key) |
+| `wt-model litellm sync\|list\|providers\|status\|set\|restart\|local-key` | The LiteLLM routes (routes in LiteLLM's database when the pair is set and `store_model_in_db` is on, else in `config.yaml`), the proxy pair, the proxy restart, the [local key](#the-local-key) | [wt-agents/README.md](wt-agents/README.md#litellm-routes-are-wt-owned), [Proxy url and key](#proxy-url-and-key) |
 | `wt-model usage [--since DUR] [--json]` | What each alias and each served model handled over a window, read from the registry and LiteLLM's spend log directly (serve need not run); `wt usage` shows the same report through this server | [wt-usage.md](wt-usage.md) |
 | `wt-model served <provider>` | The model ids a local provider's server is serving now | [wt-start-stop.md](wt-start-stop.md#wt-model-served-provider) |
 | `wt-model warm <provider> <model>` | Load a model into a running omlx server with one short request | [wt-start-stop.md](wt-start-stop.md#wt-model-warm-provider-model) |
@@ -419,6 +419,13 @@ model found on the host, and an alias whose targets are all local. An ollama
 cloud tag (`:cloud`, `-cloud`) is cloud whatever the row says. Anything else is
 answered as if it did not exist.
 
+**What it is offered and served** is narrower: only an ollama or omlx model
+(`omlx-6bit` included) whose `api_base` is an `http` or `https` address with no
+user name and a host of `localhost`, `127.0.0.0/8` or `::1`. Another backend
+(mtplx, say) or another address, a LAN one included, is a 404 `unknown_model`:
+on the gateway, and on `resolve` and `start`. `catalog`, `candidates` and
+`profiles` leave it out.
+
 On the control API:
 
 - `catalog`, `candidates`, `usage` and `spend` hold only those models. There is
@@ -426,7 +433,8 @@ On the control API:
 - `profiles` holds only profiles that name no other model, in a slot or in a
   value they set, rewritten without comments. An automatic profile must match
   a local model, provider or location.
-- `start` and `stop` of another model are a 404 `unknown_model`. A start that
+- `start` and `stop` of another model are a 404 `unknown_model`. `stop`, jobs,
+  sessions, `usage` and `spend` still cover every local model, on any backend. A start that
   would stop a model the token may not use fails with `blocked`. `stop`, job
   cancel and replacing a model still need `admin`. In `others.stop`, every id the
   server offered is accepted; one that is spelled as a local model and cannot be
@@ -450,6 +458,24 @@ On the gateway, **whatever is not listed is refused**:
   be refused until wt adds its new field**. The 403 names the field.
 - Images and files must be inline: a URL or a file id is refused. A JSON schema
   may not refer outside itself, or hold both a reference and an `$id`.
+- **There is no web search.** A local backend (omlx) runs one itself, which
+  would send the conversation off the host, so the search tool is removed from
+  the request before it is forwarded, with a `tool_choice` that asks for it; the
+  request is not refused. Removed from the request's `tools`, on every path:
+  every tool whose type starts
+  with `web_search`, and what LiteLLM takes for a search on `/v1/messages`: a
+  tool that is untyped or `custom` and has the top-level name `web_search`, with
+  or without an `input_schema` (so a `custom` tool of that name on
+  `/v1/responses` is removed too), or the name `WebSearch` and no
+  `input_schema`. A `function` tool named `web_search` on chat or responses
+  stays: the client runs it. A tool nested in a responses `namespace` is not
+  removed: only `function` and `custom` are accepted there (a nested search
+  type is a 403), so a nested `custom` tool named `web_search` is forwarded.
+  The three
+  LiteLLM checks behind this, to read again after an upgrade, are
+  `is_web_search_tool` (its search callback) and the search tests of its two
+  `/v1/messages` adapters, `is_anthropic_web_search_tool` (`adapters`) and
+  `_is_web_search_tool` (`responses_adapters`).
 - LiteLLM must hold a route for the model, and only routes `wt` would build for
   it. Otherwise the answer is 404 `unknown_model`, also for a local model that
   is not running or not routed (`wt-model litellm list`). A hand-edited
@@ -460,7 +486,8 @@ On the gateway, **whatever is not listed is refused**:
   answer in time), a request under its name is a 503 instead, since wt cannot
   tell a local model from one it must not serve. Only a routed model wt can
   confirm without that list is still served: one the registry calls local, on a
-  provider other than ollama. Other providers' models work. `GET /v1/models` is
+  provider other than ollama. A name of a backend the gateway never forwards to
+  stays a 404. Other providers' models work. `GET /v1/models` is
   a 503 too when it would leave out a routed local model for that reason; when
   nothing listens on the provider's port, it leaves that provider's models out.
 - **A model the agent asks for by itself** (for titles, subagents or background
@@ -476,6 +503,63 @@ On the gateway, **whatever is not listed is refused**:
   largest). One token may have 128 MiB arriving at once, all local-only tokens
   together 512 MiB. Bodies already being forwarded are not counted.
 
+##### The local key
+
+LiteLLM stores prompts for the key wt forwards with, so a local-only token's
+requests are forwarded with a second key that stores none: make it once with
+`wt-model litellm local-key create` (`local-key status` checks it). **The key
+needs LiteLLM's database.** The LaunchAgent plist that `wt-model setup` creates
+has no `DATABASE_URL`, so a host set up that way cannot create the key, and
+local-only tokens stay refused until LiteLLM has a database on this Mac
+([LiteLLM setup](litellm-setup.md#5-the-plist)). Every other
+token still uses the main key, which never stands in for the local one. The
+check fails the main key itself, a key that is blocked, expired or deleted, one
+that is in a team, project or organization, one with `aliases`,
+`router_settings` or `policies` of its own, or one whose metadata does not set
+`store_prompts_in_spend_logs` to `false` or sets `logging`, `guardrails`,
+`policies` or `disable_fallbacks: false`. The key's name, `wt-model-local`, is
+shared by every `wt-model` host on a proxy, so `create --replace` on one host
+invalidates the key the others hold.
+
+**Error text is still stored.** The local key stops LiteLLM storing prompt and
+response bodies, not the error of a failed request, and an error text can echo
+part of the prompt.
+
+Serve loads and checks the key when it starts and every minute after, and every
+5 seconds while the last check left it without a key, so a new
+or replaced key needs no restart, and one that stops passing can be used for up
+to 75 seconds more: a pass counts for the minute between checks, the 10 seconds
+one may take and 5 of slack. While there is no key, it fails the check, or the check cannot
+be made (LiteLLM restarting, say), every `POST` of a local-only token is a 503
+`local_key_unavailable` with `Retry-After: 5`; `GET /v1/models` still works.
+While a local-only token exists, serve prints why when the refusals start and
+again when the reason changes (`wt-model: local-only requests are refused:
+<reason>`), and one line when the key passes again.
+
+##### What the ping reports
+
+`GET /control/v1/ping` made with a local-only token lists in
+`local_protections` what is keeping that token's requests on this Mac. A name is
+there only while its protection is in force, so a caller that needs one refuses
+to go on without it. Any other token gets no list: none of these apply to it.
+The reply gives no reason; serve's stderr does.
+
+- `no_prompt_storage`: the [local key](#the-local-key) passed its last check.
+- `no_web_search`: web search is taken out of a request.
+- `loopback_backends_only`: a model is served only through a route to a
+  loopback address, by a LiteLLM that is itself at one.
+- `no_callbacks`: the whole check of LiteLLM passes, so none of the settings
+  listed below is set. The name stands for all of them, not for callbacks only.
+
+The list is missing altogether when serve has no way to check (no proxy url and
+key). The ping waits at most 1 second for LiteLLM and then leaves
+`no_callbacks` out; it uses the same read, up to 5 seconds old, as the requests
+are checked with, and that read goes on after the ping has answered. So a
+missing name is not final at once: ask again a few times, a second or so apart
+(say 5 tries), before giving up. A longer pause can miss the read, which is
+kept for 5 seconds from its start, and while a model is being started or stopped
+every ping reads anew.
+
 **When every request is a 503.** Some LiteLLM settings could send a local
 model's request elsewhere, and while one is set no local-only request is
 served. Serve prints why on stderr, at most once a minute: `wt-model:
@@ -485,13 +569,51 @@ local-only requests are refused: <reason>`. The settings are:
 - `router_settings.default_litellm_params`, whatever it holds;
 - `litellm_settings.model_alias_map` or `general_settings.completion_model` in
   `config.yaml`;
+- anything that logs, caches or alerts: `litellm_settings.success_callback`,
+  `failure_callback`, `callbacks` or `cache`, or `general_settings.alerting`, in
+  `config.yaml`; and any callback, alerting destination or active alert the
+  running proxy reports, its database's included (`GET /get/config/callbacks`,
+  read with the main key; a read that fails or has another shape counts);
+- a response cache or a guardrail in the running proxy (`GET
+  /health/readiness/details`, `GET /v2/guardrails/list`, on the same terms);
+- `litellm_settings.input_callback`, `service_callback` or `guardrails`,
+  `guardrails`, `general_settings.pass_through_endpoints`, a proxy variable
+  under `environment_variables` with any value but `""` (a null counts), or
+  `CONFIG_FILE_PATH` or `LITELLM_CONFIG_BUCKET_NAME` there with any value, in
+  `config.yaml`;
+- `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` (in any case) in the
+  `EnvironmentVariables` of LiteLLM's LaunchAgent plist;
+- `litellm_settings.api_base`, which replaces a local model's own address, and
+  an enabled `litellm_settings.mcp_semantic_tool_filter`;
+- debug logging, which prints prompts: `LITELLM_LOG=DEBUG` (any case) in the
+  plist or under `environment_variables`; `DEBUG` or `DETAILED_DEBUG` in the
+  plist with any value but empty, `0`, `false`, `f`, `no`, `n` or `off`;
+  `--debug` or `--detailed_debug` in the plist's command;
+  `litellm_settings.set_verbose`, or `router_settings.set_verbose` with
+  `debug_level: DEBUG`; `LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD` in the plist
+  with any value but empty, or under `environment_variables` with any but `""`
+  (a null there counts);
+- a LiteLLM database that is not on this Mac, or that cannot be determined.
+  `general_settings.database_url` (an `os.environ/NAME` is looked up in the
+  plist) or `DATABASE_URL` in the plist (or the `DATABASE_HOST`,
+  `DATABASE_USERNAME` and `DATABASE_NAME` set) must name one, and every one
+  named, `DIRECT_URL` and `DATABASE_URL_READ_REPLICA` included, must be a
+  Postgres url at a loopback address or a unix socket (`?host=/path`). IAM or
+  Entra token auth, and a `general_settings.key_management_system` that could
+  supply the url, are refused;
+- a proxy LaunchAgent wt cannot tie to the LiteLLM url: the port it serves (the
+  command's `--port`; without one, `PORT` or 4000 when the command runs
+  `litellm` itself) must be the url's port. **A plist that is missing, binary or
+  unreadable, a wrapper command with no `--port`, and
+  `WT_LITELLM_RESTART_CMD` all refuse**, since neither the port nor the command
+  can then be checked;
+- a LiteLLM url (`[litellm]`) that is not a loopback address of this host;
 - a `config.yaml` wt cannot check: missing, unreadable, not identified, or with
   a duplicate key, anchor, merge key, include or tag;
 - a proxy that runs on another config: its LaunchAgent plist names a `--config`
   that is not the file wt checks (`WT_LITELLM_CONFIG`, by default
   `~/.config/litellm/config.yaml`), or sets `CONFIG_FILE_PATH` or
-  `LITELLM_CONFIG_BUCKET_NAME`. wt sees these only when it can read the plist.
-  Otherwise it looks for the two variables in serve's own environment.
+  `LITELLM_CONFIG_BUCKET_NAME`.
 
 `WT_LITELLM_CONFIG` counts only in the environment serve itself runs with, so an
 export in your shell does nothing for the LaunchAgent. Add it to
@@ -502,16 +624,28 @@ export in your shell does nothing for the LaunchAgent. Add it to
 
 **Limits.** The host is trusted with the following; wt does not check it:
 
+- the error text LiteLLM stores for a failed request, which can echo prompt
+  text;
 - a registry model marked `local` whose server forwards elsewhere;
+- LiteLLM's shadow evaluation jobs;
+- the macOS system proxy, which LiteLLM falls back to when its environment has
+  no proxy variable: setting `NO_PROXY=localhost,127.0.0.1,::1` for LiteLLM
+  turns that fallback off;
+- proxy, debug or database variables LiteLLM has from elsewhere than its plist
+  (`launchctl setenv`, a `.env` file, a wrapper script, say), and what a
+  wrapper script adds to the command;
+- the database-only forms of `input_callback`, pass-through endpoints,
+  `environment_variables`, `litellm_settings.api_base`,
+  `mcp_semantic_tool_filter`, `set_verbose` and the other debug settings;
+- alerting removed from `config.yaml` without a LiteLLM restart;
 - that LiteLLM runs on the `config.yaml` wt checks, when the proxy's LaunchAgent
-  plist is missing, unreadable or names no `--config`, or when
-  `WT_LITELLM_RESTART_CMD` is set;
+  plist names no `--config`, and that the process on the port is the one that
+  plist starts;
+- a loopback database address that forwards to another machine (a tunnel);
 - LiteLLM started with `--model`, and a `model_alias_map` or `completion_model`
   set only in its database, or removed from `config.yaml` without a restart;
-- on the host's own LiteLLM key: `aliases`, `disable_fallbacks: false` in its
-  metadata, and `router_settings` (its team's too);
-- LiteLLM guardrails and callbacks that change the model, and a wildcard in its
-  database that matches a single model;
+- LiteLLM callbacks that change the model, and a wildcard in its database that
+  matches a single model;
 - LiteLLM's `enable_json_schema_validation`: with it on, a client's schema
   `pattern` can stall the proxy.
 
@@ -1520,7 +1654,7 @@ gets fewer models from most of them ([Local-only tokens](#local-only-tokens)).
 
 | Method and path | Meaning |
 |---|---|
-| `GET /control/v1/ping` | Liveness and version: `api_major`, `schema`, `server`, and `subscription_passthrough: true` when the server accepts the gateway's header mode (`x-wt-model-token` beside the client's own claude.ai login; `[gateway] subscription_passthrough = true` in the wt-model home's `config.toml`, read once at `serve` start). The key is omitted when the mode is off, so an off server and an older one answer alike. `tls_off` is set only when TLS was configured and serve fell back to plain HTTP on the certificate's dates ([Native TLS](#native-tls)), holding the fixed reason (`certificate expired 2026-11-01`, `certificate not valid until <date>`): a date, never certificate bytes; it is omitted otherwise. `version` and `commit` name the server's build and are omitted for an unstamped build (and by an older server); `token_grants` (`{header_mode, admin, local_only}`) is the grants of the token that authenticated this ping, as the server holds them (a demoted `default` reports `header_mode` and `admin` false; `local_only` is true for a token whose file ends in `.local`); an older server omits it. `epoch` is the compatibility epoch (`modelapi.ClientServerEpoch`, 1), always sent and read as 0 from an older server. Raise the epoch by one in any change that needs the client and the server updated together and does not already raise `api_major` or `schema`. A client refuses a server whose `api_major` or `schema` differs from its own: a newer `schema` needs a newer wt, an older one is a `wt-model` still running from before wt was updated (an update does not restart it: `wt-model restart` does), and the error says `restart wt-model`. |
+| `GET /control/v1/ping` | Liveness and version: `api_major`, `schema`, `server`, and `subscription_passthrough: true` when the server accepts the gateway's header mode (`x-wt-model-token` beside the client's own claude.ai login; `[gateway] subscription_passthrough = true` in the wt-model home's `config.toml`, read once at `serve` start). The key is omitted when the mode is off, so an off server and an older one answer alike. `tls_off` is set only when TLS was configured and serve fell back to plain HTTP on the certificate's dates ([Native TLS](#native-tls)), holding the fixed reason (`certificate expired 2026-11-01`, `certificate not valid until <date>`): a date, never certificate bytes; it is omitted otherwise. `version` and `commit` name the server's build and are omitted for an unstamped build (and by an older server); `token_grants` (`{header_mode, admin, local_only}`) is the grants of the token that authenticated this ping, as the server holds them (a demoted `default` reports `header_mode` and `admin` false; `local_only` is true for a token whose file ends in `.local`); an older server omits it. `local_protections` is sent only to a local-only token and names what is in force for its requests now ([What the ping reports](#what-the-ping-reports)). `epoch` is the compatibility epoch (`modelapi.ClientServerEpoch`, 1), always sent and read as 0 from an older server. Raise the epoch by one in any change that needs the client and the server updated together and does not already raise `api_major` or `schema`. A client refuses a server whose `api_major` or `schema` differs from its own: a newer `schema` needs a newer wt, an older one is a `wt-model` still running from before wt was updated (an update does not restart it: `wt-model restart` does), and the error says `restart wt-model`. |
 | `GET /control/v1/catalog` | Every model and every registry alias: state, action, identity and score, price, protocols, and how many live client sessions use it, with the catalog's `scores` status object. Slot-profile rows are not included. |
 | `GET /control/v1/resolve?model=ID` | One catalog row, or a 404 `unknown_model` naming why. |
 | `GET /control/v1/candidates` | The registry's models ranked for a slot, as `wt profile slots candidates --json` ranks them. Query: `open_only=BOOL`, `provider=a,b`, `near=ID`, `per_provider=N` (needs `near`, else 400 `bad_request`). Answers `{"scores", "stale_sources", "candidates"}`: `scores` is the same status object the catalog carries ([Catalog rows](#catalog-rows); a host with no scores file sends `{"problem": "no scores file"}`); `stale_sources` and `candidates` are always present. A candidate carries `id`, `provider`, `location`, `flags` (always a list) and, where they apply, `label` (the scorer's label), `score_display`, `confidence`, `score` (the raw sort number; absent when unscored), `rated`, `open_weights`, `context` (the registry's served window; absent when unknown), `output_per_million`, `subscription`, `subscription_period`. |
@@ -1722,6 +1856,7 @@ These answer only a [local-only token](#local-only-tokens):
 | 400 | `bad_request` | `invalid_request_error` | what is wrong with the body | Not one JSON object, a key named twice, no `model`, more than 1,000,000 values or 200 levels |
 | 403 | `local_only_refused` | `permission_error` | `this token may use local models only, and the gateway does not accept <what>` | A body field, tool or content type, query, `Content-Type`, `Content-Encoding` or upgrade that is not listed; `<what>` names it |
 | 404 | `unknown_model` | `invalid_request_error` | `unknown model "<id>"` | A model the token may not use, one that does not exist, or a local one LiteLLM has no local route for |
+| 503 | `local_key_unavailable` | `api_error` | `local-only requests are refused: the model server has no usable key that stores no prompts` | A `POST` with no checked [local key](#the-local-key); with `Retry-After: 5`; serve's stderr says why |
 | 408, 413 | `bad_request` | `invalid_request_error` | `the request body took too long to arrive`, `the request body is too large` | Over 60 seconds, over 32 MiB |
 | 503 | `proxy_unavailable` | `api_error` | `too many request bodies are arriving at once; try again` | Over the limits on bodies arriving; with `Retry-After: 5` |
 

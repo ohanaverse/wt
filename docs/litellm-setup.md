@@ -288,6 +288,19 @@ wt-model litellm status      # url and masked key; the key is never printed
 
 The pair lives in `~/.config/wt-model/` (`config.toml` plus a `0600` `litellm.key`). A running `wt-model serve` reads the pair once at startup: restart it afterwards (`wt-model restart`). `wt-model serve` exits 1 without a pair.
 
+### The local key (optional)
+
+A second LiteLLM key whose metadata (`store_prompts_in_spend_logs: false`) stops the proxy storing prompt bodies for requests made with it.
+
+```bash
+wt-model litellm local-key create   # creates, checks and stores it; prints only the file's path
+wt-model litellm local-key status   # exit 0 only when the proxy knows it and it stores no prompts
+```
+
+It needs `DATABASE_URL` (section 5), on this Mac. The plist `wt-model setup` creates has none, so on such a host `create` fails and local-only tokens stay refused until you add a database. What else those tokens require of the proxy is listed under [Local-only tokens](wt-model-server.md#local-only-tokens).
+
+It is stored mode `0600` as `litellm-local.key` beside the pair (`local_key_file` in `[litellm]` names another file). The proxy keeps key names unique, so `create --replace` deletes its `wt-model-local` key before making a new one.
+
 ## Verification
 
 ```bash

@@ -90,6 +90,9 @@ type proxyHomeDoc struct {
 type proxyHomeLitellm struct {
 	URL     string `toml:"url"`
 	KeyFile string `toml:"key_file,omitempty"`
+	// LocalKeyFile names the local key's file (LocalProxyKey), resolved as
+	// KeyFile is; absent means litellm-local.key.
+	LocalKeyFile string `toml:"local_key_file,omitempty"`
 }
 
 // ModelHome returns the wt-model home directory — <baseConfigHome>/wt-model:
@@ -252,13 +255,17 @@ func decodeProxyHome(path string) (doc proxyHomeDoc, exists bool, err error) {
 // (ExpandHome) and a relative name is joined beside the home's config.toml.
 // An absent name is the default litellm.key.
 func proxyKeyPath(lit proxyHomeLitellm) (string, error) {
-	name := lit.KeyFile
+	return homeKeyPath("key_file", lit.KeyFile, defaultProxyKeyFile)
+}
+
+// homeKeyPath resolves the file a [litellm] key names, def when it is unset.
+func homeKeyPath(field, name, def string) (string, error) {
 	if name == "" {
-		name = defaultProxyKeyFile
+		name = def
 	}
 	expanded, err := ExpandHome(name)
 	if err != nil {
-		return "", fmt.Errorf("key_file %q: %w", name, err)
+		return "", fmt.Errorf("%s %q: %w", field, name, err)
 	}
 	if !filepath.IsAbs(expanded) {
 		expanded = filepath.Join(filepath.Dir(ProxyHomePath()), expanded)
@@ -597,10 +604,10 @@ const (
 )
 
 // proxyHomeKeys is every key the home's config.toml knows, the one list a
-// value-free parse error may name (valueFreeParseError): [litellm]'s url and
-// key_file, [gateway]'s keys, [scoring]'s file and [cloud_sync]'s price_refresh. A key added to any table
+// value-free parse error may name (valueFreeParseError): [litellm]'s url,
+// key_file and local_key_file, [gateway]'s keys, [scoring]'s file and [cloud_sync]'s price_refresh. A key added to any table
 // goes here.
-var proxyHomeKeys = []string{"url", "key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey, scoringFileKey, cloudSyncPriceRefreshKey}
+var proxyHomeKeys = []string{"url", "key_file", "local_key_file", gatewayPassthroughKey, gatewayTLSCertKey, gatewayTLSKeyKey, scoringFileKey, cloudSyncPriceRefreshKey}
 
 // ScoringHome is the home's [scoring] table as wt-model reads it: the
 // interpreted value, not the decode target (the doc holds a plain map, so a

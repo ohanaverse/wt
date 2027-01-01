@@ -67,6 +67,8 @@ func TestLocalSetModels(t *testing.T) {
 		if got := set.Allowed(id); got != want {
 			t.Errorf("Allowed(%q) = %v, want %v", id, got, want)
 		}
+		// mtplx is local, and still no backend of a local-only request.
+		want = want && id != "mtplx/x"
 		routes, ok := set.Routes(id)
 		if ok != want || (ok && len(routes) != 1) || (!ok && routes != nil) {
 			t.Errorf("Routes(%q) = %+v, %v; want ok %v", id, routes, ok, want)
@@ -85,7 +87,8 @@ func TestLocalSetModels(t *testing.T) {
 
 	// A duplicated id is allowed only if every row is local.
 	cfg.Models = append(cfg.Models, config.Model{ID: "omlx/a", ProviderID: "openrouter", ModelName: "a"})
-	cfg.Models = append(cfg.Models, config.Model{ID: "omlx/b", ProviderID: "mtplx", ModelName: "b"})
+	cfg.Providers = append(cfg.Providers, config.Provider{ID: "omlx-6bit", Location: config.LocationLocal, Auth: config.AuthConfig{BaseURL: "http://localhost:8001"}})
+	cfg.Models = append(cfg.Models, config.Model{ID: "omlx/b", ProviderID: "omlx-6bit", ModelName: "b"})
 	set = newLocalSet(cfg, localSnap())
 	if set.Allowed("omlx/a") {
 		t.Error("an id with a cloud row is allowed")
@@ -143,6 +146,8 @@ func TestLocalSetAliases(t *testing.T) {
 		if got := set.Allowed(id); got != want {
 			t.Errorf("Allowed(%q) = %v, want %v", id, got, want)
 		}
+		// alias/m has an mtplx target, which no local-only request is sent to.
+		want = want && id != "alias/m"
 		if routes, ok := set.Routes(id); ok != want || (!ok && routes != nil) {
 			t.Errorf("Routes(%q) = %+v, %v; want ok %v", id, routes, ok, want)
 		}

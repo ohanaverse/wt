@@ -66,8 +66,8 @@ func localHeader(name string) (keep, id bool) {
 var uuidForm = regexp.MustCompile(`^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$`)
 
 // scopedID is the id LiteLLM gets for a client's id: the same for one token
-// and id, another for any other token, and never the original. Every client
-// shares the host's LiteLLM key, and LiteLLM pins a session's deployment (and,
+// and id, another for any other token, and never the original. Local-only
+// clients share one LiteLLM key, and LiteLLM pins a session's deployment (and,
 // with some host settings, its model) by key and session id, so a plain id
 // would let one client's session steer another's. A UUID stays one, and any
 // result has the letters, digits and length LiteLLM requires of a session id.
@@ -215,6 +215,26 @@ func receiveLocal(w http.ResponseWriter, r *http.Request, budget *receiveBudget,
 // modelsQuery is what agents send on the model list; the gateway ignores it.
 var modelsQuery = regexp.MustCompile(`^(beta=true|limit=[0-9]{1,6}|client_version=[0-9A-Za-z._+-]{1,64})?$`)
 
+// localKeyKey carries the local key of one request to Rewrite.
+type localKeyKey struct{}
+
+// localKey is the key to forward a local-only request with; false when there
+// is none to use.
+func (c Config) localKey() (string, bool) {
+	if c.LocalKey == nil {
+		return "", false
+	}
+	key, ok := c.LocalKey()
+	return key, ok && key != "" && key != c.UpstreamKey
+}
+
+func writeNoLocalKey(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	writeError(w, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
+		Message: modelapi.MsgLocalKeyUnavailable, Type: modelapi.TypeAPI, Code: modelapi.CodeLocalKeyUnavailable,
+	})
+}
+
 // localOnly serves every request of a local-only token. Whatever is not
 // accepted here is refused: a listed path, query, encoding and body, a model
 // the policy allows, and only listed headers go on to LiteLLM.
@@ -222,7 +242,8 @@ func localOnly(c Config, transport http.RoundTripper) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(c.Upstream)
-			pr.Out.Header.Set("Authorization", "Bearer "+c.UpstreamKey)
+			key, _ := pr.In.Context().Value(localKeyKey{}).(string)
+			pr.Out.Header.Set("Authorization", "Bearer "+key)
 		},
 		FlushInterval: -1,
 		ErrorLog:      c.ErrorLog,
@@ -276,6 +297,12 @@ func localOnly(c Config, transport http.RoundTripper) http.Handler {
 				return
 			}
 		}
+		// Refused here, before the body is read; asked again before it is
+		// forwarded, since receiving one can take a minute.
+		if _, ok := c.localKey(); !ok {
+			writeNoLocalKey(w)
+			return
+		}
 		body, ok := receiveLocal(w, r, budget, slots)
 		if !ok {
 			return
@@ -301,7 +328,12 @@ func localOnly(c Config, transport http.RoundTripper) http.Handler {
 			writeUnknownModel(w, body.model)
 			return
 		}
-		proxy.ServeHTTP(w, localRequest(r, body.out))
+		key, ok := c.localKey()
+		if !ok {
+			writeNoLocalKey(w)
+			return
+		}
+		proxy.ServeHTTP(w, localRequest(r.WithContext(context.WithValue(r.Context(), localKeyKey{}, key)), body.out))
 	})
 }
 

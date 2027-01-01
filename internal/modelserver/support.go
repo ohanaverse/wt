@@ -72,7 +72,7 @@ func (s *Server) candidates(w http.ResponseWriter, r *http.Request) {
 		if grantsOf(r.Context()).LocalOnly {
 			// Only registry models are ranked, and those need no probe to judge.
 			set, local := newLocalSet(cfg, localmodels.Snapshot{}), *cfg
-			local.Models = slices.DeleteFunc(slices.Clone(cfg.Models), func(m config.Model) bool { return !set.Allowed(m.ID) })
+			local.Models = slices.DeleteFunc(slices.Clone(cfg.Models), func(m config.Model) bool { return !set.Usable(m.ID) })
 			cfg = &local
 		}
 		for _, c := range s.d.Rank(cfg, sc.Join, q) {

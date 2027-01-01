@@ -12,7 +12,7 @@ import (
 // profileFilter decides which profiles a local-only token may see. It reads the
 // registry only: a client waits two seconds for its profiles and keeps the copy
 // it gets, so the answer must not wait for, or change with, a probe. A model
-// that is not registered is therefore judged by its spelling (mayBeLocal).
+// that is not registered is therefore judged by its spelling (mayBeUsable).
 type profileFilter struct {
 	cfg *config.Config
 	// All in lower case. ids and names are what the models and aliases the
@@ -54,7 +54,7 @@ func newProfileFilter(cfg *config.Config) profileFilter {
 // ones, and names no other model in what it sets.
 func (f profileFilter) Slot(p profiles.SlotProfile) bool {
 	for slot, id := range p.Slots {
-		if !mayBeLocal(f.cfg, id) || f.has(slot, f.ids) {
+		if !mayBeUsable(f.cfg, id) || f.has(slot, f.ids) {
 			return false
 		}
 	}
@@ -81,7 +81,7 @@ func (f profileFilter) Auto(p profiles.Profile) (profiles.Profile, bool) {
 		return p, f.provider(prov)
 	case "model":
 		p.Model = model
-		return p, mayBeLocal(f.cfg, model)
+		return p, mayBeUsable(f.cfg, model)
 	}
 	return p, false
 }

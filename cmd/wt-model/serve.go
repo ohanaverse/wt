@@ -608,11 +608,34 @@ func serverOptions(listen, token string, idle time.Duration, upstream *url.URL, 
 	return modelserver.Options{
 		Listen: listen, Token: token, IdleGrace: idle,
 		Upstream: upstream, UpstreamKey: key,
+		LocalKey:                localKeyCheck(upstream, key),
 		SubscriptionPassthrough: gw.SubscriptionPassthrough,
 		ErrorLog:                errLog,
 		TLS:                     st.Config,
 		TLSOff:                  st.Off,
 		Build:                   buildinfo.Current(),
+	}
+}
+
+// localKeyCheck loads the local key and checks it with the proxy serve
+// forwards to, with the main key as the admin credential.
+func localKeyCheck(upstream *url.URL, upstreamKey string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		local, err := config.LocalProxyKey()
+		if err != nil {
+			return "", err
+		}
+		if local == "" {
+			return "", errors.New("there is no local key — run 'wt-model litellm local-key create'")
+		}
+		admin := adminFromPair(upstream.String(), upstreamKey)
+		if admin == nil {
+			return "", errors.New("the local key cannot be checked: the LiteLLM proxy pair is not set")
+		}
+		if err := admin.CheckLocalKey(ctx, local); err != nil {
+			return "", err
+		}
+		return local, nil
 	}
 }
 

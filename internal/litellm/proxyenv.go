@@ -37,6 +37,8 @@ type ProxyEnv struct {
 	// config is the config.yaml the plist's command names, "" when it names
 	// none or the plist did not answer.
 	config string
+	// args is the plist's command, nil when the plist did not answer.
+	args []string
 }
 
 // IsSet reports whether name is set for the proxy. A variable set to the
@@ -112,7 +114,7 @@ func realLoadProxyEnv() ProxyEnv {
 	if err != nil {
 		return ambient
 	}
-	return ProxyEnv{Source: "the proxy LaunchAgent's EnvironmentVariables (" + path + ")", vars: vars, config: info.ConfigPath}
+	return ProxyEnv{Source: "the proxy LaunchAgent's EnvironmentVariables (" + path + ")", vars: vars, config: info.ConfigPath, args: info.ProgramArguments}
 }
 
 // plistEnvironment returns the top-level EnvironmentVariables dict of an XML

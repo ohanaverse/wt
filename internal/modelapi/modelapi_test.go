@@ -72,6 +72,7 @@ func TestFixtureMatchesTypes(t *testing.T) {
 		"gateway_error_subscription_no_login":    &GatewayError{},
 		"gateway_error_subscription_token_scope": &GatewayError{},
 		"gateway_error_local_only_refused":       &GatewayError{},
+		"gateway_error_local_key_unavailable":    &GatewayError{},
 	}
 	if len(doc) != len(members) {
 		t.Fatalf("fixture has %d members, want %d", len(doc), len(members))
@@ -200,6 +201,7 @@ func TestEveryProblemCodeIsDocumented(t *testing.T) {
 		"CodeSubscriptionNoLogin":    CodeSubscriptionNoLogin,
 		"CodeSubscriptionTokenScope": CodeSubscriptionTokenScope,
 		"CodeLocalOnlyRefused":       CodeLocalOnlyRefused,
+		"CodeLocalKeyUnavailable":    CodeLocalKeyUnavailable,
 	}
 	// The table must list every Code* constant the package declares.
 	fset := token.NewFileSet()
@@ -280,6 +282,7 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 		GwSubNoLogin    GatewayError `json:"gateway_error_subscription_no_login"`
 		GwSubTokenScope GatewayError `json:"gateway_error_subscription_token_scope"`
 		GwLocalOnly     GatewayError `json:"gateway_error_local_only_refused"`
+		GwLocalKey      GatewayError `json:"gateway_error_local_key_unavailable"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
@@ -324,8 +327,11 @@ func TestErrorSamplesUseConstants(t *testing.T) {
 	if doc.GwLocalOnly.Error != (GatewayErrorObject{Message: MsgLocalOnlyRefused + `field "fallbacks"`, Type: TypePermission, Code: CodeLocalOnlyRefused}) {
 		t.Errorf("gateway_error_local_only_refused = %+v", doc.GwLocalOnly)
 	}
+	if doc.GwLocalKey.Error != (GatewayErrorObject{Message: MsgLocalKeyUnavailable, Type: TypeAPI, Code: CodeLocalKeyUnavailable}) {
+		t.Errorf("gateway_error_local_key_unavailable = %+v", doc.GwLocalKey)
+	}
 	for _, c := range []string{CodeBadRequest, CodeUnauthorized, CodeNotFound, CodeMethodNotAllowed, CodeUnknownJob, CodeUnknownSession, CodeProxyUnavailable, CodeForbiddenScope,
-		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin, CodeSubscriptionTokenScope, CodeLocalOnlyRefused} {
+		CodeSubscriptionOff, CodeSubscriptionInsecure, CodeSubscriptionNoLogin, CodeSubscriptionTokenScope, CodeLocalOnlyRefused, CodeLocalKeyUnavailable} {
 		if !slices.Contains(ErrorCodes, c) {
 			t.Errorf("%q missing from ErrorCodes", c)
 		}

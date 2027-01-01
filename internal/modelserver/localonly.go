@@ -14,6 +14,7 @@ import (
 	"github.com/ohanaverse/wt/internal/lifecycle"
 	"github.com/ohanaverse/wt/internal/litellm"
 	"github.com/ohanaverse/wt/internal/localmodels"
+	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/provider"
 )
 
@@ -36,13 +37,14 @@ func newLocalSet(cfg *config.Config, snap localmodels.Snapshot) localSet {
 	return localSet{cfg: cfg, snap: snap}
 }
 
-// unlisted is the families, sorted, whose probe could not list what they have:
-// for a model of one, neither yes nor no is known. A family that listed its
+// unlisted is the gateway's families, sorted, whose probe could not list what
+// they have: for a model of one, neither yes nor no is known. Of any other
+// family the answer is no whatever it has. A family that listed its
 // models and is not serving is not one of them.
 func (l localSet) unlisted() []string {
 	var out []string
 	for f, st := range l.snap.Providers {
-		if st == localmodels.StatusUnreachable {
+		if st == localmodels.StatusUnreachable && gatewayFamily(f) {
 			out = append(out, f)
 		}
 	}
@@ -64,9 +66,40 @@ func (l localSet) Allowed(id string) bool {
 	return ok && !slices.ContainsFunc(ids, func(t string) bool { return len(l.models(t)) == 0 })
 }
 
+// Usable is Allowed for a model the gateway can forward to, running or not: it
+// is what the control API offers. Offering another one would get it loaded and
+// then answer 404 to every request.
+func (l localSet) Usable(id string) bool {
+	ids, ok := localTargets(l.cfg, id)
+	return ok && !slices.ContainsFunc(ids, func(t string) bool {
+		models := l.models(t)
+		return len(models) == 0 || slices.ContainsFunc(models, func(m config.Model) bool {
+			_, ok := gatewayRoute(l.cfg, m)
+			return !ok
+		})
+	})
+}
+
+// mayBeUsable is Usable without a probe, for profiles: a model with no registry
+// row is judged by its spelling, as mayBeLocal judges it.
+func mayBeUsable(cfg *config.Config, id string) bool {
+	return newLocalSet(cfg, localmodels.Snapshot{}).assuming(localmodels.Families()).Usable(id)
+}
+
+// gatewayFamily reports whether the gateway forwards to a backend of family.
+func gatewayFamily(family string) bool { return family == "ollama" || family == "omlx" }
+
+// gatewayRoute is m's route when the gateway can forward a local-only request
+// to it: ollama or omlx at a loopback address.
+func gatewayRoute(cfg *config.Config, m config.Model) (litellm.LocalRoute, bool) {
+	r, ok := litellm.LocalRouteFor(cfg, m)
+	return r, ok && litellm.LoopbackBase(r.APIBase) && gatewayFamily(provider.FamilyOr(m.ProviderID))
+}
+
 // Routes is the routes a deployment under id may be: a model's own, or one
 // per target of an alias. False, with no routes, unless id is allowed and
-// every one of them is known.
+// every one of them is known, served by ollama or omlx at a loopback address:
+// a local-only request leaves this host in no other case.
 func (l localSet) Routes(id string) ([]litellm.LocalRoute, bool) {
 	ids, ok := localTargets(l.cfg, id)
 	if !ok {
@@ -79,8 +112,8 @@ func (l localSet) Routes(id string) ([]litellm.LocalRoute, bool) {
 			return nil, false
 		}
 		for _, m := range models {
-			r, ok := litellm.LocalRouteFor(l.cfg, m)
-			if !ok || (provider.FamilyOf(m.ProviderID) == "ollama" && !l.onDisk(m)) {
+			r, ok := gatewayRoute(l.cfg, m)
+			if !ok || (provider.FamilyOr(m.ProviderID) == "ollama" && !l.onDisk(m)) {
 				return nil, false
 			}
 			out = append(out, r)
@@ -338,6 +371,58 @@ func (p *localPolicy) Allowed(ctx context.Context, id string) (bool, error) {
 	}
 	p.logRefusal(err)
 	return false, err
+}
+
+// localProtections is what keeps a local-only request on this host now, for
+// the ping. A caller refuses to run without all of them, so a name is listed
+// only while its protection is in force. None is when local-only requests
+// cannot be served at all, for want of a key check or of one of the proxy
+// reads.
+func (s *Server) localProtections(ctx context.Context) []string {
+	d := s.d
+	if s.o.LocalKey == nil || d.Deployments == nil || d.GroupAliases == nil || d.ProxyConfig == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.pingCheckWait)
+	defer cancel()
+	quiet := s.local.proxyPasses(ctx)
+	var out []string
+	// Asked after the wait above: the key may have stopped passing meanwhile.
+	if _, ok := s.localKey(); ok {
+		out = append(out, modelapi.ProtectionNoPromptStorage)
+	}
+	// Web search is taken out of a request whatever the host's settings are.
+	out = append(out, modelapi.ProtectionNoWebSearch)
+	// A route to a loopback address is an address on the proxy's host, which
+	// is this one only when the proxy is.
+	if s.o.Upstream != nil && litellm.LoopbackBase(s.o.Upstream.String()) {
+		out = append(out, modelapi.ProtectionLoopbackBackendsOnly)
+	}
+	if quiet {
+		out = append(out, modelapi.ProtectionNoCallbacks)
+	}
+	return out
+}
+
+// proxyPasses reports whether the whole check of the proxy passes, by the read
+// local-only requests are checked with. False when ctx ends first: a read this
+// call makes for itself does not end with ctx everywhere (ProxyConfig takes
+// none), so it is waited for on the side.
+func (p *localPolicy) proxyPasses(ctx context.Context) bool {
+	passed := make(chan bool, 1)
+	go func() {
+		r, err := p.read(ctx, true)
+		if err == nil && r.err != nil {
+			p.logRefusal(r.err)
+		}
+		passed <- err == nil && r.err == nil
+	}()
+	select {
+	case ok := <-passed:
+		return ok
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // unlistedError is why a name cannot be checked while families is what

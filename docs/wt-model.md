@@ -1414,7 +1414,13 @@ value**: send it to the client with `copy-to HOST --name NAME`.
 - `--local-only` restricts the token to local models, whatever the client asks
   for. The file is `tokens/NAME.local`; every other command takes `NAME`. It
   goes with `--admin`, and is refused with `--header-mode` or the name `host`.
-  What it allows, and its limits:
+  Its requests are refused (503 `local_key_unavailable`) until the host has a
+  local key, made once with `wt-model litellm local-key create`
+  ([The local key](wt-model-server.md#the-local-key): LiteLLM stores no prompts
+  under it, but still stores error text, which can echo prompt text). Web search
+  is removed from its requests, and `wt-model`'s ping lists the
+  [protections in force](wt-model-server.md#what-the-ping-reports). What the
+  token allows, what refuses it and what stays unchecked:
   [Local-only tokens](wt-model-server.md#local-only-tokens).
 - `--header-mode` on a server that listens beyond loopback (or whose listen
   address is unknown) asks first, because the holder can then send a Claude

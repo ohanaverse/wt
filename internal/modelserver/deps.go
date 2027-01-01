@@ -58,9 +58,11 @@ type Deps struct {
 	// Deployments lists every deployment LiteLLM serves, any owner's, and
 	// GroupAliases every name its router renames (model_group_alias), hidden
 	// ones included; an error also means its default params could redirect a
-	// call. ProxyConfig is an error when the proxy's config.yaml could rename a
-	// model (litellm.CheckProxyConfig). Local-only tokens are checked against
-	// all three, and are refused while one is nil or fails.
+	// call, or that it logs or alerts. ProxyConfig is an error when the proxy's
+	// config.yaml could rename a model or send a request elsewhere
+	// (litellm.CheckProxyConfig), or the proxy is not on this host. Local-only
+	// tokens are checked against all three, and are refused while one is nil or
+	// fails.
 	Deployments  func(ctx context.Context) ([]litellm.Deployment, error)
 	GroupAliases func(ctx context.Context) (map[string]bool, error)
 	ProxyConfig  func() error
@@ -154,9 +156,13 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 		Profiles: defaultProfiles(),
 		Spend:    realQuerySpend,
 		Served:   realQueryServed,
-		ProxyConfig: func() error {
-			return litellm.CheckProxyConfig(litellm.PairedConfigPath(), litellm.LoadProxyEnv())
-		},
+		ProxyConfig: onHostConfig(upstream, func() error {
+			env := litellm.LoadProxyEnv()
+			if err := litellm.CheckProxyConfig(litellm.PairedConfigPath(), env); err != nil {
+				return err
+			}
+			return litellm.CheckProxyPort(upstream, env)
+		}),
 	}
 	if upstream != nil {
 		if admin := litellm.AdminFromPair(upstream.String(), upstreamKey); admin != nil {
@@ -164,6 +170,18 @@ func DefaultDeps(cfg *config.Config, reload func() (*config.Config, error), upst
 		}
 	}
 	return d
+}
+
+// onHostConfig is the default ProxyConfig: check, once upstream, the LiteLLM
+// the gateway forwards to, is known to be on this host. A proxy elsewhere would
+// receive a local-only request whatever its routes say.
+func onHostConfig(upstream *url.URL, check func() error) func() error {
+	return func() error {
+		if upstream == nil || !litellm.LoopbackBase(upstream.String()) {
+			return errors.New("the LiteLLM proxy is not at a loopback address of this host")
+		}
+		return check()
+	}
 }
 
 // aliasListed is the default AliasListed: one admin list of the proxy pair

@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -508,7 +509,7 @@ func TestFixtureRowsAgreeWithServerRules(t *testing.T) {
 		t.Errorf("server ping token_grants = %+v, fixture = %+v", gg, fg)
 	}
 	got.TokenGrants, fx.Ping.TokenGrants = nil, nil
-	if got != fx.Ping {
+	if !reflect.DeepEqual(got, fx.Ping) {
 		t.Errorf("server ping = %+v, fixture ping = %+v", got, fx.Ping)
 	}
 }

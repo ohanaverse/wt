@@ -30,8 +30,8 @@ import (
 )
 
 // litellmCmd is `wt-model litellm`: sync and list the routes, list the
-// mapped providers, restart the proxy, and set and show the LiteLLM proxy
-// url and key. h is the host config sync reads the registry through.
+// mapped providers, restart the proxy, set and show the LiteLLM proxy url
+// and key, and make and check the local key (litellm_localkey.go). h is the host config sync reads the registry through.
 func litellmCmd(h *host) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "litellm",
@@ -211,7 +211,7 @@ Exit codes:
 			return runLitellmRestart(cmd.OutOrStdout(), pair, err)
 		},
 	}
-	c.AddCommand(statusC, setC, syncC, listC, provC, restartC)
+	c.AddCommand(statusC, setC, syncC, listC, provC, restartC, localKeyCmd())
 	return c
 }
 

@@ -152,5 +152,6 @@
   "gateway_error_subscription_insecure": {"error": {"message": "a Claude login is accepted only from a loopback peer or over TLS", "type": "permission_error", "code": "subscription_insecure"}},
   "gateway_error_subscription_no_login": {"error": {"message": "the Authorization header is not a Claude login (Bearer sk-ant-oat...)", "type": "permission_error", "code": "subscription_no_login"}},
   "gateway_error_subscription_token_scope": {"error": {"message": "this token may not use the subscription; ask the host for one made with --header-mode", "type": "permission_error", "code": "subscription_token_scope"}},
-  "gateway_error_local_only_refused": {"error": {"message": "this token may use local models only, and the gateway does not accept field \"fallbacks\"", "type": "permission_error", "code": "local_only_refused"}}
+  "gateway_error_local_only_refused": {"error": {"message": "this token may use local models only, and the gateway does not accept field \"fallbacks\"", "type": "permission_error", "code": "local_only_refused"}},
+  "gateway_error_local_key_unavailable": {"error": {"message": "local-only requests are refused: the model server has no usable key that stores no prompts", "type": "api_error", "code": "local_key_unavailable"}}
 }

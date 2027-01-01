@@ -44,6 +44,11 @@ const (
 	localTTL = 5 * time.Second
 	// jobsShutdownGrace bounds the wait for the running job on shutdown.
 	jobsShutdownGrace = 30 * time.Second
+	// pingCheckWait is how long a ping waits for the check of the proxy. A
+	// client's profile fetch pings first and has 2 s in all
+	// (modelclient.ProfileFetchTimeout), so this must leave room in it. The
+	// read goes on after the ping has answered, for the next one to find.
+	pingCheckWait = time.Second
 )
 
 // Options configures a Server.
@@ -55,6 +60,11 @@ type Options struct {
 	IdleGrace   time.Duration // how long an unused model survives before auto-stop
 	Upstream    *url.URL      // the LiteLLM proxy the gateway forwards to
 	UpstreamKey string        // the gateway's upstream credential
+	// LocalKey loads the local key and checks that the proxy stores no
+	// prompts under it; local-only requests are forwarded with it. It is run
+	// by Serve at the start and every minute after. Nil, or an error, refuses
+	// those requests.
+	LocalKey func(context.Context) (string, error)
 	// SubscriptionPassthrough turns on the gateway's header mode and is
 	// advertised by the ping; serve sets it from the home's [gateway] table.
 	SubscriptionPassthrough bool
@@ -99,6 +109,20 @@ type Server struct {
 	// reuses one read.
 	local    *localPolicy
 	localTTL time.Duration
+	// pingCheckWait bounds the ping's wait for that read; tests shorten it.
+	pingCheckWait time.Duration
+	// checkedKey is the local key that passed the last check, nil when it did
+	// not. keyLogged is the reason last logged, "" after a pass, and
+	// keyPending a check that has not returned; both are the polling's own.
+	// localKeyEvery, localKeyRetry and localKeyTimeout are the check period,
+	// the wait after a check that left no key, and the check's bound; tests
+	// change them.
+	checkedKey      atomic.Pointer[passedKey]
+	keyLogged       string
+	keyPending      chan keyResult
+	localKeyEvery   time.Duration
+	localKeyRetry   time.Duration
+	localKeyTimeout time.Duration
 	// withheld is the jobs whose reason has been logged (logWithheld).
 	withheldMu sync.Mutex
 	withheld   map[string]bool
@@ -140,7 +164,7 @@ func NewServer(o Options, d Deps, opts ...serverOption) (*Server, error) {
 	// A client session on an alias uses the alias's local target (#596):
 	// the registry expands aliases from the config each read loaded.
 	d = tapConfig(d, sessions)
-	s := &Server{o: o, d: d, sessions: sessions, autoStopEvery: autoStopEvery, routedTTL: routedTTL, localTTL: localTTL}
+	s := &Server{o: o, d: d, sessions: sessions, autoStopEvery: autoStopEvery, routedTTL: routedTTL, localTTL: localTTL, pingCheckWait: pingCheckWait, localKeyEvery: localKeyEvery, localKeyRetry: localKeyRetry, localKeyTimeout: localKeyTimeout}
 	s.local = newLocalPolicy(s)
 	s.subscription.Store(o.SubscriptionPassthrough)
 	s.jobs = modeljobs.NewManager(d.Now)
@@ -224,6 +248,7 @@ func (s *Server) routes() http.Handler {
 		AllowPaths:         modelgateway.InferencePaths,
 		SubscriptionSwitch: &s.subscription,
 		Local:              s.local,
+		LocalKey:           s.localKey,
 		ErrorLog:           s.o.ErrorLog,
 	}))
 	return root
@@ -263,6 +288,9 @@ func (s *Server) ping(w http.ResponseWriter, r *http.Request) {
 		SubscriptionPassthrough: s.subscription.Load(),
 		TLSOff:                  s.o.TLSOff,
 		Epoch:                   modelapi.ClientServerEpoch,
+	}
+	if g.LocalOnly {
+		p.LocalProtections = s.localProtections(r.Context())
 	}
 	if s.o.Build.Known() {
 		p.Version, p.Commit = s.o.Build.Version, s.o.Build.Commit
@@ -323,7 +351,7 @@ func (s *Server) readCatalog(ctx context.Context) (cat modelapi.Catalog, cfg *co
 	snap = s.d.Inventory(cfg)
 	sc := s.scoring()
 	if grantsOf(ctx).LocalOnly {
-		allowed = newLocalSet(cfg, snap).Allowed
+		allowed = newLocalSet(cfg, snap).Usable
 	}
 	cat = BuildCatalog(cfg, snap, &sc, s.sessions, s.routed(ctx), s.d.Now(), CatalogOptions{SubscriptionOn: s.subscription.Load(), Allowed: allowed})
 	return cat, cfg, snap, allowed
@@ -356,14 +384,14 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 
 func unknownModel(id string) string { return fmt.Sprintf("unknown model %q", id) }
 
-// refuseNotLocal answers 404 when the caller's token is local-only and may not
-// use id, and reports whether it did.
-func (s *Server) refuseNotLocal(w http.ResponseWriter, r *http.Request, id string) bool {
+// refuseNotLocal answers 404 when the caller's token is local-only and judge
+// says no to id, and reports whether it did.
+func (s *Server) refuseNotLocal(w http.ResponseWriter, r *http.Request, id string, judge func(localSet, string) bool) bool {
 	if !grantsOf(r.Context()).LocalOnly {
 		return false
 	}
 	cfg := s.d.Config()
-	if needsRead(cfg, id) && newLocalSet(cfg, s.d.Inventory(cfg)).Allowed(id) {
+	if needsRead(cfg, id) && judge(newLocalSet(cfg, s.d.Inventory(cfg)), id) {
 		return false
 	}
 	writeError(w, http.StatusNotFound, modelapi.CodeUnknownModel, unknownModel(id))
@@ -425,7 +453,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	if req.Others != nil && s.refuseHiddenStops(w, r, req.Others.Stop) {
 		return
 	}
-	if s.refuseNotLocal(w, r, req.Model) {
+	if s.refuseNotLocal(w, r, req.Model, localSet.Usable) {
 		return
 	}
 	// A start of a model whose start is already queued or running joins that
@@ -460,7 +488,7 @@ func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, modelapi.CodeBadRequest, "model is required")
 		return
 	}
-	if s.refuseNotLocal(w, r, req.Model) {
+	if s.refuseNotLocal(w, r, req.Model, localSet.Allowed) {
 		return
 	}
 	id := s.jobs.Submit("stop", req.Model, s.invalidatingRouted(s.d.StopJob(req, s.sessions)))
@@ -565,6 +593,11 @@ func (s *Server) Serve(ctx context.Context, announce func(addr string)) error {
 		defer close(loopDone)
 		s.stopper.Run(loopCtx, s.autoStopEvery)
 	}()
+	keyDone := make(chan struct{})
+	go func() {
+		defer close(keyDone)
+		s.watchLocalKey(loopCtx)
+	}()
 	errc := make(chan error, 1)
 	go func() {
 		if srv.TLSConfig != nil {
@@ -582,6 +615,7 @@ func (s *Server) Serve(ctx context.Context, announce func(addr string)) error {
 	}
 	stopLoop()
 	<-loopDone
+	<-keyDone
 	hctx, hcancel := context.WithTimeout(context.Background(), httpShutdownGrace)
 	defer hcancel()
 	_ = srv.Shutdown(hctx)

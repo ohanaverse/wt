@@ -160,7 +160,9 @@ func tokenAddCmd(h *host, rec servestate.Store) *cobra.Command {
 			"is refused. --local-only restricts the token to local models: the file is\n" +
 			"tokens/NAME.local, and the name alone carries the restriction, so no\n" +
 			"edit of index.toml lifts it. It goes with --admin, never with\n" +
-			"--header-mode or the name 'host'. An existing token of that name, in\n" +
+			"--header-mode or the name 'host'. Its requests are served only once the\n" +
+			"host has a local key: run 'wt-model litellm local-key create' once.\n" +
+			"An existing token of that name, in\n" +
 			"either form, is refused (revoke it first); so is a malformed index.toml,\n" +
 			"which a rewrite would damage. --dry-run prints what would be done and\n" +
 			"creates nothing.\n\n" +
@@ -222,6 +224,9 @@ func runTokenAdd(ctx context.Context, h *host, rec servestate.Store, out io.Writ
 	fmt.Fprintf(out, "add token %s:\n", name)
 	fmt.Fprintf(out, "  directory    %s\n", dir)
 	fmt.Fprintf(out, "  grants       %s\n", grantsText(g))
+	if g.LocalOnly {
+		fmt.Fprintln(out, "  note         its requests also need the local key on this host: wt-model litellm local-key create")
+	}
 	if st.Record.Seen && st.Record.Record.TokenDir == "" {
 		fmt.Fprintln(out, "  note         the running server's record names no token directory: it was started with --token-dir \"\" or by an older build, and will not read this one until it is restarted with this build")
 	}

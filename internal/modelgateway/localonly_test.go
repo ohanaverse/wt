@@ -26,6 +26,7 @@ const (
 	localSentinel = "wt-SENTINEL-local"
 	localModel    = "omlx/a"
 	cloudModel    = "openrouter/x"
+	localKey      = "sk-SENTINEL-local-key"
 )
 
 // fakePolicy is a LocalPolicy over a fixed list; err answers every call.
@@ -89,6 +90,7 @@ func localConfig(t *testing.T, up *httptest.Server, p LocalPolicy) Config {
 	t.Helper()
 	c := subConfig(t, up, true)
 	c.Local = p
+	c.LocalKey = func() (string, bool) { return localKey, true }
 	c.Tokens = tokenfile.StaticSource(tokenfile.NewStaticStore(
 		tokenfile.Entry{Name: tokenfile.DefaultName, Token: tokenSentinel, HeaderMode: true, Admin: true},
 		tokenfile.Entry{Name: "laptop", Token: localSentinel, HeaderMode: true, LocalOnly: true},
@@ -451,7 +453,7 @@ func TestLocalOnlyForwards(t *testing.T) {
 		t.Errorf("Content-Length %d for %d bytes", got.length, len(got.body))
 	}
 	want := http.Header{
-		"Authorization": {"Bearer " + testKey}, "Content-Type": {"application/json"}, "User-Agent": {"agent-test/1"},
+		"Authorization": {"Bearer " + localKey}, "Content-Type": {"application/json"}, "User-Agent": {"agent-test/1"},
 		"Accept": {"text/event-stream"}, "Accept-Encoding": {"identity"}, "Anthropic-Beta": {"a", "b"}, "Anthropic-Version": {"2023-06-01"},
 		"X-Stainless-Lang": {"js"}, "X-Codex-Window-Id": {scopedID("laptop", "w")}, "X-Initiator": {"agent"}, "Openai-Beta": {"x"}, "X-Client-Request-Id": {scopedID("laptop", "r")},
 	}
@@ -932,5 +934,120 @@ func TestUnrestrictedUntouched(t *testing.T) {
 		if ct := got.header.Values("Content-Type"); c.header != nil && !slices.Equal(ct, c.header.Values("Content-Type")) {
 			t.Errorf("%s: Content-Type %q", c.name, ct)
 		}
+	}
+}
+
+// TestLocalOnlyUsesLocalKey pins that a local-only request reaches LiteLLM
+// with the local key and never with the main one: LiteLLM stores the prompts
+// of the main key.
+func TestLocalOnlyUsesLocalKey(t *testing.T) {
+	up := newLocalUpstream(t, nil)
+	h := New(localConfig(t, up.srv, testPolicy))
+	for _, q := range []gwRequest{
+		{body: chatWith("")},
+		{target: "/v1/messages", body: messagesWith("")},
+		{target: "/v1/messages/count_tokens", body: `{"model":"omlx/a","messages":[{"role":"user","content":"hi"}]}`},
+		{target: "/v1/responses", body: responsesInput(`"hi"`)},
+	} {
+		if rec := q.send(h, localSentinel); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", q.target, rec.Code, rec.Body.String())
+		}
+	}
+	hits := up.seen()
+	if len(hits) != 4 {
+		t.Fatalf("upstream saw %d requests", len(hits))
+	}
+	for _, hit := range hits {
+		if got := hit.header.Values("Authorization"); !slices.Equal(got, []string{"Bearer " + localKey}) {
+			t.Errorf("%s: Authorization %q", hit.uri, got)
+		}
+		for name, vs := range hit.header {
+			if strings.Contains(strings.Join(vs, " "), testKey) {
+				t.Errorf("%s: header %s carries the main key", hit.uri, name)
+			}
+		}
+	}
+}
+
+// TestLocalOnlyWithoutLocalKeyRefused pins that without a checked local key a
+// local-only request is a 503 that reaches nothing, whatever is missing: the
+// main key must never stand in.
+func TestLocalOnlyWithoutLocalKeyRefused(t *testing.T) {
+	for name, get := range map[string]func() (string, bool){
+		"no source":    nil,
+		"not ok":       func() (string, bool) { return localKey, false },
+		"empty":        func() (string, bool) { return "", true },
+		"the main key": func() (string, bool) { return testKey, true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			up := newLocalUpstream(t, nil)
+			c := localConfig(t, up.srv, testPolicy)
+			c.LocalKey = get
+			body := &countingBody{r: strings.NewReader(chatWith(""))}
+			r := httptest.NewRequest("POST", "http://gw.test/v1/chat/completions", body)
+			r.Header.Set("Authorization", "Bearer "+localSentinel)
+			rec := httptest.NewRecorder()
+			New(c).ServeHTTP(rec, r)
+			wantGatewayError(t, name, rec, http.StatusServiceUnavailable, modelapi.GatewayErrorObject{
+				Message: modelapi.MsgLocalKeyUnavailable, Type: modelapi.TypeAPI, Code: modelapi.CodeLocalKeyUnavailable,
+			})
+			if got := rec.Header().Get("Retry-After"); got != "5" {
+				t.Errorf("Retry-After %q", got)
+			}
+			if body.reads != 0 {
+				t.Errorf("the body was read %d times before the refusal", body.reads)
+			}
+			if n := len(up.seen()); n != 0 {
+				t.Errorf("upstream saw %d requests", n)
+			}
+		})
+	}
+}
+
+// countingBody counts the reads of a request body.
+type countingBody struct {
+	r     io.Reader
+	reads int
+}
+
+func (b *countingBody) Read(p []byte) (int, error) { b.reads++; return b.r.Read(p) }
+
+// TestLocalOnlyKeyLostWhileReceiving pins that a key that stops passing while
+// the body arrives refuses the request.
+func TestLocalOnlyKeyLostWhileReceiving(t *testing.T) {
+	up := newLocalUpstream(t, nil)
+	c := localConfig(t, up.srv, testPolicy)
+	asked := 0
+	c.LocalKey = func() (string, bool) { asked++; return localKey, asked == 1 }
+	rec := gwRequest{body: chatWith("")}.send(New(c), localSentinel)
+	if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != modelapi.CodeLocalKeyUnavailable || len(up.seen()) != 0 {
+		t.Errorf("%d %s (%d upstream)", rec.Code, rec.Body.String(), len(up.seen()))
+	}
+}
+
+// TestLocalOnlyModelsListWorksWithoutKey pins that the model list, which sends
+// no prompt, is served without the local key.
+func TestLocalOnlyModelsListWorksWithoutKey(t *testing.T) {
+	up := newLocalUpstream(t, nil)
+	c := localConfig(t, up.srv, testPolicy)
+	c.LocalKey = nil
+	for _, target := range []string{"/v1/models", "/v1/models/" + localModel} {
+		rec := gwRequest{method: "GET", target: target}.send(New(c), localSentinel)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), localModel) {
+			t.Errorf("%s: %d %s", target, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestOrdinaryTokenStillUsesMainKey pins that the local key is for local-only
+// tokens alone.
+func TestOrdinaryTokenStillUsesMainKey(t *testing.T) {
+	up := newLocalUpstream(t, nil)
+	if rec := (gwRequest{body: chatWith("")}).send(New(localConfig(t, up.srv, testPolicy)), tokenSentinel); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	hits := up.seen()
+	if len(hits) != 1 || hits[0].header.Get("Authorization") != "Bearer "+testKey {
+		t.Fatalf("hits %+v", hits)
 	}
 }

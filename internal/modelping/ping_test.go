@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func pingBody(api, schema int, server string) []byte {
 // of the response.
 func TestCheckPingClassifiesEachAnswer(t *testing.T) {
 	good := &Response{Status: http.StatusOK, Body: pingBody(modelapi.APIMajor, modelapi.SchemaVersion, ServerName)}
-	if p, err := CheckPing("h:1", good); err != nil || p != (modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: ServerName}) {
+	if p, err := CheckPing("h:1", good); err != nil || !reflect.DeepEqual(p, modelapi.Ping{APIMajor: modelapi.APIMajor, Schema: modelapi.SchemaVersion, Server: ServerName}) {
 		t.Errorf("good ping: (%v, %v), want a clean ping and nil", p, err)
 	}
 

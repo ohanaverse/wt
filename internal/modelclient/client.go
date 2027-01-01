@@ -262,6 +262,12 @@ func (c *Client) Candidates(ctx context.Context, q CandidateQuery) (modelapi.Can
 	return out, nil
 }
 
+// ProfileFetchTimeout is what a launch gives Profiles, its ping included: it
+// never waits longer than this on the model server for its profiles. It is the
+// shortest budget of a call that pings first, so the server's ping answers well
+// within it.
+const ProfileFetchTimeout = 2 * time.Second
+
 // Profiles reads the host's profile files. A server that predates the endpoint
 // answers 404 not_found: test IsCode(err, modelapi.CodeNotFound). Problems are
 // cleaned; each file's Text is returned byte for byte, and a document with a

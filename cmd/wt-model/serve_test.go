@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -467,5 +469,40 @@ func TestServeInvalidURLRefusalNeverQuotesAnAtURL(t *testing.T) {
 	_, err = run(t, "serve", "--listen", "127.0.0.1:0", "--token-file", writeToken(t, 0o600))
 	if err == nil || !strings.Contains(err.Error(), `"nohost"`) {
 		t.Errorf("err = %v, want a plain invalid url quoted as before", err)
+	}
+}
+
+// TestServeLocalKeyCheck pins that serve's local key is the stored one only
+// after the proxy it forwards to says it stores no prompts, asked with the
+// main key, and that no key is an error before anything is asked.
+func TestServeLocalKeyCheck(t *testing.T) {
+	seedConfig(t, true)
+	var asked atomic.Int32
+	store := "false"
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if got := r.Header.Get("Authorization"); got != "Bearer sk-main" {
+			t.Errorf("Authorization = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"info":{"metadata":{"store_prompts_in_spend_logs":` + store + `}}}`))
+	}))
+	t.Cleanup(proxy.Close)
+	u, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := serverOptions("127.0.0.1:0", "t", time.Hour, u, "sk-main", config.GatewayConf{}, serveTLS{}, nil).LocalKey
+	if key, err := check(t.Context()); err == nil || key != "" || asked.Load() != 0 {
+		t.Fatalf("no key: %q, %v (%d asked)", key, err, asked.Load())
+	}
+	if err := config.SetLocalProxyKey("sk-local"); err != nil {
+		t.Fatal(err)
+	}
+	if key, err := check(t.Context()); err != nil || key != "sk-local" {
+		t.Fatalf("a good key: %q, %v", key, err)
+	}
+	store = "true"
+	if key, err := check(t.Context()); err == nil || key != "" {
+		t.Fatalf("a key that stores prompts: %q, %v", key, err)
 	}
 }

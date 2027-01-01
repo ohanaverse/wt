@@ -558,6 +558,7 @@ func rewriteLocal(path, token string, body []byte) (out []byte, model, refused s
 	for _, f := range removedFields {
 		delete(fields, f)
 	}
+	dropSearchTools(fields)
 	if key, _ := fields["prompt_cache_key"].(string); key != "" {
 		fields["prompt_cache_key"] = scopedID(token, key)
 	}
@@ -569,6 +570,67 @@ func rewriteLocal(path, token string, body []byte) (out []byte, model, refused s
 		return nil, "", "", errNotOneObject
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), model, "", nil
+}
+
+// dropSearchTools takes every request to search the web out of a checked body:
+// a local backend (omlx) and LiteLLM's search callback run the search
+// themselves, which sends the conversation off the Mac. Nothing is refused,
+// since agents list the search tool on ordinary requests. A tool_choice goes
+// with the tool it names, and with the last tool, as parallel_tool_calls does.
+func dropSearchTools(fields map[string]any) {
+	var kept []any
+	var dropped, names []string
+	tools, _ := fields["tools"].([]any)
+	for _, t := range tools {
+		tool, _ := t.(map[string]any)
+		name, _ := tool["name"].(string)
+		if isSearchTool(tool) {
+			dropped = append(dropped, name)
+			continue
+		}
+		kept, names = append(kept, t), append(names, name)
+	}
+	if len(dropped) > 0 {
+		fields["tools"] = kept
+		if len(kept) == 0 {
+			delete(fields, "tools")
+			delete(fields, "tool_choice")
+			delete(fields, "parallel_tool_calls")
+		}
+	}
+	choice, _ := fields["tool_choice"].(map[string]any)
+	typ, _ := choice["type"].(string)
+	name, _ := choice["name"].(string)
+	for _, form := range []string{"function", "custom"} {
+		if nested, _ := choice[form].(map[string]any); name == "" {
+			name, _ = nested["name"].(string)
+		}
+	}
+	if strings.HasPrefix(typ, "web_search") || name != "" && slices.Contains(dropped, name) && !slices.Contains(names, name) {
+		delete(fields, "tool_choice")
+	}
+}
+
+// isSearchTool tells whether a backend or LiteLLM may run tool as a web search:
+// every search type, and what three LiteLLM checks (1.116.0) take for one
+// whatever its type says. Check all three again after an upgrade:
+//   - is_web_search_tool (integrations/websearch_interception/tools.py): a typed
+//     tool named web_search, and a WebSearch without an input_schema;
+//   - is_anthropic_web_search_tool (llms/anthropic/messages/adapters): a
+//     web_search without an input_schema;
+//   - _is_web_search_tool (llms/anthropic/messages/responses_adapters): any
+//     tool named web_search.
+//
+// So a client tool named web_search (untyped or custom) is removed, schema or
+// not. A function tool of that name is kept: the client runs it.
+func isSearchTool(tool map[string]any) bool {
+	typ, _ := tool["type"].(string)
+	name, _ := tool["name"].(string)
+	_, schema := tool["input_schema"]
+	client := typ == "" || typ == "custom"
+	return strings.HasPrefix(typ, "web_search") ||
+		client && name == "web_search" ||
+		client && name == "WebSearch" && !schema
 }
 
 var errNotOneObject = errors.New("the body must be one JSON object")

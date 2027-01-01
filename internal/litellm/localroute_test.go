@@ -263,11 +263,21 @@ func TestDeploymentsKeepsIDAndAllParams(t *testing.T) {
 // bodies; a body that is a number is that status, with the key echoed.
 func settingsProxy(t *testing.T, settings, callbacks string) *AdminClient {
 	t.Helper()
+	return proxyAnswers(t, map[string]string{
+		"/router/settings": settings, "/get/config/callbacks": callbacks,
+		"/health/readiness/details": quietReadiness, "/v2/guardrails/list": quietGuardrails,
+	})
+}
+
+// proxyAnswers is a proxy that answers each path with its body, or, when the
+// body is a number, refuses with that status.
+func proxyAnswers(t *testing.T, bodies map[string]string) *AdminClient {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+testMasterKey {
 			t.Errorf("%s %s auth %q", r.Method, r.URL.Path, r.Header.Get("Authorization"))
 		}
-		body, ok := map[string]string{"/router/settings": settings, "/get/config/callbacks": callbacks}[r.URL.Path]
+		body, ok := bodies[r.URL.Path]
 		if status, err := strconv.Atoi(body); err == nil || !ok {
 			w.WriteHeader(max(status, 404))
 			body = "refused " + testMasterKey + " SLACK_SECRET"
@@ -278,12 +288,12 @@ func settingsProxy(t *testing.T, settings, callbacks string) *AdminClient {
 	return &AdminClient{BaseURL: srv.URL, Key: testMasterKey}
 }
 
-// The answers LiteLLM 1.113.3 gives with nothing configured, cut to the fields
+// The answers LiteLLM 1.113.3 gave with nothing configured, cut to the fields
 // read here (captured in process from its own app).
 const (
 	liveDefaults    = `{"timeout":null,"max_retries":0,"metadata":{"caching_groups":null}}`
 	plainSettings   = `{"fields":[],"current_values":{"model_group_alias":{},"default_litellm_params":` + liveDefaults + `},"source":{"model_group_alias":"default","default_litellm_params":"default"}}`
-	plainCallbacks  = `{"status":"success","callbacks":[{"name":"x","variables":{"K":"SLACK_SECRET"}}],"router_settings":{"num_retries":2,"model_group_alias":{}}}`
+	plainCallbacks  = `{"status":"success"` + quietCallbacks + `,"router_settings":{"num_retries":2,"model_group_alias":{}}}`
 	aliasedSettings = `{"current_values":{"model_group_alias":{"file":"cloud"},"default_litellm_params":` + liveDefaults + `},"source":{"model_group_alias":"config","default_litellm_params":"default"}}`
 )
 
@@ -292,7 +302,7 @@ const (
 // configuration changed, which /router/settings no longer shows. A missed one
 // would send a local name to the cloud model it stands for.
 func TestGroupAliases(t *testing.T) {
-	live := `{"router_settings":{"model_group_alias":{"old":"cloud","hid":{"model":"cloud","hidden":true}}}}`
+	live := `{"router_settings":{"model_group_alias":{"old":"cloud","hid":{"model":"cloud","hidden":true}}}` + quietCallbacks + `}`
 	for _, tc := range []struct {
 		name, settings, callbacks string
 		want                      map[string]bool
@@ -332,6 +342,116 @@ func TestGroupAliasesUnreadable(t *testing.T) {
 		}
 		if s := err.Error(); strings.Contains(s, "SLACK_SECRET") || strings.Contains(s, testMasterKey) {
 			t.Errorf("%s: the error quotes the answer: %s", name, s)
+		}
+	}
+}
+
+// quietCallbacks is what /get/config/callbacks of LiteLLM 1.116.0 says of its
+// logging when nothing is on: email and ms_teams are listed all the same, with
+// variables set or not and no active_alerts.
+const quietCallbacks = `,"callbacks":[],"active_alerting_destinations":[],"alerts":[` +
+	`{"name":"email","variables":{"K":"SLACK_SECRET"}},{"name":"ms_teams","variables":{},"active_alerts":[]}]`
+
+// TestGroupAliasesRefusesLogging pins that a callback or an alert the running
+// proxy has, from config.yaml or its database, or an answer that does not show
+// there is none, refuses: either would send prompts off the host.
+func TestGroupAliasesRefusesLogging(t *testing.T) {
+	read := func(logging string) error {
+		body := `{"router_settings":{"model_group_alias":{}}` + logging + `}`
+		_, err := settingsProxy(t, plainSettings, body).GroupAliases(context.Background())
+		return err
+	}
+	if err := read(quietCallbacks); err != nil {
+		t.Fatalf("an inactive proxy is refused: %v", err)
+	}
+	with := func(old, new string) string {
+		out := strings.Replace(quietCallbacks, old, new, 1)
+		if out == quietCallbacks {
+			t.Fatalf("%q is not in quietCallbacks", old)
+		}
+		return out
+	}
+	for name, logging := range map[string]string{
+		"a callback":             with(`"callbacks":[]`, `"callbacks":[{"name":"SLACK_SECRET","type":"success"}]`),
+		"a destination":          with(`"active_alerting_destinations":[]`, `"active_alerting_destinations":["slack"]`),
+		"an active alert":        with(`"active_alerts":[]`, `"active_alerts":["llm_exceptions"]`),
+		"active alerts null":     with(`"active_alerts":[]`, `"active_alerts":null`),
+		"active alerts a map":    with(`"active_alerts":[]`, `"active_alerts":{}`),
+		"no callbacks":           with(`"callbacks":[],`, ``),
+		"callbacks null":         with(`"callbacks":[]`, `"callbacks":null`),
+		"callbacks a map":        with(`"callbacks":[]`, `"callbacks":{}`),
+		"no destinations":        with(`"active_alerting_destinations":[],`, ``),
+		"destinations null":      with(`"active_alerting_destinations":[]`, `"active_alerting_destinations":null`),
+		"destinations a string":  with(`"active_alerting_destinations":[]`, `"active_alerting_destinations":""`),
+		"no alerts":              `,"callbacks":[],"active_alerting_destinations":[]`,
+		"alerts null":            `,"callbacks":[],"active_alerting_destinations":[],"alerts":null`,
+		"an alert not an object": `,"callbacks":[],"active_alerting_destinations":[],"alerts":["email"]`,
+		"an alert null":          `,"callbacks":[],"active_alerting_destinations":[],"alerts":[null]`,
+		"an alert with no name":  `,"callbacks":[],"active_alerting_destinations":[],"alerts":[{}]`,
+	} {
+		err := read(logging)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		} else if strings.Contains(err.Error(), "SLACK_SECRET") {
+			t.Errorf("%s: the error quotes the answer: %s", name, err)
+		}
+	}
+}
+
+// The answers of LiteLLM 1.116.0 with no response cache and no guardrail.
+const (
+	quietReadiness  = `{"status":"healthy","db":"connected","cache":null,"success_callbacks":["SLACK_SECRET"]}`
+	quietGuardrails = `{"guardrails":[]}`
+)
+
+// TestGroupAliasesRefusesCacheAndGuardrails pins that a response cache or a
+// guardrail the running proxy has, or an answer that does not show there is
+// none, refuses: the cache may be on another host, and a guardrail may send
+// prompts to a service. Neither shows in /get/config/callbacks.
+func TestGroupAliasesRefusesCacheAndGuardrails(t *testing.T) {
+	for path, answers := range map[string][]string{
+		"/health/readiness/details": {
+			`{"cache":"redis"}`, `{"cache":"local"}`, `{"cache":{"type":"redis-semantic","index_info":"SLACK_SECRET"}}`,
+			`{"cache":""}`, `{"cache":false}`, `{"status":"healthy"}`, `{}`, `null`, `[]`, "SLACK_SECRET", "403", "503",
+		},
+		"/v2/guardrails/list": {
+			`{"guardrails":[{"guardrail_name":"SLACK_SECRET"}]}`, `{"guardrails":null}`, `{"guardrails":{}}`,
+			`{}`, `null`, `[]`, "SLACK_SECRET", "404", "500",
+		},
+	} {
+		for _, answer := range answers {
+			bodies := map[string]string{
+				"/router/settings": plainSettings, "/get/config/callbacks": plainCallbacks,
+				"/health/readiness/details": quietReadiness, "/v2/guardrails/list": quietGuardrails,
+			}
+			bodies[path] = answer
+			got, err := proxyAnswers(t, bodies).GroupAliases(context.Background())
+			if err == nil || got != nil {
+				t.Errorf("%s answering %s: accepted", path, answer)
+			} else if s := err.Error(); strings.Contains(s, "SLACK_SECRET") || strings.Contains(s, testMasterKey) {
+				t.Errorf("%s answering %s: the error quotes it: %s", path, answer, s)
+			}
+		}
+	}
+}
+
+// TestLoopbackBase pins which api_base stays on this host. Anything not
+// plainly loopback does not.
+func TestLoopbackBase(t *testing.T) {
+	for base, want := range map[string]bool{
+		"http://localhost:11434": true, "http://LocalHost:8000/v1": true, "http://127.0.0.1:8000/v1": true,
+		"http://127.0.0.1": true, "http://127.9.8.7:1": true, "https://localhost/v1": true,
+		"http://[::1]": true, "http://[::1]:4000/v1": true,
+		"http://127.0.0.1.evil.com": false, "http://localhost.evil.com": false, "http://user:pass@127.0.0.1": false,
+		"http://user@localhost": false, "http://@localhost": false, "http://[::ffff:127.0.0.1]": false,
+		"http://0.0.0.0": false, "http://127.1": false, "http://2130706433": false, "http://[::1%25en0]": false,
+		"http://[::]": false, "http://localhost.": false, "http://192.168.1.5:11434": false,
+		"http://evil.com#@127.0.0.1": false, "http://evil.com/127.0.0.1": false, "": false,
+		"http://localho\u017ft": false, "localhost": false, "localhost:11434": false, "127.0.0.1:8000": false, "//127.0.0.1": false,
+		"ftp://127.0.0.1": false, "http://": false, "http:127.0.0.1": false, "http://127.0.0.1:port": false,
+	} {
+		if got := LoopbackBase(base); got != want {
+			t.Errorf("LoopbackBase(%q) = %v, want %v", base, got, want)
 		}
 	}
 }
@@ -380,7 +500,7 @@ func TestGroupAliasesRefusesDefaultParams(t *testing.T) {
 // proxy shows model_alias_map or completion_model, so a local name could be
 // served by a cloud model.
 func TestCheckProxyConfig(t *testing.T) {
-	none := ProxyEnvOf("test", nil)
+	none := dbEnv(nil)
 	check := func(body string, env ProxyEnv) error {
 		path := filepath.Join(t.TempDir(), "config.yaml")
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -433,15 +553,145 @@ func TestCheckProxyConfig(t *testing.T) {
 	}
 }
 
+// TestCheckProxyConfigRefusesLogging pins that a config.yaml that logs, caches
+// or alerts is refused: each can send prompts off the host.
+func TestCheckProxyConfigRefusesLogging(t *testing.T) {
+	check := func(body string) error {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return CheckProxyConfig(path, dbEnv(nil))
+	}
+	for _, body := range []string{
+		"litellm_settings: {success_callback: [], failure_callback: [], callbacks: null, cache: false}\ngeneral_settings: {alerting: []}\n",
+		"litellm_settings:\n  cache:\n  success_callback:\ngeneral_settings:\n  alerting:\n",
+		"litellm_settings: {cache: False, cache_params: {type: redis}}\n",
+	} {
+		if err := check(body); err != nil {
+			t.Errorf("%q: %v", body, err)
+		}
+	}
+	for section, settings := range map[string][]string{
+		"litellm_settings": {
+			"success_callback: [SECRET]", "success_callback: SECRET", "failure_callback: [SECRET]", "callbacks: [SECRET]",
+			"callbacks: SECRET", "callbacks: {SECRET: 1}", `callbacks: ""`, "cache: true", "cache: True", `cache: "false"`, "cache: SECRET",
+		},
+		"general_settings": {"alerting: [SECRET]", "alerting: SECRET", "alerting: {}"},
+	} {
+		for _, setting := range settings {
+			err := check(section + ":\n  " + setting + "\n")
+			key, _, _ := strings.Cut(setting, ":")
+			if err == nil || !strings.Contains(err.Error(), section+"."+key) || strings.Contains(err.Error(), "SECRET") {
+				t.Errorf("%s %s: err = %v, want one naming the key only", section, setting, err)
+			}
+		}
+	}
+}
+
+// TestCheckProxyConfigRefusesOtherWaysOut pins the config.yaml settings
+// besides the loggers that hand a request to something else: input and service
+// callbacks, guardrails, pass-through endpoints and a forward proxy.
+func TestCheckProxyConfigRefusesOtherWaysOut(t *testing.T) {
+	check := func(body string) error {
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return CheckProxyConfig(path, dbEnv(nil))
+	}
+	for _, body := range []string{
+		"litellm_settings: {input_callback: [], service_callback: null, guardrails: []}\nguardrails: []\ngeneral_settings: {pass_through_endpoints: []}\n",
+		"guardrails:\nenvironment_variables: {OTHER: x, HTTP_PROXY: '', https_proxy: \"\", NO_PROXY: localhost}\n",
+		"environment_variables:\n",
+	} {
+		if err := check(body); err != nil {
+			t.Errorf("%q: %v", body, err)
+		}
+	}
+	for name, body := range map[string]string{
+		"litellm_settings.input_callback":         "litellm_settings: {input_callback: [SECRET]}\n",
+		"litellm_settings.service_callback":       "litellm_settings: {service_callback: SECRET}\n",
+		"litellm_settings.guardrails":             "litellm_settings: {guardrails: [{SECRET: {}}]}\n",
+		"guardrails":                              "guardrails: [{guardrail_name: SECRET}]\n",
+		"general_settings.pass_through_endpoints": "general_settings: {pass_through_endpoints: [{path: /v1/messages, target: SECRET}]}\n",
+		"environment_variables.HTTP_PROXY":        "environment_variables: {HTTP_PROXY: SECRET}\n",
+		"environment_variables.HTTPS_PROXY":       "environment_variables: {HTTPS_PROXY: SECRET}\n",
+		"environment_variables.ALL_PROXY":         "environment_variables: {ALL_PROXY: SECRET}\n",
+		"environment_variables.http_proxy":        "environment_variables: {http_proxy: SECRET}\n",
+		"environment_variables.https_proxy":       "environment_variables: {https_proxy: SECRET}\n",
+		"environment_variables.all_proxy":         "environment_variables: {all_proxy: [SECRET]}\n",
+	} {
+		if err := check(body); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("%s: err = %v, want one naming the key only", name, err)
+		}
+	}
+}
+
+// TestCheckProxyConfigRefusesNullAndLoaderVariables pins two things under
+// environment_variables: LiteLLM 1.116.0 sets a null proxy variable to the
+// string "None", a forward proxy, and re-reads LITELLM_CONFIG_BUCKET_NAME on
+// every get_config, so that name and CONFIG_FILE_PATH refuse with any value:
+// either would move the proxy off the config.yaml wt checks.
+func TestCheckProxyConfigRefusesNullAndLoaderVariables(t *testing.T) {
+	check := func(name, value string) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "config.yaml")
+		if err := os.WriteFile(path, []byte("environment_variables:\n  "+name+": "+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := CheckProxyConfig(path, dbEnv(nil))
+		if err == nil || !strings.Contains(err.Error(), "environment_variables."+name) || strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("%s: %q: err = %v, want one naming the variable only", name, value, err)
+		}
+	}
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "Http_Proxy"} {
+		for _, value := range []string{"", "null", "~"} {
+			check(name, value)
+		}
+	}
+	for _, name := range []string{"LITELLM_CONFIG_BUCKET_NAME", "CONFIG_FILE_PATH"} {
+		for _, value := range []string{"SECRET", "", "null", `""`, "[SECRET]"} {
+			check(name, value)
+		}
+	}
+}
+
+// TestCheckProxyConfigRefusesProxyVariables pins that a forward proxy in the
+// environment wt reads for LiteLLM refuses: httpx would send a loopback
+// backend's requests through it.
+func TestCheckProxyConfigRefusesProxyVariables(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("model_list: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckProxyConfig(path, dbEnv(map[string]string{"HTTP_PROXY": "", "NO_PROXY": "localhost"})); err != nil {
+		t.Errorf("an empty proxy variable refused: %v", err)
+	}
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "Http_Proxy", "All_Proxy"} {
+		err := CheckProxyConfig(path, dbEnv(map[string]string{name: "http://SECRET:1"}))
+		if err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "SECRET") {
+			t.Errorf("%s: err = %v, want one naming the variable only", name, err)
+		}
+	}
+}
+
 // TestCheckProxyConfigOtherConfig pins that a config.yaml is not trusted when
 // the proxy's LaunchAgent starts LiteLLM with another one: a rename in the file
 // the proxy does read would go unseen. A plist that names none, or that cannot
 // be read, does not say so.
 func TestCheckProxyConfigOtherConfig(t *testing.T) {
+	// A plist that cannot be read leaves wt's own environment to be checked.
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
+		t.Setenv(name, "")
+	}
 	dir := t.TempDir()
 	path, other, link := filepath.Join(dir, "config.yaml"), filepath.Join(dir, "SECRET.yaml"), filepath.Join(dir, "link.yaml")
+	for _, name := range []string{"DEBUG", "DETAILED_DEBUG", "LITELLM_LOG", printPayloadEnv, "DATABASE_URL", "DIRECT_URL", "DATABASE_URL_READ_REPLICA", "IAM_TOKEN_DB_AUTH", "AZURE_POSTGRESQL_AUTH"} {
+		t.Setenv(name, "")
+	}
 	for _, p := range []string{path, other} {
-		if err := os.WriteFile(p, []byte("model_list: []\n"), 0o600); err != nil {
+		if err := os.WriteFile(p, []byte("model_list: []\ngeneral_settings: {database_url: \"postgresql://u@localhost:5432/litellm\"}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
