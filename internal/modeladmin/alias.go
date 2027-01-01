@@ -190,50 +190,89 @@ func CheckAlias(cfg *config.Config, r AliasRequest) error {
 // another program removed since the caller's check is refused here too.
 func SetAlias(r AliasRequest) (changed bool, err error) {
 	return config.UpdateRegistry(func(d *config.RegistryDoc) error {
-		r := r
-		var err error
-		if r, err = ResolveRequest(d.RefConfig(), r); err != nil {
+		cfg := d.RefConfig()
+		r, err := resolveAndCheck(cfg, r)
+		if err != nil {
 			return err
 		}
-		if err := CheckAlias(d.RefConfig(), r); err != nil {
+		after, err := writeAlias(d, cfg, r, "set")
+		if err != nil {
 			return err
 		}
-		if r.Guard != nil {
-			if err := r.Guard(d.RefConfig()); err != nil {
-				return err
-			}
-		}
-		exists := slices.ContainsFunc(d.Aliases(), func(t *tomlw.Table) bool {
-			id, _ := t.Get("id")
-			return id == r.ID
-		})
-		if !exists {
-			row := tomlw.NewTable()
-			row.Set("id", r.ID)
-			row.Set("targets", []any{})
-			if err := d.AddAlias(row); err != nil {
-				return err
-			}
-		}
-		// A window-only request holds the stored targets as the reader gives
-		// them (an omitted order read as the position), so writing them back
-		// would only add `order` keys the file never had: they stay as the
-		// file spells them.
-		if !r.KeepTargets && !r.editIsNoOp(d.RefConfig()) {
-			if err := d.SetAliasTargets(r.ID, r.writeRows(d)); err != nil {
-				return err
-			}
-		}
-		if r.ContextWindow != nil {
-			if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
-				return err
-			}
-		}
-		// A fault outside the targets survives their rewrite: the alias would
-		// stay frozen while the command reported it set.
-		after, _ := d.RefConfig().AliasByID(r.ID)
 		return stillMalformed(after, r, "set")
 	})
+}
+
+// resolveAndCheck is r resolved over cfg (ResolveRequest), then refused by
+// CheckAlias and then by its Guard, in that order.
+func resolveAndCheck(cfg *config.Config, r AliasRequest) (AliasRequest, error) {
+	r, err := ResolveRequest(cfg, r)
+	if err != nil {
+		return r, err
+	}
+	if err := CheckAlias(cfg, r); err != nil {
+		return r, err
+	}
+	if r.Guard != nil {
+		if err := r.Guard(cfg); err != nil {
+			return r, err
+		}
+	}
+	return r, nil
+}
+
+// ensureAliasRow adds the alias id to d with no targets when d has none.
+func ensureAliasRow(d *config.RegistryDoc, id string) error {
+	if slices.ContainsFunc(d.Aliases(), func(t *tomlw.Table) bool {
+		got, _ := t.Get("id")
+		return got == id
+	}) {
+		return nil
+	}
+	row := tomlw.NewTable()
+	row.Set("id", id)
+	row.Set("targets", []any{})
+	return d.AddAlias(row)
+}
+
+// reorders reports whether r is a plain `set` that lists the targets the alias
+// holds in another list order. The order among targets that share an order is
+// the order local targets start in (Config.AliasLocalTargets), and `set`
+// replaces the list, so that is a write. `apply` and a per-target Edit keep
+// the file's list. Only meaningful when AliasTargetsEqual holds.
+func reorders(cfg *config.Config, r AliasRequest, verb string) bool {
+	if verb != "set" || r.Edit != nil || r.KeepTargets {
+		return false
+	}
+	cur, ok := cfg.AliasByID(r.ID)
+	return ok && !SameTargetList(cfg.AliasTargets(cur), r.Targets)
+}
+
+// writeAlias writes a resolved and checked r to d, the one write step of
+// SetAlias, SetAliases and their dry runs. cfg is d as read before the write.
+// The targets stay as the file spells them for a window-only request (it holds
+// them as the reader gives them, an omitted order read as the position, so
+// writing them back would only add `order` keys the file never had) and for
+// targets the alias already holds (AliasTargetsEqual, unless reorders), which
+// is what makes SetAlias report no change where the dry run does. It returns the alias as d now reads it: a fault
+// outside the targets survives their rewrite, so the caller passes it to
+// stillMalformed rather than report a frozen alias as set.
+func writeAlias(d *config.RegistryDoc, cfg *config.Config, r AliasRequest, verb string) (config.Alias, error) {
+	if err := ensureAliasRow(d, r.ID); err != nil {
+		return config.Alias{}, err
+	}
+	if !r.KeepTargets && (!AliasTargetsEqual(cfg, r.ID, r.Targets) || reorders(cfg, r, verb)) {
+		if err := d.SetAliasTargets(r.ID, r.writeRows(d)); err != nil {
+			return config.Alias{}, err
+		}
+	}
+	if r.ContextWindow != nil {
+		if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
+			return config.Alias{}, err
+		}
+	}
+	after, _ := d.RefConfig().AliasByID(r.ID)
+	return after, nil
 }
 
 // AliasSetWindowFix is the remedy `alias set`'s refusal names for an alias
@@ -368,7 +407,7 @@ func PlanAliases(reqs []AliasRequest) (changed []string, err error) {
 // PlanAliasesAs is PlanAliases for the command that would do the write: verb
 // is "apply" (SetAliases) or "set" (SetAlias, whose refusals word their
 // remedy with the verb `alias set` uses), so a dry run of either gives the
-// real run's instructions.
+// real run's instructions and counts a reorder as `set` writes it (reorders).
 func PlanAliasesAs(reqs []AliasRequest, verb string) (changed []string, err error) {
 	if err := refuseDuplicateIDs(reqs); err != nil {
 		return nil, err
@@ -399,51 +438,29 @@ func refuseDuplicateIDs(reqs []AliasRequest) error {
 
 // applyAliasRequests applies reqs to d in order and returns the ids whose
 // alias it changed: each is checked (CheckAlias, then its Guard) against d
-// with the earlier ones applied, an equal one is skipped, the rest get their
-// targets rewritten. An alias still malformed after its rewrite (its fault is
+// with the earlier ones applied (resolveAndCheck), an equal one is skipped
+// (except a reorder under verb "set", see reorders), the rest are written as
+// SetAlias writes (writeAlias). An alias still malformed after its rewrite (its fault is
 // outside the targets, which SetAliasTargets keeps) is refused, naming the
 // fault and the remedy, so nothing is reported as set that was not repaired.
 // verb words that refusal (see stillMalformed). It is pure over d.
 func applyAliasRequests(d *config.RegistryDoc, reqs []AliasRequest, verb string) ([]string, error) {
 	var ids []string
 	for _, r := range reqs {
-		var err error
-		if r, err = ResolveRequest(d.RefConfig(), r); err != nil {
+		// Read again per request: the earlier ones have changed d.
+		cfg := d.RefConfig()
+		r, err := resolveAndCheck(cfg, r)
+		if err != nil {
 			return nil, err
 		}
-		if err := CheckAlias(d.RefConfig(), r); err != nil {
-			return nil, err
-		}
-		if r.Guard != nil {
-			if err := r.Guard(d.RefConfig()); err != nil {
-				return nil, err
-			}
-		}
-		if AliasTargetsEqual(d.RefConfig(), r.ID, r.Targets) && aliasWindowEqual(d.RefConfig(), r) {
+		if AliasTargetsEqual(cfg, r.ID, r.Targets) && aliasWindowEqual(cfg, r) && !reorders(cfg, r, verb) {
 			continue
 		}
-		before, had := d.RefConfig().AliasByID(r.ID)
-		if !had {
-			row := tomlw.NewTable()
-			row.Set("id", r.ID)
-			row.Set("targets", []any{})
-			if err := d.AddAlias(row); err != nil {
-				return nil, err
-			}
+		before, had := cfg.AliasByID(r.ID)
+		after, err := writeAlias(d, cfg, r, verb)
+		if err != nil {
+			return nil, err
 		}
-		// A window-only request keeps the stored targets as the file spells
-		// them, as SetAlias does.
-		if !r.KeepTargets {
-			if err := d.SetAliasTargets(r.ID, r.writeRows(d)); err != nil {
-				return nil, err
-			}
-		}
-		if r.ContextWindow != nil {
-			if err := d.SetAliasContextWindow(r.ID, *r.ContextWindow); err != nil {
-				return nil, err
-			}
-		}
-		after, _ := d.RefConfig().AliasByID(r.ID)
 		if err := stillMalformed(after, r, verb); err != nil {
 			return nil, err
 		}
@@ -657,10 +674,8 @@ func RenameAlias(r RenameRequest) error {
 			return err
 		}
 		old, _ := d.RefConfig().AliasByID(r.Old)
-		row := tomlw.NewTable()
-		row.Set("id", r.New)
-		row.Set("targets", []any{})
-		if err := d.AddAlias(row); err != nil {
+		// CheckRename has refused an existing New, so this adds its row.
+		if err := ensureAliasRow(d, r.New); err != nil {
 			return err
 		}
 		req := AliasRequest{ID: r.New, Targets: old.Targets}

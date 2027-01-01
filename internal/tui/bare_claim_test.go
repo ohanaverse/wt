@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/ohanaverse/wt/internal/agents"
 	"github.com/ohanaverse/wt/internal/catalog"
 	"github.com/ohanaverse/wt/internal/config"
 	"github.com/ohanaverse/wt/internal/worktree"
@@ -41,8 +44,7 @@ func bareClaim(bare string) string {
 
 // TestSlotLaunchInABareRepoWorktreeClaimsIt checks a slot-profile launch from
 // the picker in a bare repository's linked worktree holds a session claim
-// while the agent runs. The slot flow has no claim of its own, only the
-// gate's, and without it another wt session can offer to remove the worktree
+// while the agent runs. The gate's claim is its only one, and without it another wt session can offer to remove the worktree
 // under the running agent.
 func TestSlotLaunchInABareRepoWorktreeClaimsIt(t *testing.T) {
 	keepPendingPostExit(t)
@@ -63,6 +65,44 @@ func TestSlotLaunchInABareRepoWorktreeClaimsIt(t *testing.T) {
 	}
 	if got := stderr(); strings.Contains(got, "wt:") {
 		t.Errorf("gate printed %q; want no warning or prompt", got)
+	}
+}
+
+// TestRunCommandsInABareRepoWorktreeClaimIt checks the single-model, command
+// and native picker launches in a bare repository's linked worktree hold a
+// session claim while the agent runs, and drop it after. These run commands
+// take no claim of their own, so the gate's is the only thing stopping
+// another wt session from offering to remove the worktree under the agent.
+func TestRunCommandsInABareRepoWorktreeClaimIt(t *testing.T) {
+	model1 := config.Model{ID: "prov/m"}
+	cases := map[string]func(m model, agent *exec.Cmd) tea.Cmd{
+		"single model": func(m model, agent *exec.Cmd) tea.Cmd {
+			return runRecordAndWaitWith(agent, "claude", model1, nil, noteAfterGate(m.gateFor(), "note"), func() {}, nil, false)
+		},
+		"command": func(m model, agent *exec.Cmd) tea.Cmd {
+			return runAndWaitCmd(agent, "shell", config.Model{}, m.gateFor())
+		},
+		"native": func(m model, agent *exec.Cmd) tea.Cmd {
+			return runAndWaitCmd(agent, "claude", agents.NativeModel(), sayAfterGate(m.gateFor(), io.Discard, "native"))
+		},
+	}
+	for name, run := range cases {
+		t.Run(name, func(t *testing.T) {
+			keepPendingPostExit(t)
+			t.Cleanup(releaseRootClaim)
+			bare, linked := bareRepo(t)
+			answerOnStdio(t, "")
+			agent := exec.Command("sh", "-c", "grep -qFx 'path="+linked+"' '"+bareClaim(bare)+"'")
+			agent.Dir = linked
+			m := model{agent: "claude", selectedPath: linked}
+			done, ok := run(m, agent)().(launchDoneMsg)
+			if !ok || done.err != nil {
+				t.Fatalf("msg = %#v; the agent did not see the claim while it ran", done)
+			}
+			if _, err := os.Stat(bareClaim(bare)); err == nil {
+				t.Error("the claim outlived the agent")
+			}
+		})
 	}
 }
 

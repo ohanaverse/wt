@@ -143,39 +143,23 @@ func containedWithContext(g Git, baseTree, patch string, ctxPatch func() (string
 	return TriYes
 }
 
-// tipContainedInBase reports whether tip's change-set against the merge-base
-// of baseTip and tip is contained in baseTip's tree. baseTip and tip follow
-// commitOf's contract (qualified refs or full commit ids); anything unresolvable
-// — a missing ref, no merge-base, an unreadable tree — is TriUnknown. The
-// patch is bounded by dirtLimits.MaxBytes before it is judged.
-func tipContainedInBase(g Git, baseTip, tip string) Tri {
-	b, ok := commitOf(g, baseTip)
-	if !ok {
-		return TriUnknown
-	}
-	t, ok := commitOf(g, tip)
-	if !ok {
-		return TriUnknown
-	}
-	mb, ok := mergeBase(g, b, t)
-	if !ok {
-		return TriUnknown
-	}
+// tipContained reports whether tip's change-set against mergeBase is
+// contained in baseTree, the base's tree. mergeBase and tip are commit ids the
+// caller has already resolved (Prove has them from its earlier rungs); a git
+// failure is TriUnknown. The patch is bounded by dirtLimits.MaxBytes before it
+// is judged.
+func tipContained(g Git, baseTree, mergeBase, tip string) Tri {
 	o, err := g.Run("diff-tree", "--binary", "--no-renames", "--no-color", "--no-ext-diff",
-		"--no-textconv", "-U0", "-p", mb, t)
+		"--no-textconv", "-U0", "-p", mergeBase, tip)
 	if err != nil || o.Code != 0 {
 		return TriUnknown
 	}
 	if int64(len(o.Stdout)) > dirtLimits.MaxBytes {
 		return TriUnknown
 	}
-	bt, ok := treeOf(g, b)
-	if !ok {
-		return TriUnknown
-	}
-	return containedWithContext(g, bt, o.Stdout, func() (string, bool) {
+	return containedWithContext(g, baseTree, o.Stdout, func() (string, bool) {
 		c, err := g.Run("diff-tree", "--binary", "--no-renames", "--no-color", "--no-ext-diff",
-			"--no-textconv", "-U3", "-p", mb, t)
+			"--no-textconv", "-U3", "-p", mergeBase, tip)
 		if err != nil || c.Code != 0 {
 			return "", false
 		}

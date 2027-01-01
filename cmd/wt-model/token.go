@@ -68,13 +68,16 @@ func tokenStatusCmd(h *host, rec servestate.Store) *cobra.Command {
 			scan, _ := cmd.Flags().GetBool("scan-transcripts")
 			env := h.serviceEnv()
 			env.Record = rec
-			s := modelsetup.ObserveTokenStatus(cmd.Context(), env, modelsetup.TokenStatusWant{ScanTranscripts: scan})
+			// One reading of the server, sessions included, serves the block,
+			// the named rows and the readers of default.
+			st := modelsetup.ObserveService(cmd.Context(), env, modelsetup.ServiceObserve{})
+			s := modelsetup.TokenStatusOf(cmd.Context(), env, st, modelsetup.TokenStatusWant{ScanTranscripts: scan})
 			// The named tokens: a degraded directory is the first line,
 			// the per-name rows follow the default's block.
 			var degraded string
 			var named []string
 			if tokenFileProblem(s.File) == "" && s.File.Path != "" {
-				degraded, named = h.namedStatus(cmd.Context(), rec, s.File.Path)
+				degraded, named = namedStatus(cmd.Context(), env, st, s.File.Path)
 			}
 			if degraded != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "degraded     %s\n", degraded)
@@ -86,7 +89,7 @@ func tokenStatusCmd(h *host, rec servestate.Store) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), l)
 			}
 			if tokenFileProblem(s.File) == "" && s.File.Path != "" {
-				for _, l := range h.defaultReaderLines(cmd.Context(), rec, s.File.Path) {
+				for _, l := range h.defaultReaderLines(cmd.Context(), env, st, s.File.Path) {
 					fmt.Fprintln(cmd.OutOrStdout(), l)
 				}
 			}
@@ -226,10 +229,7 @@ func printStaleReport(out io.Writer, s modelsetup.StaleReport) {
 // namedStatus loads the token directory the way serve does and builds the
 // per-name rows of `token status`. A default file that cannot be loaded gives
 // nothing (the default's own block says why).
-func (h *host) namedStatus(ctx context.Context, rec servestate.Store, defaultFile string) (degraded string, rows []string) {
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{SkipSessions: true})
+func namedStatus(ctx context.Context, env modelsetup.Env, st modelsetup.ServiceState, defaultFile string) (degraded string, rows []string) {
 	dir := namedTokenDir(st)
 	if dir == "" {
 		return "", nil

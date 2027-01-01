@@ -229,6 +229,98 @@ func TestSetAliasNoOpEditWritesNothing(t *testing.T) {
 	}
 }
 
+// TestSetAliasRestatedTargetsMatchTheDryRun pins that a plain request naming
+// the targets the alias already holds is no change for the dry run and the
+// write alike, and that with a new window only the window is written. Why: the
+// dry run promises what the write does, and a rewrite that only adds order
+// keys would print "set alias" and sync routes for nothing.
+func TestSetAliasRestatedTargetsMatchTheDryRun(t *testing.T) {
+	path := scratchRegistry(t, editRegistry)
+	before := read(t, path)
+	req := AliasRequest{ID: "alias/pair", Targets: []config.AliasTarget{
+		{Model: "openrouter/big", Order: 1}, {Model: "openrouter/small", Order: 2},
+	}}
+	if planned, err := PlanAliasesAs([]AliasRequest{req}, "set"); err != nil || len(planned) != 0 {
+		t.Fatalf("plan = %v, %v, want no change", planned, err)
+	}
+	if changed, err := SetAlias(req); err != nil || changed {
+		t.Fatalf("SetAlias = %v, %v, want no change", changed, err)
+	}
+	if got := read(t, path); got != before {
+		t.Errorf("the registry was rewritten:\n%s", got)
+	}
+	window := 1000
+	req.ContextWindow = &window
+	if planned, err := PlanAliasesAs([]AliasRequest{req}, "set"); err != nil || !slices.Equal(planned, []string{"alias/pair"}) {
+		t.Fatalf("plan with a window = %v, %v", planned, err)
+	}
+	if changed, err := SetAlias(req); err != nil || !changed {
+		t.Fatalf("SetAlias with a window = %v, %v", changed, err)
+	}
+	if got := read(t, path); !strings.Contains(got, "{ model = \"openrouter/big\" },") {
+		t.Errorf("the targets were rewritten:\n%s", got)
+	}
+}
+
+// TestSetAliasReorderAmongEqualOrdersIsWritten pins that `alias set` naming
+// the held targets and orders in another list order writes the new list, and
+// that its dry run says so, while `apply` leaves the file alone. Why: local
+// targets that share an order start in list order, and `set` replaces the
+// list, so "no change" would leave no way to reorder them.
+func TestSetAliasReorderAmongEqualOrdersIsWritten(t *testing.T) {
+	path := scratchRegistry(t, editRegistry)
+	req := AliasRequest{ID: "alias/pair", Targets: []config.AliasTarget{
+		{Model: "openrouter/big", Order: 1}, {Model: "openrouter/small", Order: 1},
+	}}
+	if changed, err := SetAlias(req); err != nil || !changed {
+		t.Fatalf("SetAlias to one order = %v, %v", changed, err)
+	}
+	before := read(t, path)
+	slices.Reverse(req.Targets)
+	if planned, err := PlanAliases([]AliasRequest{req}); err != nil || len(planned) != 0 {
+		t.Fatalf("apply plan = %v, %v, want no change", planned, err)
+	}
+	if planned, err := PlanAliasesAs([]AliasRequest{req}, "set"); err != nil || !slices.Equal(planned, []string{"alias/pair"}) {
+		t.Fatalf("set plan = %v, %v, want the reorder", planned, err)
+	}
+	if got := read(t, path); got != before {
+		t.Errorf("a dry run wrote:\n%s", got)
+	}
+	if changed, err := SetAlias(req); err != nil || !changed {
+		t.Fatalf("SetAlias reordered = %v, %v, want a write", changed, err)
+	}
+	got := read(t, path)
+	small, big := strings.Index(got, "model = \"openrouter/small\", order"), strings.Index(got, "model = \"openrouter/big\", order")
+	if small < 0 || big < small {
+		t.Errorf("the list was not reordered:\n%s", got)
+	}
+}
+
+// TestSetAliasesNoOpEditKeepsTheTargetSpelling pins that SetAliases and the
+// dry run of `alias set` share SetAlias's write step: an edit that hands back
+// the targets the alias holds, in another list order, with a new window writes
+// the window only, so the file's targets are not reordered by one writer and
+// kept by the other.
+func TestSetAliasesNoOpEditKeepsTheTargetSpelling(t *testing.T) {
+	path := scratchRegistry(t, editRegistry)
+	reversed := func(_ *config.Config, _ string, cur []config.AliasTarget) ([]config.AliasTarget, error) {
+		out := slices.Clone(cur)
+		slices.Reverse(out)
+		return out, nil
+	}
+	window := 1000
+	spelled := "{ model = \"openrouter/big\" },"
+	changed, err := SetAliases([]AliasRequest{{ID: "alias/pair", Edit: reversed, ContextWindow: &window}})
+	if err != nil || !slices.Equal(changed, []string{"alias/pair"}) {
+		t.Fatalf("SetAliases = %v, %v", changed, err)
+	}
+	got := read(t, path)
+	big, small := strings.Index(got, spelled), strings.Index(got, "openrouter/small\", order")
+	if big < 0 || small < big {
+		t.Errorf("the targets were rewritten:\n%s", got)
+	}
+}
+
 // TestSetAliasEditKeepsTheSpellingOfUntouchedTargets pins that a real edit
 // adds an order key only where the effective order needs one: big is stored
 // without an order and stays so when small is dropped and unknown appended

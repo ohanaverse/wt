@@ -150,10 +150,8 @@ func StubOutcome(output string, exitCode int) execOutcome {
 	return execOutcome{Output: output, ExitCode: exitCode}
 }
 
-// runAgent builds one agent's one-shot command with build and runs it: the
-// body of the gateway run (realGatewayRun), which hands it the launch
-// command's builder.
-func runAgent(ctx context.Context, agentName string, m config.Model, prompt string, rowDir RowDir, timeout time.Duration, profileApplier ProfileApplier, cleanup *func() error, build func(yolo bool) (*exec.Cmd, agents.LaunchInfo, error)) execOutcome {
+// realGatewayRun builds one agent's one-shot gateway command and runs it.
+func realGatewayRun(ctx context.Context, gw agents.Gateway, models []config.Model, agentName string, m config.Model, prompt string, rowDir RowDir, timeout time.Duration, profileApplier ProfileApplier, cleanup *func() error) execOutcome {
 	// Always initialize cleanup to a no-op so the row's defer cleanup() is
 	// safe even when we return early (a build failure, no OneShotRunner).
 	*cleanup = func() error { return nil }
@@ -173,7 +171,7 @@ func runAgent(ctx context.Context, agentName string, m config.Model, prompt stri
 	// opencode is the other exception: its flag is accepted only after "run",
 	// so OneShotArgs carries it (issue #849).
 	yolo := agentName != "codex" && agentName != "opencode"
-	cmd, info, err := build(yolo)
+	cmd, info, err := agents.BuildLaunchCmdGateway(agentName, m, "", yolo, gw, models, nil)
 	if err != nil {
 		return execOutcome{StartErr: err}
 	}

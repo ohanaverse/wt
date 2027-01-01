@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ohanaverse/wt/internal/forge"
@@ -65,7 +66,7 @@ type GatherInputs struct {
 	OwnRepo        string             // owner/repo for PR filtering; "" parses origin's URL
 	ProtectedPaths []string           // registered local_path model artifacts
 	Claim          sessionclaim.Claim // this process's claim (its PID); self and its ancestors are never holders
-	Parallel       int                // concurrent gh calls (<1 means 1)
+	Parallel       int                // concurrent gh calls, and worktrees whose gates are read at once (<1 means 1)
 	// OriginRows says the caller will show or act on origin rows (the cleanup
 	// list, `wt remove origin/...`): only then is the live `gh pr list --base`
 	// query made, one gh call per origin candidate. Without it an origin row
@@ -90,6 +91,9 @@ type GatherInputs struct {
 	// (what `wt worktrees --json` and --plain list). The interactive lists set
 	// it, so a branch of a remote nothing tracks is still shown.
 	AllRemotes bool
+	// gates is this call's gate check in the fill, for a test to observe it;
+	// nil means checkGates.
+	gates func(Git, WorktreeFact, GateInputs) (Gates, error)
 }
 
 // RefFact is one branch ref from for-each-ref.
@@ -326,10 +330,7 @@ func FillDetails(g Git, s Snapshot, in GatherInputs) (Snapshot, error) {
 	if rerr != nil {
 		s.Records, s.RecordsErr = nil, gitDetail(rerr)
 	}
-	gin := GateInputs{Base: s.BaseTip, ProtectedPaths: in.ProtectedPaths}
-	for i := range s.Worktrees {
-		s.Worktrees[i] = worktreeState(g, s.Worktrees[i].Fact, gin, s.Records)
-	}
+	s.readWorktreeStates(g, in)
 	s.FactsOnly = false
 	if s.NoDefault {
 		return s, ErrNoDefaultBranch
@@ -350,6 +351,40 @@ func FillDetails(g Git, s Snapshot, in GatherInputs) (Snapshot, error) {
 	}
 	s.askPRs(g, in)
 	return s, nil
+}
+
+// readWorktreeStates fills every row's gates and record match, in.Parallel
+// worktrees at a time: they are independent reads (each diff has its own
+// index copy), and each result is written to its own row, so the order and the
+// answers are those of a serial loop. The one shared place is the temp
+// directory the index copies are made in: when it sits inside a worktree, a
+// copy made for one row would read as an untracked file in another, so the
+// rows are then read one at a time.
+//
+// The nested check gets one worktree list, read here and not taken from the
+// rows: a screen may fill long after the facts were read. A failed listing
+// leaves it nil, and each row lists for itself and reports its own failure.
+func (s *Snapshot) readWorktreeStates(g Git, in GatherInputs) {
+	all, err := listWorktrees(g)
+	if err != nil {
+		all = nil
+	}
+	gin := GateInputs{Base: s.BaseTip, ProtectedPaths: in.ProtectedPaths, All: all, check: in.gates}
+	parallel := max(1, in.Parallel)
+	tmp := resolve(os.TempDir())
+	if slices.ContainsFunc(s.Worktrees, func(w WorktreeState) bool { return within(tmp, resolve(w.Fact.Path)) }) {
+		parallel = 1
+	}
+	slots := make(chan struct{}, parallel)
+	var wg sync.WaitGroup
+	for i := range s.Worktrees {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			s.Worktrees[i] = worktreeState(g, s.Worktrees[i].Fact, gin, s.Records)
+		})
+	}
+	wg.Wait()
 }
 
 // Gather reads one finished snapshot of g's repository, synchronously:
@@ -494,8 +529,12 @@ var checkGates = CheckGates
 // gates, or the blockers found before a gate error and that error's text.
 func gateState(g Git, w WorktreeFact, gin GateInputs) WorktreeState {
 	ws := WorktreeState{Fact: w}
+	check := gin.check
+	if check == nil {
+		check = checkGates
+	}
 	var err error
-	if ws.Gates, err = checkGates(g, w, gin); err != nil {
+	if ws.Gates, err = check(g, w, gin); err != nil {
 		// Gates still holds the blockers found before it. The text is a
 		// row detail: one sanitised line.
 		ws.GatesErr = gitDetail(err)

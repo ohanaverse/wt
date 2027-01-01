@@ -12,9 +12,7 @@ import (
 )
 
 // loadConfigFile reads and decodes config.toml directly (bypassing Load's
-// registry join) so migration tests can assert the raw migration output — the
-// providers/models Migrate seeds stay in config.toml and Load never returns
-// them: the catalog it joins in comes from registry.toml.
+// registry join) so migration tests can assert the raw migration output.
 func loadConfigFile(t *testing.T, dir string) *Config {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(dir, "agent-wt", "config.toml"))
@@ -42,82 +40,11 @@ func TestStripComments(t *testing.T) {
 	}
 }
 
-// convertModels maps the three legacy model forms to the new Model struct:
-// native:X → provider X with native auth, :cloud → ollama cloud, bare → ollama local.
-func TestConvertModels(t *testing.T) {
-	raw := []string{"native:claude", "deepseek-v4-pro:cloud", "llama3.3:70b"}
-	models, natives := convertModels(raw, "code")
-
-	if len(models) != 3 {
-		t.Fatalf("expected 3 models, got %d", len(models))
-	}
-	if len(natives) != 1 || natives[0] != "claude" {
-		t.Fatalf("natives = %v, want [claude]", natives)
-	}
-
-	// native:claude
-	if models[0].ID != "claude/native" || models[0].ProviderID != "claude" || models[0].Location != LocationCloud {
-		t.Errorf("native model wrong: %+v", models[0])
-	}
-
-	// :cloud
-	if models[1].ID != "ollama/deepseek-v4-pro:cloud" || models[1].ProviderID != "ollama" || models[1].Location != LocationCloud {
-		t.Errorf("cloud model wrong: %+v", models[1])
-	}
-	if models[1].Family != "deepseek-v4-pro" {
-		t.Errorf("cloud family = %q, want deepseek-v4-pro", models[1].Family)
-	}
-
-	// bare (local)
-	if models[2].ID != "ollama/llama3.3:70b" || models[2].Location != LocationLocal {
-		t.Errorf("local model wrong: %+v", models[2])
-	}
-}
-
-// addModels must merge models that share an ID (a model in both CODE_MODELS
-// and DESIGN_MODELS) into a single entry with the union of tags, rather than
-// producing duplicate IDs that fail validation.
-func TestAddModels_MergesTags(t *testing.T) {
-	existing := []Model{{ID: "copilot/native", Tags: []string{"code"}}}
-	new := []Model{{ID: "copilot/native", Tags: []string{"design"}}}
-
-	out := addModels(existing, new)
-	if len(out) != 1 {
-		t.Fatalf("expected 1 model after merge, got %d", len(out))
-	}
-	if !out[0].HasTag("code") || !out[0].HasTag("design") {
-		t.Errorf("merged tags = %v, want [code design]", out[0].Tags)
-	}
-}
-
-// addModels must append models with distinct IDs without touching existing ones.
-func TestAddModels_DistinctIDs(t *testing.T) {
-	existing := []Model{{ID: "a", Tags: []string{"code"}}}
-	new := []Model{{ID: "b", Tags: []string{"code"}}}
-
-	out := addModels(existing, new)
-	if len(out) != 2 {
-		t.Fatalf("expected 2 models, got %d", len(out))
-	}
-	if out[0].ID != "a" || out[1].ID != "b" {
-		t.Errorf("unexpected models: %v", out)
-	}
-}
-
-// mergeTags returns the union of two tag slices without duplicates.
-func TestMergeTags(t *testing.T) {
-	out := mergeTags([]string{"code", "design"}, []string{"design", "code"})
-	if len(out) != 2 {
-		t.Fatalf("expected 2 unique tags, got %v", out)
-	}
-	if out[0] != "code" || out[1] != "design" {
-		t.Errorf("unexpected tags: %v", out)
-	}
-}
-
-// Migrate must convert a real multi-line models.conf into a valid config.toml,
-// creating providers, models (with merged tags), and agents. This is the
-// end-to-end test for the whole migration path.
+// TestMigrate_EndToEnd converts a real multi-line models.conf and checks the
+// written config.toml: the default tag and the agent entries, with no
+// provider or model rows and no commented-out entry, and a second run doing
+// nothing. Why: this is the whole of what a legacy install carries over, and a
+// rerun must not overwrite the config the user has since edited.
 func TestMigrate_EndToEnd(t *testing.T) {
 	tmp := t.TempDir()
 	cfgDir := filepath.Join(tmp, "agent-wt")
@@ -126,7 +53,7 @@ func TestMigrate_EndToEnd(t *testing.T) {
 CODE_MODELS=(
   "native:copilot"
   "deepseek-v4-pro:cloud"
-  # "commented-out:cloud"
+  # "native:commented-out"
 )
 DESIGN_MODELS=(
   "native:copilot"
@@ -145,64 +72,15 @@ PROVIDER_OLLAMA_BASE_URL="http://localhost:9999"
 		t.Fatal("expected migration to run")
 	}
 
-	// Config file should now exist
-	if _, err := os.Stat(filepath.Join(cfgDir, "config.toml")); err != nil {
-		t.Fatalf("config.toml not written: %v", err)
-	}
-
-	// Read the migrated config.toml directly: Load would return
-	// registry.toml's providers/models, not the ones Migrate seeded here.
 	cfg := loadConfigFile(t, tmp)
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate() error = %v", err)
+	if cfg.DefaultTag != "code" {
+		t.Errorf("default_tag = %q, want code", cfg.DefaultTag)
 	}
-
-	// Providers: ollama + copilot + agy (3 total).
-	if len(cfg.Providers) != 3 {
-		t.Fatalf("expected 3 providers, got %d", len(cfg.Providers))
+	if len(cfg.Providers) != 0 || len(cfg.Models) != 0 {
+		t.Errorf("providers = %+v, models = %+v, want none", cfg.Providers, cfg.Models)
 	}
-	providerByID := map[string]Provider{}
-	for _, p := range cfg.Providers {
-		providerByID[p.ID] = p
-	}
-	if p, ok := providerByID["ollama"]; !ok || p.Auth.BaseURL != "http://localhost:9999" {
-		t.Errorf("ollama provider wrong: %+v", providerByID["ollama"])
-	}
-	if p, ok := providerByID["copilot"]; !ok || p.Auth.Type != "native" {
-		t.Errorf("copilot provider wrong: %+v", providerByID["copilot"])
-	}
-	if p, ok := providerByID["agy"]; !ok || p.Name != "Antigravity" {
-		t.Errorf("agy provider wrong: %+v", providerByID["agy"])
-	}
-
-	// Models: copilot/native (merged tags), deepseek, kimi, agy/native.
-	// No commented-out model.
-	if len(cfg.Models) != 4 {
-		t.Fatalf("expected 4 models, got %d: %v", len(cfg.Models), cfg.Models)
-	}
-	copilot := cfg.Models[0]
-	if copilot.ID != "copilot/native" || !copilot.HasTag("code") || !copilot.HasTag("design") {
-		t.Errorf("copilot model wrong: %+v", copilot)
-	}
-	for _, m := range cfg.Models {
-		if m.ID == "ollama/commented-out:cloud" {
-			t.Errorf("commented-out model was migrated: %+v", m)
-		}
-	}
-
-	// Agents: copilot (from nativeSeen), pi + opencode (noNativeAgents loop),
-	// agy. 4 total — opencode is now seeded by the noNativeAgents loop.
-	if len(cfg.Agents) != 4 {
-		t.Fatalf("expected 4 agents, got %d: %v", len(cfg.Agents), cfg.Agents)
-	}
-	agentByName := map[string]Agent{}
-	for _, a := range cfg.Agents {
-		agentByName[a.Name] = a
-	}
-	for _, want := range []string{"copilot", "pi", "opencode", "agy"} {
-		if _, ok := agentByName[want]; !ok {
-			t.Errorf("expected agent %q, not found in %v", want, cfg.Agents)
-		}
+	if got, want := agentNames(cfg), []string{"copilot", "pi", "opencode", "agy"}; !slices.Equal(got, want) {
+		t.Errorf("agents = %v, want %v", got, want)
 	}
 
 	// Second run must not migrate again
@@ -213,6 +91,15 @@ PROVIDER_OLLAMA_BASE_URL="http://localhost:9999"
 	if migrated {
 		t.Error("expected second migration to be skipped")
 	}
+}
+
+// agentNames is cfg's agent names in file order.
+func agentNames(cfg *Config) []string {
+	var out []string
+	for _, a := range cfg.Agents {
+		out = append(out, a.Name)
+	}
+	return out
 }
 
 // Migrate must be a no-op when there is no legacy models.conf.
@@ -229,8 +116,10 @@ func TestMigrate_NoLegacyFile(t *testing.T) {
 	}
 }
 
-// Migrate must keep agy restricted to its own agy provider and avoid
-// duplicating agy provider/model when a legacy config includes native:agy.
+// TestMigrate_AgySeedingIsIdempotent migrates a file naming native:agy and
+// the old native:google pseudo-native: agy is listed once and google not at
+// all. Why: agy is also added unconditionally, and a duplicate agent name
+// would fail validation of the file the migration writes.
 func TestMigrate_AgySeedingIsIdempotent(t *testing.T) {
 	tmp := t.TempDir()
 
@@ -250,42 +139,8 @@ func TestMigrate_AgySeedingIsIdempotent(t *testing.T) {
 		t.Fatal("expected migration to run")
 	}
 
-	cfg := loadConfigFile(t, tmp)
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate() error = %v", err)
-	}
-
-	agyProviders := 0
-	for _, p := range cfg.Providers {
-		if p.ID == "agy" {
-			agyProviders++
-		}
-	}
-	if agyProviders != 1 {
-		t.Fatalf("expected exactly 1 agy provider, got %d", agyProviders)
-	}
-
-	agyNativeModels := 0
-	for _, m := range cfg.Models {
-		if m.ID == "agy/native" {
-			agyNativeModels++
-			if !m.HasTag("code") || !m.HasTag("design") {
-				t.Fatalf("agy/native tags = %v, want both code and design", m.Tags)
-			}
-		}
-	}
-	if agyNativeModels != 1 {
-		t.Fatalf("expected exactly 1 agy/native model, got %d", agyNativeModels)
-	}
-
-	agyAgents := 0
-	for _, a := range cfg.Agents {
-		if a.Name == "agy" {
-			agyAgents++
-		}
-	}
-	if agyAgents != 1 {
-		t.Fatalf("expected exactly 1 agy agent, got %d in %+v", agyAgents, cfg.Agents)
+	if got, want := agentNames(loadConfigFile(t, tmp)), []string{"agy", "pi", "opencode"}; !slices.Equal(got, want) {
+		t.Errorf("agents = %v, want %v", got, want)
 	}
 }
 

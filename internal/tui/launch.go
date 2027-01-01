@@ -16,8 +16,6 @@ import (
 	"github.com/ohanaverse/wt/internal/launchwarn"
 	"github.com/ohanaverse/wt/internal/modelapi"
 	"github.com/ohanaverse/wt/internal/profiles"
-	"github.com/ohanaverse/wt/internal/rootclaim"
-	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
 // GateError is a launch-gate failure carried out as the run's error: wt's own
@@ -304,9 +302,8 @@ func runAndWaitCmd(cmd *exec.Cmd, agent string, m config.Model, gate func() (boo
 // profile failed, as it always did after recording) and returns the status
 // its errors make, "" for none. gate, when non-nil, is the launch's one
 // question (m.launchGate, through m.gateFor) at the commit point; a decline
-// calls record never, so it leaves no trace. A nil gate is a direct test
-// call: it asks nothing — the claim is the run's own and is taken either way,
-// once the gate (if any) is past. carry, when non-nil, is the profile popup's
+// calls record never, so it leaves no trace. The gate also takes the run's
+// session claim, so a nil gate (a direct test call) asks and claims nothing. carry, when non-nil, is the profile popup's
 // answer, handed to the applier so the released phase never asks it again.
 // headerMode is the build's agents.LaunchInfo.HeaderMode, for the applier.
 func runRecordAndWaitWith(cmd *exec.Cmd, agent string, m config.Model, record func() string, gate func() (bool, error), release func(), carry *profileCarry, headerMode bool) tea.Cmd {
@@ -386,34 +383,14 @@ func runRecordAndWaitWith(cmd *exec.Cmd, agent string, m config.Model, record fu
 				return launchDoneMsg{err: gerr}
 			}
 		}
-		// Every launch claims the worktree the agent runs in, for exactly
-		// the agent's run (Task 405) — the run's own claim and release,
-		// taken after the gate (a declined gate claims nothing) and after
-		// any worktree creation the gate made. The run commands that cannot
-		// claim for themselves (the slot flow's waiter) are covered by the
-		// gate's own claim of the same claim file; here it is twice-safe. A
-		// command with no Dir names no directory and claims nothing, as
-		// claimLaunch decrees for the same empty Dir (filepath.Abs("") is
-		// the working directory: a claim there would give every other
-		// session a false held warning for a root this launch never named).
-		// HoldLaunch's others are dropped on purpose: the gate's warning
-		// pass named any other holder already, and a launch prints exactly
-		// one held line. A claim that cannot be read or written is one note
-		// and never a refusal.
-		claimRelease := func() {} // the no-Dir release, so the defer below is unconditional
-		if cmd.Dir != "" {
-			release, _, cerr := rootclaim.HoldLaunch(cmd.Dir, agent)
-			claimRelease = release
-			if cerr != nil {
-				fmt.Fprintf(os.Stderr, "wt: note: %s\n", sessionclaim.CheckFailed(cmd.Dir, cerr))
-			}
-		}
-		defer claimRelease()
+		// The gate claimed the worktree the agent runs in (claimLaunch), after
+		// any worktree creation it made; the claim lasts exactly the agent's
+		// run.
+		defer releaseRootClaim()
 		// The commit point: the agent runs next. The gate has made any
 		// worktree this pick owed and claimed the run for the agent.
 		status := record()
 		duration, err := agents.RunAndCleanup(cmd, profileCleanup)
-		releaseRootClaim()
 		// Capture (do not print) the summary line. Printing here would
 		// land inside the alt-screen buffer, which bubbletea discards at
 		// tea.Quit shutdown. Run() reads pendingSummary after p.Run()

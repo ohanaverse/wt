@@ -126,13 +126,10 @@ func unknownSessions(reason string) defaultReader {
 
 // defaultReaderLines is the "readers of default" block of `token status`: nil
 // when the host token does not exist (the output is then unchanged).
-func (h *host) defaultReaderLines(ctx context.Context, rec servestate.Store, defaultFile string) []string {
-	if h.serviceEnv == nil || defaultFile == "" {
+func (h *host) defaultReaderLines(ctx context.Context, env modelsetup.Env, st modelsetup.ServiceState, defaultFile string) []string {
+	if defaultFile == "" {
 		return nil
 	}
-	env := h.serviceEnv()
-	env.Record = rec
-	st := modelsetup.ObserveService(ctx, env, modelsetup.ServiceObserve{})
 	if filepath.Clean(st.HostToken.Path) == filepath.Clean(defaultFile) || !st.HostToken.Exists || st.HostToken.Problem != "" {
 		return nil
 	}

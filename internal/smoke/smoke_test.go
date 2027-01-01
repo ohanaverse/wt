@@ -169,7 +169,7 @@ func TestRealGatewayRunOpencodeYolo(t *testing.T) {
 	if !strings.HasSuffix(outcome.Command, "opencode run --auto=true the prompt") {
 		t.Fatalf("Command = %q, want it to end with \"opencode run --auto=true the prompt\"", outcome.Command)
 	}
-	// runAgent skips the yolo flag for opencode because OneShotArgs adds it: a
+	// realGatewayRun skips the yolo flag for opencode because OneShotArgs adds it: a
 	// second copy means the two have drifted apart (v2.4.6 rejects it before "run").
 	if n := strings.Count(outcome.Command, "--auto"); n != 1 {
 		t.Fatalf("Command = %q holds --auto %d times, want exactly once", outcome.Command, n)

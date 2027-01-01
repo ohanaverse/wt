@@ -602,7 +602,10 @@ write, so the preview says what the write does.
 from 1; a negative or too large value is a plain error, exit 1), which replaces
 the smallest-of-targets window. `0` removes the override. Left out, a set keeps
 the override the alias already holds, so re-pointing the targets never drops
-it. With `--target`, `set` replaces the whole target list; **without
+it. With `--target`, `set` replaces the whole target list (naming the targets
+and orders the alias holds, in the same list order, is `no change`; another
+list order is written, since local targets that share an order start in that
+order); **without
 `--target`** the form `alias set <alias> --context-window N` changes only the
 window of an alias that exists and keeps its stored targets and their orders
 (restating every target to change one number invites a typo that re-points

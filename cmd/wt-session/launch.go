@@ -358,10 +358,10 @@ func applyResolvedProfile(cmd *exec.Cmd, agent string, rp profiles.ResolvedProfi
 // filepath.Abs("") is the working directory, and a claim there would give every
 // other session a false held warning for a root this launch never named
 // (claimLaunch guards the same way). holdLaunch's early claim (launchHere) is
-// the same claim file, twice-safe. HoldLaunch's others are dropped on purpose:
-// the launch warnings' pass (RunE's confirmLaunch, or the TUI's gate) named any
-// other holder already, and a launch prints exactly one held line. A claim that
-// cannot be read or written is one note and never a refusal.
+// the same claim file, twice-safe. The launch warnings' pass (RunE's
+// confirmLaunch, or the TUI's gate) names any other holder, so a launch prints
+// exactly one held line. A claim that cannot be read or written is one note and
+// never a refusal.
 func claimRun(cmd *exec.Cmd, agent string) (release func()) {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
@@ -369,7 +369,7 @@ func claimRun(cmd *exec.Cmd, agent string) (release func()) {
 
 	release = func() {} // the no-Dir release, so a caller's defer is unconditional
 	if cmd.Dir != "" {
-		held, _, cerr := rootclaim.HoldLaunch(cmd.Dir, agent)
+		held, cerr := rootclaim.HoldLaunch(cmd.Dir, agent)
 		release = held
 		if cerr != nil {
 			fmt.Fprintf(osStderr, "wt: note: %s\n", sessionclaim.CheckFailed(cmd.Dir, cerr))

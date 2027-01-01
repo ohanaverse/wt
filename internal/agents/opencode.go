@@ -26,7 +26,7 @@ type opencodeDriver struct{}
 // places. So the flag follows "run" when "run" is the command (the first passthrough
 // argument, after at most the root's known global options): OneShotArgs
 // carries it itself (wt smoke does not hand opencode the yolo flag, see
-// smoke.runAgent) and ReorderYolo moves it behind a passthrough "run".
+// smoke's realGatewayRun) and ReorderYolo moves it behind a passthrough "run".
 //
 // Unverified: that v2.4.6 accepts the flag on the root command (the interactive
 // launch, and any passthrough subcommand other than "run", still lead with it).

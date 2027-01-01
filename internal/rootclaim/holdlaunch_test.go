@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ohanaverse/wt/internal/claimtest"
 	"github.com/ohanaverse/wt/internal/sessionclaim"
 )
 
@@ -41,10 +40,10 @@ func TestHoldLaunchWritesClaimKeyedByWorktreePath(t *testing.T) {
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	release, others, err := HoldLaunch(sub, "claude")
+	release, err := HoldLaunch(sub, "claude")
 	t.Cleanup(release)
-	if err != nil || len(others) != 0 {
-		t.Fatalf("HoldLaunch = others %v, err %v; want a release, no others, no error", others, err)
+	if err != nil {
+		t.Fatalf("HoldLaunch = err %v; want a release and no error", err)
 	}
 	claimPath := filepath.Join(root, ".git", "wt-sessions", strconv.Itoa(os.Getpid()))
 	fields := parseClaim(t, claimPath)
@@ -69,33 +68,9 @@ func TestHoldLaunchWritesClaimKeyedByWorktreePath(t *testing.T) {
 	}
 }
 
-// TestHoldLaunchReportsOthersOnSamePathOnly checks HoldLaunch reports exactly
-// the live claims other sessions hold on this launch's worktree path: this
-// session's own claim is not another session, and a claim on another
-// worktree's path is another room's business — with the peer present and the
-// elsewhere claim absent, one claim is exactly right. The foreign claims
-// belong to real running processes, cleaned up after.
-func TestHoldLaunchReportsOthersOnSamePathOnly(t *testing.T) {
-	root, linked := linkedRepo(t)
-	commonDir := filepath.Join(root, ".git")
-	peer := claimtest.HolderClaim(t, commonDir, linked, "feat", "peer")
-	elsewhere := claimtest.HolderClaim(t, commonDir, root, "main", "peer-elsewhere")
-	release, others, err := HoldLaunch(linked, "claude")
-	t.Cleanup(release)
-	if err != nil {
-		t.Fatalf("HoldLaunch = %v; want no error", err)
-	}
-	if len(others) != 1 {
-		t.Fatalf("others = %+v; want exactly one claim, the peer %+v (the elsewhere claim %+v must not appear)", others, peer, elsewhere)
-	}
-	if others[0] != peer {
-		t.Errorf("others[0] = %+v; want the peer %+v", others[0], peer)
-	}
-}
-
 // TestHoldLaunchNotARepoIsNoop checks a launch with no worktree to claim —
 // outside any repository, or in a bare one (git runs, but there is no work
-// tree) — is a clean no-op: a non-nil twice-safe release, no others, no
+// tree) — is a clean no-op: a non-nil twice-safe release, no
 // error, nothing written. Claims feed labels and warnings and must never
 // block or fail a launch.
 func TestHoldLaunchNotARepoIsNoop(t *testing.T) {
@@ -104,42 +79,17 @@ func TestHoldLaunchNotARepoIsNoop(t *testing.T) {
 		t.Fatalf("git init --bare: %v\n%s", err, out)
 	}
 	for name, dir := range map[string]string{"outside any repository": t.TempDir(), "bare repository": bare} {
-		release, others, err := HoldLaunch(dir, "claude")
+		release, err := HoldLaunch(dir, "claude")
 		if release == nil {
 			t.Fatalf("HoldLaunch(%s) returned a nil release", name)
 		}
 		release()
 		release() // twice-safe no-op
-		if others != nil || err != nil {
-			t.Errorf("HoldLaunch(%s) = others %v, err %v; want nil others, nil error", name, others, err)
+		if err != nil {
+			t.Errorf("HoldLaunch(%s) = err %v; want nil error", name, err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "wt-sessions")); !os.IsNotExist(err) {
 			t.Errorf("HoldLaunch(%s) created wt-sessions (stat err %v)", name, err)
 		}
-	}
-}
-
-// TestHoldLaunchCountsClaimRecordedUnderSymlinkAlias checks a holder whose
-// claim names the worktree through a symlink alias (a foreign or hand-written
-// claim; macOS /var against /private/var is the usual case) still counts as
-// another session on this worktree: HoldLaunch compares resolved paths, not
-// raw keys. The claim is returned as recorded, alias path and all.
-func TestHoldLaunchCountsClaimRecordedUnderSymlinkAlias(t *testing.T) {
-	root, linked := linkedRepo(t)
-	commonDir := filepath.Join(root, ".git")
-	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(filepath.Dir(linked), alias); err != nil {
-		t.Fatal(err)
-	}
-	aliased := filepath.Join(alias, filepath.Base(linked))
-	peer := claimtest.HolderClaim(t, commonDir, aliased, "feat", "peer")
-	claimtest.HolderClaim(t, commonDir, root, "main", "peer-elsewhere")
-	release, others, err := HoldLaunch(linked, "claude")
-	t.Cleanup(release)
-	if err != nil {
-		t.Fatalf("HoldLaunch = %v; want no error", err)
-	}
-	if len(others) != 1 || others[0] != peer {
-		t.Fatalf("others = %+v; want exactly the aliased peer %+v", others, peer)
 	}
 }

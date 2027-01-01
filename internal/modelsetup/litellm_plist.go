@@ -98,6 +98,56 @@ type envScan struct {
 // secrets, so it never reaches a refusal, a status line or a Result.
 var errNotWellFormed = errors.New("the plist is not well-formed XML")
 
+// enterRootDict reads up to and including the start of the document's root
+// <dict>.
+func enterRootDict(dec *xml.Decoder) error {
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return errNotWellFormed
+		}
+		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "dict" {
+			return nil
+		}
+	}
+}
+
+// nextKey returns the next <key> text of the dict just entered, or done at
+// its end tag.
+func nextKey(dec *xml.Decoder) (key string, done bool, err error) {
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", false, errNotWellFormed
+		}
+		switch t := tok.(type) {
+		case xml.EndElement:
+			return "", true, nil
+		case xml.StartElement:
+			if t.Name.Local != "key" {
+				return "", false, errors.New("dict entry does not start with a key")
+			}
+			if err := dec.DecodeElement(&key, &t); err != nil {
+				return "", false, errNotWellFormed
+			}
+			return key, false, nil
+		}
+	}
+}
+
+// nextValue returns the start element of the value that follows a key.
+func nextValue(dec *xml.Decoder) (xml.StartElement, error) {
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return xml.StartElement{}, errNotWellFormed
+		}
+		if t, ok := tok.(xml.StartElement); ok {
+			return t, nil
+		}
+	}
+}
+
 // scanEnv walks the document with a real XML decoder: root <dict> ->
 // EnvironmentVariables -> its <dict>. Comments and CDATA are never keys, and a
 // key outside that dict does not count. It reads to the end of the document so
@@ -105,57 +155,21 @@ var errNotWellFormed = errors.New("the plist is not well-formed XML")
 func scanEnv(data []byte) (envScan, error) {
 	sc := envScan{vars: map[string]string{}}
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	rootSeen, envSeen := false, false
-	for !rootSeen {
-		tok, err := dec.Token()
-		if err != nil {
-			return sc, errNotWellFormed
-		}
-		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "dict" {
-			rootSeen = true
-		}
-	}
-	// nextEntry returns the next <key> text of the dict just entered, or
-	// done at its end tag.
-	nextEntry := func() (key string, done bool, err error) {
-		for {
-			tok, err := dec.Token()
-			if err != nil {
-				return "", false, errNotWellFormed
-			}
-			switch t := tok.(type) {
-			case xml.EndElement:
-				return "", true, nil
-			case xml.StartElement:
-				if t.Name.Local != "key" {
-					return "", false, errors.New("dict entry does not start with a key")
-				}
-				if err := dec.DecodeElement(&key, &t); err != nil {
-					return "", false, errNotWellFormed
-				}
-				return key, false, nil
-			}
-		}
+	envSeen := false
+	if err := enterRootDict(dec); err != nil {
+		return sc, err
 	}
 	for {
-		key, done, err := nextEntry()
+		key, done, err := nextKey(dec)
 		if err != nil {
 			return sc, err
 		}
 		if done {
 			break
 		}
-		var val xml.StartElement
-	find:
-		for {
-			tok, err := dec.Token()
-			if err != nil {
-				return sc, errNotWellFormed
-			}
-			if t, ok := tok.(xml.StartElement); ok {
-				val = t
-				break find
-			}
+		val, err := nextValue(dec)
+		if err != nil {
+			return sc, err
 		}
 		if key != "EnvironmentVariables" || val.Name.Local != "dict" {
 			if err := dec.Skip(); err != nil {
@@ -168,7 +182,7 @@ func scanEnv(data []byte) (envScan, error) {
 		}
 		envSeen = true
 		for {
-			name, done, err := nextEntry()
+			name, done, err := nextKey(dec)
 			if err != nil {
 				return sc, err
 			}
@@ -397,45 +411,17 @@ type argsScan struct {
 func scanArgs(data []byte) (argsScan, error) {
 	var sc argsScan
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return sc, errNotWellFormed
-		}
-		if se, ok := tok.(xml.StartElement); ok && se.Name.Local == "dict" {
-			break
-		}
+	if err := enterRootDict(dec); err != nil {
+		return sc, err
 	}
 	for {
-		var key string
-		for {
-			tok, err := dec.Token()
-			if err != nil {
-				return sc, errNotWellFormed
-			}
-			if _, ok := tok.(xml.EndElement); ok {
-				return sc, nil
-			}
-			if se, ok := tok.(xml.StartElement); ok {
-				if se.Name.Local != "key" {
-					return sc, errors.New("dict entry does not start with a key")
-				}
-				if err := dec.DecodeElement(&key, &se); err != nil {
-					return sc, errNotWellFormed
-				}
-				break
-			}
+		key, done, err := nextKey(dec)
+		if err != nil || done {
+			return sc, err
 		}
-		var val xml.StartElement
-		for {
-			tok, err := dec.Token()
-			if err != nil {
-				return sc, errNotWellFormed
-			}
-			if t, ok := tok.(xml.StartElement); ok {
-				val = t
-				break
-			}
+		val, err := nextValue(dec)
+		if err != nil {
+			return sc, err
 		}
 		if key != "ProgramArguments" || val.Name.Local != "array" {
 			if err := dec.Skip(); err != nil {

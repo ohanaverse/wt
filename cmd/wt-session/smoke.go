@@ -420,13 +420,13 @@ func printSmokeJSON(w io.Writer, runID, modelID string, rows []smoke.RowResult) 
 	return anyFail, nil
 }
 
-// smokeRowFunc runs one agent's row for the model under test: the registry
-// path's smoke.RunRow, or a client session's smoke.RunRowGateway.
+// smokeRowFunc runs one agent's row for the model under test
+// (smoke.RunRowGateway, with the run's gateway and model bound).
 type smokeRowFunc func(ctx context.Context, agentName, prompt, sentinel string, rowDir smoke.RowDir, pa smoke.ProfileApplier) smoke.RowResult
 
 // runSmokeRows runs every agent in agentsToRun through run, one row each, and
-// returns the rows it ran and whether Ctrl+C cut the run short. It is the part
-// of a smoke run the registry path and a client session share: the prompt, the
+// returns the rows it ran and whether Ctrl+C cut the run short. It owns each
+// row's prompt, the
 // profile for the agent x model pair (resolved against cfg), the row's
 // directory and its progress lines. Every directory it makes is added to
 // *rowDirs for the caller's end-of-run sweep.
@@ -475,7 +475,7 @@ func (a *app) runSmokeRows(ctx context.Context, stderr io.Writer, cfg *config.Co
 		if !inPlace {
 			// One directory per row, so one agent's leftovers cannot reach
 			// the next agent's run. A directory that cannot be created fails
-			// its own row (RunRow reports the error): the rows that have
+			// its own row (RunRowGateway reports the error): the rows that have
 			// already run are still reported.
 			rowDir = func() (string, error) {
 				dir, remove, err := smoke.NewRowDir()
@@ -657,9 +657,9 @@ func resolveSmokeModelRemote(ctx context.Context, ms *modelSession, cfg *config.
 //     never starts, R7);
 //  4. run every row through the gateway (smoke.RunRowGateway: the endpoint
 //     origin and token, a wait for the gateway before each row, one rerun
-//     after a 503), then end the session on every path (the exit stop prompt
-//     of the registry path does not exist here: the model server stops what
-//     smoke started once its idle grace passes);
+//     after a 503), then end the session on every path (there is no exit stop
+//     prompt: the model server stops what smoke started once its idle grace
+//     passes);
 //  5. print the report; on a terminal, when smoke started a model, one note
 //     says so.
 func runSmokeRemote(cmd *cobra.Command, a *app, args []string, tf smokeToolFlags, inPlace bool, cwd string) (anyFail bool, err error) {

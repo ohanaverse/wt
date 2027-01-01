@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/ohanaverse/wt/internal/agents"
+	"github.com/ohanaverse/wt/internal/config"
+	"github.com/ohanaverse/wt/internal/profilehome"
 )
 
 const applyBase = `# keep me
@@ -27,20 +29,36 @@ func applyOpts(target string) Options {
 		Drivers:  agents.SlotDrivers(),
 		ModelIDs: []string{"m/a", "m/b", "m/c"},
 		Target:   target,
-		Now:      func() time.Time { return time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC) },
 	}
 }
 
+// setup writes content (nothing when "") as slot-profiles.toml in a scratch
+// wt-model home, where Apply's callers keep their files.
 func setup(t *testing.T, content string) string {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	p := filepath.Join(t.TempDir(), "slot-profiles.toml")
+	p := profilehome.SlotPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if content != "" {
 		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return p
+}
+
+// backups lists the backups of p in the scratch wt-model home and beside p.
+func backups(p string) []string {
+	m, _ := filepath.Glob(filepath.Join(config.ModelHome(), "backups", filepath.Base(p)+".bak-*"))
+	beside, _ := filepath.Glob(p + ".bak-*")
+	return append(m, beside...)
+}
+
+// backupPrefix is how a backup of the file named name starts.
+func backupPrefix(name string) string {
+	return filepath.Join(config.ModelHome(), "backups", name+".bak-")
 }
 
 func replace(old, new string) func([]byte) ([]byte, error) {
@@ -55,21 +73,21 @@ func assertUntouched(t *testing.T, p, want string) {
 	if string(got) != want {
 		t.Errorf("file changed:\n%s", got)
 	}
-	if m, _ := filepath.Glob(p + ".bak-*"); len(m) != 0 {
+	if m := backups(p); len(m) != 0 {
 		t.Errorf("backup left behind: %v", m)
 	}
 }
 
 // TestApplyWritesBackupAndFile checks the happy path end to end: a valid
-// edit replaces the file, and the old bytes land in a .bak-<stamp> beside
-// it — the backup is the user's undo for every write the CLI makes.
+// edit replaces the file, and the old bytes land in a .bak-<stamp> in the
+// home's backups directory — the backup is the user's undo for every write the CLI makes.
 func TestApplyWritesBackupAndFile(t *testing.T) {
 	p := setup(t, applyBase)
 	bak, err := Apply(p, replace(`opus   = "m/b"`, `opus   = "m/a"`), applyOpts("alpha"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rp, _ := filepath.EvalSymlinks(p); bak != rp+".bak-20261030-120000" {
+	if !strings.HasPrefix(bak, backupPrefix("slot-profiles.toml")) {
 		t.Errorf("backup = %q", bak)
 	}
 	if b, _ := os.ReadFile(bak); string(b) != applyBase {
@@ -163,44 +181,30 @@ func TestApplyMissingFileCreatesWithoutBackup(t *testing.T) {
 	if b, _ := os.ReadFile(p); string(b) != applyBase {
 		t.Errorf("file = %s", b)
 	}
-	if m, _ := filepath.Glob(p + ".bak-*"); len(m) != 0 {
+	if m := backups(p); len(m) != 0 {
 		t.Errorf("backups: %v", m)
 	}
 }
 
-// TestApplyBackupNamesDoNotCollideSameSecond checks the -2 suffix: two
-// writes inside one timestamp must both keep a distinct backup, never
-// overwrite the first.
-func TestApplyBackupNamesDoNotCollideSameSecond(t *testing.T) {
-	p := setup(t, applyBase)
-	b1, err := Apply(p, replace(`"m/b"`, `"m/a"`), applyOpts("alpha"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	b2, err := Apply(p, replace(`"m/a"`, `"m/b"`), applyOpts("alpha"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b2 != b1+"-2" {
-		t.Errorf("b1=%q b2=%q", b1, b2)
-	}
-}
-
-// TestApplyKeepsFileModeAndBackupMode checks that neither the file nor its
-// backup drifts to a different permission mode: a hand-managed 0600 file
-// must stay private across wt's writes.
+// TestApplyKeepsFileModeAndBackupMode checks that the file keeps whatever
+// mode it has and its backup is 0600: a hand-managed mode must survive wt's
+// writes, and a backup of env that can carry tokens must stay private.
 func TestApplyKeepsFileModeAndBackupMode(t *testing.T) {
 	p := setup(t, applyBase)
-	if err := os.Chmod(p, 0o600); err != nil {
+	if err := os.Chmod(p, 0o640); err != nil {
 		t.Fatal(err)
 	}
 	bak, err := Apply(p, replace(`"m/b"`, `"m/a"`), applyOpts("alpha"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{p, bak} {
-		if st, _ := os.Stat(f); st.Mode().Perm() != 0o600 {
-			t.Errorf("%s mode = %v", f, st.Mode().Perm())
+	for f, want := range map[string]os.FileMode{p: 0o640, bak: 0o600} {
+		st, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != want {
+			t.Errorf("%s mode = %v, want %v", f, st.Mode().Perm(), want)
 		}
 	}
 }
@@ -225,8 +229,8 @@ func TestApplyWritesThroughSymlink(t *testing.T) {
 	if b, _ := os.ReadFile(real); !strings.Contains(string(b), `"m/a"`) {
 		t.Errorf("target not edited: %s", b)
 	}
-	if filepath.Dir(bak) != filepath.Dir(real) || !strings.HasPrefix(bak, real+".bak-") {
-		t.Errorf("backup %q not beside the target %q", bak, real)
+	if !strings.HasPrefix(bak, backupPrefix("link.toml")) {
+		t.Errorf("backup = %q, want one named after the link in the home's backups", bak)
 	}
 }
 
@@ -265,19 +269,6 @@ func TestApplyWhenExistingFileDoesNotParseTreatsBeforeAsEmpty(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(bak); string(b) != broken {
 		t.Errorf("backup = %q", b)
-	}
-}
-
-// TestApplyNilNowUsesClock checks the default timestamp: production passes
-// no Now, so the backup name must come from the real clock.
-func TestApplyNilNowUsesClock(t *testing.T) {
-	p := setup(t, applyBase)
-	o := applyOpts("alpha")
-	o.Now = nil
-	bak, err := Apply(p, replace(`"m/b"`, `"m/a"`), o)
-	rp, _ := filepath.EvalSymlinks(p)
-	if err != nil || !strings.HasPrefix(bak, rp+".bak-") {
-		t.Fatalf("bak=%q err=%v", bak, err)
 	}
 }
 
@@ -348,29 +339,19 @@ func TestApplyRefusesWhenMTimeChanged(t *testing.T) {
 	}
 }
 
-// TestApplyCreatesHomeFilePrivate verifies a profile file created in the
-// wt-model home is mode 0600 (its env can carry tokens), while one created
-// outside it keeps the 0644 default.
+// TestApplyCreatesHomeFilePrivate verifies a profile file Apply creates is
+// mode 0600: its env can carry tokens.
 func TestApplyCreatesHomeFilePrivate(t *testing.T) {
-	cfg := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", cfg)
+	p := setup(t, "")
 	edit := func([]byte) ([]byte, error) { return []byte("enabled = true\n"), nil }
-	for _, c := range []struct {
-		path string
-		want os.FileMode
-	}{
-		{filepath.Join(cfg, "wt-model", "profiles.toml"), 0o600},
-		{filepath.Join(t.TempDir(), "profiles.toml"), 0o644},
-	} {
-		if _, err := Apply(c.path, edit, Options{Auto: true}); err != nil {
-			t.Fatalf("Apply(%s): %v", c.path, err)
-		}
-		st, err := os.Stat(c.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := st.Mode().Perm(); got != c.want {
-			t.Errorf("%s mode = %o, want %o", c.path, got, c.want)
-		}
+	if _, err := Apply(p, edit, Options{Auto: true}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Mode().Perm(); got != 0o600 {
+		t.Errorf("mode = %o, want 600", got)
 	}
 }

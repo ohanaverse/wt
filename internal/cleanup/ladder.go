@@ -237,7 +237,7 @@ func Prove(g Git, base, tip string) (Evidence, Verdict) {
 	// proves; unknown (over the caps, a git failure) stays NotMerged, and
 	// rung 5's Undetermined above still stops the ladder before this runs
 	// (a configured merge driver could hide a real conflict).
-	if tipContainedInBase(g, b, t) == TriYes {
+	if tipContained(g, bt, mb, t) == TriYes {
 		return EvChangesInBase, Merged
 	}
 	return "", NotMerged
@@ -306,21 +306,15 @@ func patchIDs(g Git, diff string) ([]string, bool) {
 }
 
 // patchIDMatch is true when the branch's whole diff (merge-base..tip) has the
-// patch-id of one commit on base since the merge-base: a squash merge.
+// patch-id of one commit on base since the merge-base: a squash merge. base
+// and tip are qualified (WeakSignals checks); one that does not resolve fails
+// merge-base, so no signal.
 func patchIDMatch(g Git, base, tip string) bool {
-	b, ok := commitOf(g, base)
+	mb, ok := mergeBase(g, base, tip)
 	if !ok {
 		return false
 	}
-	t, ok := commitOf(g, tip)
-	if !ok {
-		return false
-	}
-	mb, ok := mergeBase(g, b, t)
-	if !ok {
-		return false
-	}
-	o, err := g.Run("rev-list", "--count", "--no-merges", mb+".."+b)
+	o, err := g.Run("rev-list", "--count", "--no-merges", mb+".."+base)
 	if err != nil || o.Code != 0 {
 		return false
 	}
@@ -329,7 +323,7 @@ func patchIDMatch(g Git, base, tip string) bool {
 		return false // too long a walk to judge: undetermined, so omitted
 	}
 
-	o, err = g.Run(append(append([]string{"diff-tree"}, diffFlags...), mb, t)...)
+	o, err = g.Run(append(append([]string{"diff-tree"}, diffFlags...), mb, tip)...)
 	if err != nil || o.Code != 0 {
 		return false
 	}
@@ -338,7 +332,7 @@ func patchIDMatch(g Git, base, tip string) bool {
 		return false
 	}
 
-	args := append(append([]string{"log", "--no-merges", "--format=commit %H"}, diffFlags...), mb+".."+b)
+	args := append(append([]string{"log", "--no-merges", "--format=commit %H"}, diffFlags...), mb+".."+base)
 	o, err = g.Run(args...)
 	if err != nil || o.Code != 0 {
 		return false

@@ -163,9 +163,9 @@ type ServiceState struct {
 
 // ServiceObserve says how ObserveService reads.
 type ServiceObserve struct {
-	// SkipSessions leaves the client sessions unasked: a read-only command
-	// that only wants the agent, the record and the token file (token
-	// status) asks no session endpoint, and Sessions.Outcome stays
+	// SkipSessions leaves the client sessions unasked: a reader that only
+	// wants the agent, the record and the token file asks no session
+	// endpoint, and Sessions.Outcome stays
 	// SessionsNoServer.
 	SkipSessions bool
 }

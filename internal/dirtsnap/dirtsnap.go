@@ -7,6 +7,8 @@ package dirtsnap
 
 import (
 	"bytes"
+	"crypto/sha1"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -78,11 +80,29 @@ const lsChunkBytes = 64 * 1024
 type builder struct {
 	run   Runner
 	store bool
+	// hashHere names objects in this process (objectID) in place of a
+	// hash-object per object. Set only when nothing is stored and the
+	// repository is known to use 20-byte ids.
+	hashHere bool
+}
+
+// objectID is the SHA-1 id git gives an object of kind holding body as it is:
+// what `hash-object --no-filters -t kind` prints. It names every object, where
+// git refuses some: a crafted collision attack, and a tree its fsck rejects
+// (a symlink named .gitignore, an entry like git~1). The id is then the one
+// git's own index gives (write-tree does not fsck), so comparing it is safe.
+func objectID(kind string, body []byte) string {
+	h := sha1.New()
+	fmt.Fprintf(h, "%s %d\x00", kind, len(body))
+	h.Write(body)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Build returns the 40-hex tree id of HEAD plus the working changes in dir.
 // write adds -w to every hash-object (objects are stored); false stores
-// nothing. HEAD must exist, and dir must be the repository root.
+// nothing and, in a SHA-1 repository, names the objects in process without
+// running hash-object, so it also names a tree that write's hash-object refuses
+// as malformed (objectID). HEAD must exist, and dir must be the repository root.
 //
 // Build trusts git status for the changed paths, and status hides
 // assume-unchanged and skip-worktree files, so Build can differ from git's
@@ -104,6 +124,7 @@ func Build(dir string, run Runner, write bool, lim Limits) (string, error) {
 		return "", fmt.Errorf("dirtsnap: HEAD tree: %w", err)
 	}
 	headTree := strings.TrimSpace(string(out))
+	b.hashHere = !write && len(headTree) == 2*sha1.Size
 
 	out, err = run(nil, "status", "--porcelain=v1", "-z", "--untracked-files=all",
 		"--no-renames", "--ignore-submodules=none")
@@ -216,6 +237,10 @@ func Build(dir string, run Runner, write bool, lim Limits) (string, error) {
 			if c.fi.Mode().Perm()&0o100 != 0 {
 				mode = "100755"
 			}
+		}
+		if b.hashHere {
+			adds[c.path] = &entry{mode: mode, id: objectID("blob", body)}
+			continue
 		}
 		args := []string{"hash-object", "--no-filters", "-t", "blob"}
 		if write {

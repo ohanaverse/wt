@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,6 +41,9 @@ func stripComments(s string) string {
 
 // Migrate converts a legacy models.conf into the new TOML Config, if the new
 // config does not already exist. Returns whether if performed a migration.
+// Only default_tag and the agent entries are carried over: providers and
+// models live in registry.toml, so the old model names are not copied.
+// models.conf itself is left on disk.
 func Migrate() (bool, error) {
 	if _, err := os.Stat(Path()); err == nil {
 		return false, nil // new config already exists
@@ -59,236 +61,38 @@ func Migrate() (bool, error) {
 
 	cfg := &Config{DefaultTag: "code"}
 
-	// Always create the ollama provider.
-	cfg.Providers = append(cfg.Providers, Provider{
-		ID:   "ollama",
-		Name: "Ollama",
-		Auth: AuthConfig{
-			Type:    "none",
-			BaseURL: OllamaBaseURL,
-		},
-	})
-
-	// Track which native agents we've seen so we don't create duplicates.
-	nativeSeen := map[string]bool{}
-
-	content := stripComments(string(data))
-
-	// Parse PROVIDER_OLLAMA_BASE_URL (single-line assignment).
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "PROVIDER_OLLAMA_BASE_URL=") {
-			raw := strings.Trim(line[len("PROVIDER_OLLAMA_BASE_URL="):], `"`)
-			if raw != "" {
-				cfg.Providers[0].Auth.BaseURL = raw
+	// The regex matches across newlines, so run it over the whole file
+	// content rather than line-by-line (the real models.conf spreads each
+	// array across multiple lines).
+	for _, m := range bashArrayRe.FindAllStringSubmatch(stripComments(string(data)), -1) {
+		if name := m[1]; name != "CODE_MODELS" && name != "DESIGN_MODELS" {
+			continue
+		}
+		for _, id := range extractQuoted(m[2]) {
+			agent, native := strings.CutPrefix(id, "native:")
+			// "native:google" was a pseudo-native used only by the old agy
+			// special case (agy is added below); noNativeAgents are added
+			// below too.
+			if !native || agent == "google" || noNativeAgents[agent] {
+				continue
 			}
-			break
+			ensureAgent(cfg, agent)
 		}
 	}
 
-	// Parse model arrays. The regex matches across newlines, so run it over
-	// the whole file content rather than line-by-line (the real models.conf
-	// spreads each array across multiple lines).
-	for _, m := range bashArrayRe.FindAllStringSubmatch(content, -1) {
-		name := m[1]
-		vals := extractQuoted(m[2])
-
-		switch name {
-		case "CODE_MODELS", "DESIGN_MODELS":
-			tag := strings.ToLower(strings.TrimSuffix(name, "_MODELS"))
-			models, natives := convertModels(vals, tag)
-			// Filter out models for natives that are skipped below (google is
-			// a pseudo-native; noNativeAgents have no native provider). Without
-			// this, the model lingers in cfg.Models and fails validation
-			// (unknown provider).
-			filtered := models[:0]
-			for _, m := range models {
-				if m.ModelName == "native" && (m.Family == "google" || noNativeAgents[m.Family]) {
-					continue
-				}
-				filtered = append(filtered, m)
-			}
-			cfg.Models = addModels(cfg.Models, filtered)
-			for _, n := range natives {
-				if nativeSeen[n] {
-					continue
-				}
-				if noNativeAgents[n] {
-					// Skip native provider/model creation for agents that don't
-					// have a native provider after the schema alignment. The
-					// agent entry is added below.
-					continue
-				}
-				if n == "google" {
-					// "native:google" was a pseudo-native used only by the old
-					// agy special case. The agy provider is now seeded directly
-					// as "agy", so skip creating a separate "google" provider.
-					continue
-				}
-				nativeSeen[n] = true
-				cfg.Providers = append(cfg.Providers, nativeProvider(n))
-				ensureAgent(cfg, n)
-			}
-		}
-	}
-
-	// Ensure an agent entry exists for each noNativeAgent. For "pi", this is
-	// the only entry (it never appeared as native:pi). For "opencode", the
-	// early continue above means it never gets a native provider here, so
-	// this loop just creates a missing entry.
-	for name := range noNativeAgents {
+	// Every legacy install gets these agents, named in models.conf or not.
+	for _, name := range []string{"pi", "opencode", "agy"} {
 		ensureAgent(cfg, name)
 	}
 
-	// Seed agy: provider + model + agent. Use the same naming scheme as
-	// the registry seed so a fresh install ends up with the same rows an
-	// upgraded install has.
-	if cfg.ProviderByID("agy") == nil {
-		cfg.Providers = append(cfg.Providers, Provider{
-			ID:       "agy",
-			Name:     "Antigravity",
-			Location: LocationCloud,
-			Auth:     AuthConfig{Type: "native"},
-		})
-	}
-	// Always run through addModels so tags are merged if the model already
-	// exists (e.g. native:agy in legacy config created it with one tag).
-	cfg.Models = addModels(cfg.Models, []Model{{
-		ID:         "agy/native",
-		Family:     "agy",
-		ProviderID: "agy",
-		ModelName:  "native",
-		Location:   LocationCloud,
-		Tags:       []string{"code", "design"},
-	}})
-	ensureAgent(cfg, "agy")
-
-	if err := saveFull(cfg); err != nil {
+	if err := writeConfigFile(cfg); err != nil {
 		return false, err
 	}
 	return true, nil
 }
 
-// saveFull writes the complete cfg — including Providers/Models — to the
-// config path. Only the legacy models.conf migration uses it. The
-// provider/model sections it seeds stay on disk; nothing reads them back
-// (the registry is registry.toml). Regular saves use Save, which persists
-// wt-owned fields only.
-func saveFull(cfg *Config) error {
-	var buf bytes.Buffer
-	if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-		return err
-	}
-	return WriteFileAtomic(Path(), buf.Bytes(), 0o644)
-}
-
-// convertModels maps legacy model strings to new Model entries.
-// Returns the models and the set of native agent names found.
-func convertModels(raw []string, tag string) ([]Model, []string) {
-	models := make([]Model, 0, len(raw))
-	var natives []string
-
-	for _, id := range raw {
-		switch {
-		case strings.HasPrefix(id, "native:"):
-			agent := strings.TrimPrefix(id, "native:")
-			natives = append(natives, agent)
-			models = append(models, Model{
-				ID:         agent + "/native",
-				Family:     agent,
-				ProviderID: agent,
-				ModelName:  "native",
-				Location:   LocationCloud,
-				Tags:       []string{tag},
-			})
-		case strings.HasSuffix(id, ":cloud"):
-			family := strings.TrimSuffix(id, ":cloud")
-			models = append(models, Model{
-				ID:         "ollama/" + id,
-				Family:     family,
-				ProviderID: "ollama",
-				ModelName:  id,
-				Location:   LocationCloud,
-				Tags:       []string{tag},
-			})
-		default:
-			models = append(models, Model{
-				ID:         "ollama/" + id,
-				Family:     id,
-				ProviderID: "ollama",
-				ModelName:  id,
-				Location:   LocationLocal,
-				Tags:       []string{tag},
-			})
-		}
-	}
-	return models, natives
-}
-
-// nativeProvider creates a Provider for a native agent (e.g. claude, copilot)
-func nativeProvider(agent string) Provider {
-	return Provider{
-		ID:       agent,
-		Name:     displayName(agent),
-		Location: LocationCloud,
-		Auth:     AuthConfig{Type: "native"},
-	}
-}
-
-// addModels appends models, merging tags for models that share an ID.
-// A model can appear in both CODE_MODELS and DESIGN_MODELS; it should become
-// a single entry with both tags rather than two duplicate IDs.
-func addModels(existing []Model, new []Model) []Model {
-	for _, m := range new {
-		found := false
-		for i := range existing {
-			if existing[i].ID == m.ID {
-				existing[i].Tags = mergeTags(existing[i].Tags, m.Tags)
-				found = true
-				break
-			}
-		}
-		if !found {
-			existing = append(existing, m)
-		}
-	}
-	return existing
-}
-
-// mergeTags returns the union of two tag slices, preserving order and
-// removing duplicates.
-func mergeTags(a, b []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, t := range append(a, b...) {
-		if !seen[t] {
-			seen[t] = true
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-// displayName returns a human-readable name for an agent id.
-func displayName(agent string) string {
-	switch agent {
-	case "claude":
-		return "Claude Code"
-	case "copilot":
-		return "GitHub Copilot"
-	case "codex":
-		return "OpenAI Codex"
-	case "pi":
-		return "pi Coding Agent"
-	default:
-		return agent
-	}
-}
-
-// noNativeAgents lists agents that have no native provider after the
-// native-provider alignment. The legacy migration skips creating a native
-// provider for these agents (in case a legacy models.conf contains
-// "native:opencode") and ensures each one has an agent entry.
+// noNativeAgents lists agents a legacy "native:X" entry does not add: the
+// migration adds each of them whatever models.conf names.
 var noNativeAgents = map[string]bool{
 	"pi":       true,
 	"opencode": true,

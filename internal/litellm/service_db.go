@@ -191,13 +191,51 @@ func (d *dbRoutes) list() bool {
 func (d *dbRoutes) holdCloud(cfg *config.Config, f *File, add []plannedAdd) []plannedAdd {
 	var keep []plannedAdd
 	for _, a := range add {
-		if a.err == nil && a.row != nil && RowFamily(cfg, a.id) == "" && dbEligible(cfg, a.id) && f.row(a.id) == nil && !f.hasUnmarkedRow(a.id) {
+		if a.err == nil && a.row != nil && heldCloud(cfg, f, a.id) {
 			d.held = append(d.held, a.id)
 			continue
 		}
 		keep = append(keep, a)
 	}
 	return keep
+}
+
+// heldCloud says whether the route of id, if this write built a row for it, is
+// one a failed listing holds: a registry cloud model's, eligible for the
+// database and not in config.yaml. The one rule holdCloud and the dry run
+// (preview) share.
+func heldCloud(cfg *config.Config, f *File, id string) bool {
+	return RowFamily(cfg, id) == "" && dbEligible(cfg, id) && f.row(id) == nil && !f.hasUnmarkedRow(id)
+}
+
+// migratable decides whether the wt row of id moves from config.yaml to the
+// database, for route and the dry run (preview) alike: the id is dbEligible and
+// its config.yaml rows are all wt's (a hand-written row keeps the id in the
+// file), and fresh, its newly built row, turns into the database model m. A
+// param the user added to the file row has no place in the database row (a
+// later sync rebuilds it from the registry), so such a row stays in config.yaml
+// rather than lose it, and warning says so; every other refusal has no warning.
+// fresh is not changed.
+func migratable(cfg *config.Config, f *File, id string, fresh *yaml.Node) (m DBModel, warning string, ok bool) {
+	if !dbEligible(cfg, id) || f.row(id) == nil || f.hasUnmarkedRow(id) {
+		return DBModel{}, "", false
+	}
+	row := cloneNode(fresh)
+	ensureRowParams(row)
+	if extra := userParams(f.row(id), row); len(extra) > 0 {
+		return DBModel{}, fmt.Sprintf("%s: its config.yaml row has params wt does not set (%s), so it stays there; remove them to move the route to the database", id, strings.Join(extra, ", ")), false
+	}
+	m, err := DBModelFromRow(row)
+	if err != nil {
+		return DBModel{}, "", false
+	}
+	return m, "", true
+}
+
+// handWrittenRowWarning is the line for an add the database would carry whose id
+// already has a hand-written config.yaml row.
+func handWrittenRowWarning(id string) string {
+	return fmt.Sprintf("%s: config.yaml has a hand-written row for this id; no database route was added beside it", id)
 }
 
 // unlisted records what a failed listing cost this write: whether local adds
@@ -344,7 +382,7 @@ func (d *dbRoutes) route(cfg *config.Config, f *File, add []plannedAdd, removeNa
 			continue
 		}
 		if f.hasUnmarkedRow(a.id) {
-			warnings = append(warnings, fmt.Sprintf("%s: config.yaml has a hand-written row for this id; no database route was added beside it", a.id))
+			warnings = append(warnings, handWrittenRowWarning(a.id))
 			continue
 		}
 		if f.row(a.id) != nil {
@@ -385,25 +423,13 @@ func (d *dbRoutes) route(cfg *config.Config, f *File, add []plannedAdd, removeNa
 			stay(id) // no fresh row to move: the planner owes one, keep the file path
 		}
 		for _, id := range ids {
-			// Only a local id whose config.yaml rows are all wt's moves: a
-			// hand-written row keeps the id in the file (warned above for an
-			// add; an unchanged hand-written row is left as it is).
-			if !dbEligible(cfg, id) || f.row(id) == nil || f.hasUnmarkedRow(id) {
-				stay(id)
-				continue
-			}
-			row := cloneNode(fresh[id])
-			ensureRowParams(row)
-			// A param the user added to the file row has no place in the
-			// database row (a later sync rebuilds it from the registry), so
-			// such a row stays in config.yaml rather than lose it.
-			if extra := userParams(f.row(id), row); len(extra) > 0 {
-				warnings = append(warnings, fmt.Sprintf("%s: its config.yaml row has params wt does not set (%s), so it stays there; remove them to move the route to the database", id, strings.Join(extra, ", ")))
-				stay(id)
-				continue
-			}
-			m, err := DBModelFromRow(row)
-			if err != nil {
+			// An add with a hand-written row was warned above; an unchanged
+			// hand-written row is left as it is.
+			m, warning, ok := migratable(cfg, f, id, fresh[id])
+			if !ok {
+				if warning != "" {
+					warnings = append(warnings, warning)
+				}
 				stay(id)
 				continue
 			}
@@ -646,7 +672,7 @@ func readOnlyDB(o Options, f *File) (*dbRoutes, []RowInfo) {
 
 // preview turns a plan made with the database's rows (planSync) into
 // what the real Sync would do with them, writing nothing: route's decisions
-// replayed without its API calls. It returns the ids of the adds the
+// (the same heldCloud and migratable) without its API calls. It returns the ids of the adds the
 // database would carry (they never reach config.yaml), and on the plan:
 //   - a local add the database already holds, current, leaves Add (the real
 //     sync writes nothing for it); one whose stored hash differs is a
@@ -671,12 +697,12 @@ func (d *dbRoutes) preview(cfg *config.Config, f *File, plan *SyncPlan, built ma
 	if !d.listed {
 		warn := fmt.Sprintf("database routes unavailable (%s); this plan covers config.yaml only", d.reason)
 		// The real sync holds the cloud adds a failed listing leaves unplaced
-		// (holdCloud: same rule), so the plan must not promise a file write
+		// (heldCloud, as holdCloud), so the plan must not promise a file write
 		// for them. Returned like viaDB so the caller leaves them out of the
 		// file carry-out as well.
 		held := map[string]bool{}
 		for _, id := range plan.Add {
-			if built[id] != nil && RowFamily(cfg, id) == "" && dbEligible(cfg, id) && f.row(id) == nil && !f.hasUnmarkedRow(id) {
+			if built[id] != nil && heldCloud(cfg, f, id) {
 				held[id] = true
 			}
 		}
@@ -696,7 +722,7 @@ func (d *dbRoutes) preview(cfg *config.Config, f *File, plan *SyncPlan, built ma
 			continue // the file's: a row the database cannot carry, or a wt row the migration decides
 		}
 		if f.hasUnmarkedRow(id) {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s: config.yaml has a hand-written row for this id; no database route was added beside it", id))
+			plan.Warnings = append(plan.Warnings, handWrittenRowWarning(id))
 			drop[id] = true
 			continue
 		}
@@ -724,16 +750,10 @@ func (d *dbRoutes) preview(cfg *config.Config, f *File, plan *SyncPlan, built ma
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		if !dbEligible(cfg, id) || f.row(id) == nil || f.hasUnmarkedRow(id) {
-			continue
-		}
-		row := cloneNode(plan.fresh[id])
-		ensureRowParams(row)
-		if extra := userParams(f.row(id), row); len(extra) > 0 {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s: its config.yaml row has params wt does not set (%s), so it stays there; remove them to move the route to the database", id, strings.Join(extra, ", ")))
-			continue
-		}
-		if _, err := DBModelFromRow(row); err != nil {
+		if _, warning, ok := migratable(cfg, f, id, plan.fresh[id]); !ok {
+			if warning != "" {
+				plan.Warnings = append(plan.Warnings, warning)
+			}
 			continue
 		}
 		plan.Move = append(plan.Move, id)

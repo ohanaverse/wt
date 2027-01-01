@@ -225,13 +225,12 @@ func (m model) claimDir(t *launchwarn.Target) string {
 // claimLaunch writes this session's claim on the worktree dir sits in — the
 // root or a linked one, every launch (Task 405) — and keeps the release for
 // releaseRootClaim, so other launches warn about it (held) exactly while the
-// agent runs. It is the claim of the run commands that cannot claim for
-// themselves (the slot flow's waiter); runRecordAndWaitCmd claims its own run
-// the same way — two claims of one process are one claim file, twice-safe.
+// agent runs. It is a picker launch's only claim: the run commands take none
+// of their own, and release this one when the agent exits.
 // Another live holder is not a question here: launchwarn's held warning has
-// named them, and the person has answered it. HoldLaunch's others are dropped
-// for the same reason: a launch prints exactly one held line. A claim that
-// cannot be read or written is one note and never a refusal.
+// named them, and the person has answered it, so a launch prints exactly one
+// held line. A claim that cannot be read or written is one note and never a
+// refusal.
 func (m model) claimLaunch(dir string) {
 	if dir == "" {
 		// Neither the Target nor the model names a directory that exists
@@ -242,7 +241,7 @@ func (m model) claimLaunch(dir string) {
 		// this launch never named.
 		return
 	}
-	release, _, err := rootclaim.HoldLaunch(dir, m.agent)
+	release, err := rootclaim.HoldLaunch(dir, m.agent)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "wt: note: %s\n", sessionclaim.CheckFailed(dir, err))
 		return

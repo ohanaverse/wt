@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"sort"
 	"time"
 
@@ -94,12 +93,6 @@ func (o RowOptions) gatewayRun() func(ctx context.Context, gw agents.Gateway, mo
 		}
 		return o.Run(gw, models, agentName, m, prompt, cwd, timeout, profileApplier, cleanup)
 	}
-}
-
-func realGatewayRun(ctx context.Context, gw agents.Gateway, models []config.Model, agentName string, m config.Model, prompt string, rowDir RowDir, timeout time.Duration, profileApplier ProfileApplier, cleanup *func() error) execOutcome {
-	return runAgent(ctx, agentName, m, prompt, rowDir, timeout, profileApplier, cleanup, func(yolo bool) (*exec.Cmd, agents.LaunchInfo, error) {
-		return agents.BuildLaunchCmdGateway(agentName, m, "", yolo, gw, models, nil)
-	})
 }
 
 // GatewayDownReason is the SKIP reason of a row whose gateway kept answering

@@ -384,3 +384,26 @@ func TestContainedAddedLineIsAnchoredByContext(t *testing.T) {
 		}
 	})
 }
+
+// tipContainedInBase is tipContained from two refs, resolved the way Prove's
+// earlier rungs resolve them before rung 6; anything unresolvable (a missing
+// ref, no merge-base, an unreadable tree) is TriUnknown.
+func tipContainedInBase(g Git, baseTip, tip string) Tri {
+	b, ok := commitOf(g, baseTip)
+	if !ok {
+		return TriUnknown
+	}
+	t, ok := commitOf(g, tip)
+	if !ok {
+		return TriUnknown
+	}
+	mb, ok := mergeBase(g, b, t)
+	if !ok {
+		return TriUnknown
+	}
+	bt, ok := treeOf(g, b)
+	if !ok {
+		return TriUnknown
+	}
+	return tipContained(g, bt, mb, t)
+}

@@ -1352,8 +1352,8 @@ func TestLaunchBareBranchClaimsTheCreatedWorktree(t *testing.T) {
 // claims the root even while another live session holds it — and names that
 // session in exactly one warning line, exit 0. Why: claims warn, they never
 // block or refuse a launch, and a launch that already ran the warning pass
-// must not print HoldLaunch's holders as a second held line (Task 405 pins
-// the one-line behavior).
+// must not print the holders a second time when it claims (Task 405 pins the
+// one-line behavior).
 func TestLaunchRootWritesClaimAndDoesNotBlockOnAnother(t *testing.T) {
 	root := sharedRootRepo(t)
 	pid := liveHolder(t, root, "codex")

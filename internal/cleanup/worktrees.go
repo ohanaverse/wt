@@ -85,6 +85,14 @@ type Gates struct {
 type GateInputs struct {
 	Base           string   // fully-qualified ref or 40-hex id; needed for a detached HEAD
 	ProtectedPaths []string // registered local_path model artifacts
+	// All is the repository's worktree list, for the nested check. nil means
+	// CheckGates lists the worktrees itself. Only FillDetails sets it (one
+	// list for all its rows); Rescan leaves it nil, so the last check before a
+	// removal reads its own fresh list.
+	All []WorktreeFact
+	// check is this call's gate check, from GatherInputs.gates; nil means
+	// checkGates.
+	check func(Git, WorktreeFact, GateInputs) (Gates, error)
 }
 
 // ListWorktrees parses `worktree list --porcelain -z` run in g.Dir. The
@@ -203,9 +211,12 @@ func CheckGates(g Git, w WorktreeFact, in GateInputs) (Gates, error) {
 	// blocker is in the partial Gates whatever fails later: the fact-derived
 	// ones, the same list GatherFacts seeds on a facts-only snapshot.
 	out.Blockers = factBlockers(w, in.ProtectedPaths)
-	all, err := listWorktrees(g)
-	if err != nil {
-		return partial(), err
+	all := in.All
+	if all == nil {
+		var err error
+		if all, err = listWorktrees(g); err != nil {
+			return partial(), err
+		}
 	}
 	out.Blockers = append(out.Blockers, nestedBlockers(w, all)...)
 	self := resolve(w.Path)

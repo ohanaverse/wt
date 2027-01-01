@@ -107,13 +107,6 @@ func (r AliasRequest) writeRows(d *config.RegistryDoc) []map[string]any {
 	return rows
 }
 
-// editIsNoOp reports whether r is an Edit request whose result the alias in
-// cfg already holds (by model and effective order), so the targets are left
-// as the file spells them, as a window-only request leaves them.
-func (r AliasRequest) editIsNoOp(cfg *config.Config) bool {
-	return r.Edit != nil && AliasTargetsEqual(cfg, r.ID, r.Targets)
-}
-
 // byOrder sorts ts by order, keeping the list position among equal orders,
 // which is the (order, position) order the per-target edits return.
 func byOrder(ts []config.AliasTarget) []config.AliasTarget {

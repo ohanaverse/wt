@@ -72,7 +72,7 @@ func confirmLaunch(t launchwarn.Target, readErr error, pr *launchwarn.PRLookup, 
 // checkout claims nothing; a claim that cannot be read or written is one note
 // and never a refusal.
 func holdLaunch(agent, dir string) {
-	release, _, err := rootclaim.HoldLaunch(dir, agent)
+	release, err := rootclaim.HoldLaunch(dir, agent)
 	if err != nil {
 		fmt.Fprintf(osStderr, "wt: note: %s\n", sessionclaim.CheckFailed(dir, err))
 		return

@@ -33,6 +33,13 @@ func statusFixture(t *testing.T) *fakeEnv {
 	return f
 }
 
+// observeTokenStatus is the status `wt-model token status` reads: one
+// observation of the service, sessions included, then TokenStatusOf over it.
+func observeTokenStatus(f *fakeEnv, w TokenStatusWant) TokenStatus {
+	ctx, env := context.Background(), f.Env()
+	return TokenStatusOf(ctx, env, ObserveService(ctx, env, ServiceObserve{}), w)
+}
+
 func remoteCopyPath() string {
 	return modelmode.RemoteTokenPath(svcHome + "/.config")
 }
@@ -44,7 +51,7 @@ func unauthorized() error { return &modelping.UnauthorizedError{} }
 // answer, not a guess from times, is what "restart needed" is judged on.
 func TestTokenStatusHoldsYesWhenThePingAccepts(t *testing.T) {
 	f := statusFixture(t)
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.Holds != HoldsYes || s.HoldsReason != "" {
 		t.Errorf("Holds = %v %q, want yes", s.Holds, s.HoldsReason)
 	}
@@ -60,7 +67,7 @@ func TestTokenStatusHoldsNoStartedBeforeTheFileChanged(t *testing.T) {
 	f := statusFixture(t)
 	f.modTimes[svcToken] = statusStarted.Add(time.Minute)
 	f.pingErr = unauthorized()
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.Holds != HoldsNo || s.HoldsReason != "started before the file changed; run `wt-model restart`" {
 		t.Errorf("Holds = %v %q", s.Holds, s.HoldsReason)
 	}
@@ -73,7 +80,7 @@ func TestTokenStatusHoldsNoStartedBeforeTheFileChanged(t *testing.T) {
 func TestTokenStatusHoldsNoDifferentTokenWhenFileIsOlder(t *testing.T) {
 	f := statusFixture(t)
 	f.pingErr = unauthorized()
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.Holds != HoldsNo || s.HoldsReason != "the server holds a different token; run `wt-model restart`" {
 		t.Errorf("Holds = %v %q", s.Holds, s.HoldsReason)
 	}
@@ -85,7 +92,7 @@ func TestTokenStatusHoldsNoDifferentTokenWhenFileIsOlder(t *testing.T) {
 func TestTokenStatusHoldsUnreachableWithTheReason(t *testing.T) {
 	f := statusFixture(t)
 	f.pingErr = errors.New("connection refused")
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.Holds != HoldsUnreachable || s.HoldsReason != "connection refused" {
 		t.Errorf("Holds = %v %q", s.Holds, s.HoldsReason)
 	}
@@ -96,7 +103,7 @@ func TestTokenStatusHoldsUnreachableWithTheReason(t *testing.T) {
 // other.
 func TestTokenStatusPingsWithTheFilesToken(t *testing.T) {
 	f := statusFixture(t)
-	ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	observeTokenStatus(f, TokenStatusWant{})
 	if len(f.pingTokens) != 1 || f.pingTokens[0] != statusToken {
 		t.Errorf("pingTokens = %d entries, want one holding the file's token", len(f.pingTokens))
 	}
@@ -110,7 +117,7 @@ func TestTokenStatusWithoutARecordNeverClaimsStartedBeforeTheFileChanged(t *test
 	f := svcManaged(t, svcToken)
 	f.putFile(svcToken, statusToken+"\n", 0o600)
 	f.pingErr = unauthorized()
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.Holds != HoldsNo || !strings.Contains(s.HoldsReason, "different token") {
 		t.Errorf("Holds = %v %q, want the different-token wording", s.Holds, s.HoldsReason)
 	}
@@ -134,7 +141,7 @@ func TestTokenStatusWithoutARecordFollowsTheGatewayTLSSetting(t *testing.T) {
 	}
 	t.Run("on", func(t *testing.T) {
 		f := noRecord(modelmode.LocalTLS{Cert: "/scratch/cert.pem", On: true, DialName: "localhost"})
-		s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+		s := observeTokenStatus(f, TokenStatusWant{})
 		if s.Holds != HoldsYes || len(f.pingEps) != 1 {
 			t.Fatalf("Holds = %v after %d pings", s.Holds, len(f.pingEps))
 		}
@@ -145,14 +152,14 @@ func TestTokenStatusWithoutARecordFollowsTheGatewayTLSSetting(t *testing.T) {
 	})
 	t.Run("off", func(t *testing.T) {
 		f := noRecord(modelmode.LocalTLS{})
-		ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+		observeTokenStatus(f, TokenStatusWant{})
 		if len(f.pingEps) != 1 || f.pingEps[0].Origin() != "http://"+svcListen || f.pingEps[0].CAFile != "" {
 			t.Errorf("want one plain http ping; calls %q", f.calls)
 		}
 	})
 	t.Run("unusable", func(t *testing.T) {
 		f := noRecord(modelmode.LocalTLS{Err: "[gateway] tls_cert: no such file"})
-		s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+		s := observeTokenStatus(f, TokenStatusWant{})
 		if f.called("Net.Ping") {
 			t.Errorf("a ping was made; calls %q", f.calls)
 		}
@@ -162,18 +169,28 @@ func TestTokenStatusWithoutARecordFollowsTheGatewayTLSSetting(t *testing.T) {
 	})
 }
 
-// TestTokenStatusReadsNoSessionsAndWritesNothing pins the read-only promise:
-// no session endpoint is asked and no file, launchd job or process changes: it
-// matters because status is what a person runs to look, never to act.
-func TestTokenStatusReadsNoSessionsAndWritesNothing(t *testing.T) {
+// TestTokenStatusWritesNothing pins the read-only promise: no file, launchd
+// job or process changes, and the sessions are asked for only once, by the
+// observation the status is given: it matters because status is what a person
+// runs to look, never to act, and its parts must describe one reading.
+func TestTokenStatusWritesNothing(t *testing.T) {
 	f := statusFixture(t)
 	f.putFile(remoteCopyPath(), "other\n", 0o600)
-	ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{ScanTranscripts: true})
-	for _, p := range []string{"Sessions", "FS.WriteAtomic", "FS.Chmod", "FS.Remove", "FS.WriteNew", "FS.Backup",
+	observeTokenStatus(f, TokenStatusWant{ScanTranscripts: true})
+	for _, p := range []string{"FS.WriteAtomic", "FS.Chmod", "FS.Remove", "FS.WriteNew", "FS.Backup",
 		"Launchd.Bootstrap", "Launchd.Bootout", "Launchd.Kickstart", "Config.Update", "Config.SetPair"} {
 		if f.called(p) {
 			t.Errorf("status made a %s call; calls %q", p, f.calls)
 		}
+	}
+	asked := 0
+	for _, c := range f.calls {
+		if c == "Sessions" {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the sessions were asked for %d times, want once; calls %q", asked, f.calls)
 	}
 }
 
@@ -183,7 +200,7 @@ func TestTokenStatusReadsNoSessionsAndWritesNothing(t *testing.T) {
 func TestTokenStatusCarriesAConfigParseError(t *testing.T) {
 	f := statusFixture(t)
 	f.configFile.ParseErr = errors.New("line 3:\tbad\nkey")
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.ConfigErr != "line 3: bad key" {
 		t.Errorf("ConfigErr = %q", s.ConfigErr)
 	}
@@ -210,7 +227,7 @@ func TestTokenStatusUnreadableFilesNeverPing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := statusFixture(t)
 			setup(f)
-			s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+			s := observeTokenStatus(f, TokenStatusWant{})
 			if f.called("Net.Ping") {
 				t.Errorf("a ping was made; calls %q", f.calls)
 			}
@@ -243,7 +260,7 @@ func TestTokenStatusCopiesSameDiffersAbsent(t *testing.T) {
 		if content != "" {
 			f.putFile(remoteCopyPath(), content, 0o600)
 		}
-		s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+		s := observeTokenStatus(f, TokenStatusWant{})
 		if len(s.Copies) != 1 || s.Copies[0].Path != remoteCopyPath() || s.Copies[0].State != want {
 			t.Errorf("%s: Copies = %+v", want, s.Copies)
 		}
@@ -256,7 +273,7 @@ func TestTokenStatusCopiesSameDiffersAbsent(t *testing.T) {
 func TestTokenStatusShortTokenWarnsAndFormatNeverShowsIt(t *testing.T) {
 	f := statusFixture(t)
 	f.putFile(svcToken, "abcde\n", 0o600)
-	out := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{}).Format()
+	out := observeTokenStatus(f, TokenStatusWant{}).Format()
 	if !strings.Contains(out, "warning     the token is shorter than 32 characters; wt-model token rotate replaces it with a generated one\n") {
 		t.Errorf("no short-token warning:\n%s", out)
 	}
@@ -282,7 +299,7 @@ func statusStates(t *testing.T) map[string]TokenStatus {
 	down.files[svcHome+"/.config/agent-wt/model-server.token"] = []byte("old\n")
 	down.modes[svcHome+"/.config/agent-wt/model-server.token"] = 0o600
 	obs := func(f *fakeEnv) TokenStatus {
-		return ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+		return observeTokenStatus(f, TokenStatusWant{})
 	}
 	return map[string]TokenStatus{
 		"token_status_holds.golden":       obs(holds),
@@ -350,7 +367,7 @@ func TestTokenStatusNeverPrintsTheToken(t *testing.T) {
 	f.putFile(svcToken, sentinel+"\n", 0o600)
 	f.putFile(remoteCopyPath(), sentinel+"\n", 0o600)
 	f.pingErr = fmt.Errorf("dial failed for bearer %s", sentinel)
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	for name, text := range map[string]string{
 		"Format": s.Format(), "%+v": fmt.Sprintf("%+v", s), "calls": strings.Join(f.calls, "\n"),
 	} {
@@ -374,7 +391,7 @@ func TestTokenStatusJudgesTheTokenFileWhileAHostTokenExists(t *testing.T) {
 	f := statusFixture(t)
 	f.setRecord(servestate.Record{PID: 4242, Listen: svcListen, TokenFile: svcToken, TokenDir: "/tokdir", Started: statusStarted})
 	f.putFile("/tokdir/host", hostTok+"\n", 0o600)
-	s := ObserveTokenStatus(context.Background(), f.Env(), TokenStatusWant{})
+	s := observeTokenStatus(f, TokenStatusWant{})
 	if s.File.Path != svcToken || s.File.Fingerprint != tokenfile.Fingerprint(statusToken) {
 		t.Errorf("File = %q %q, want the token file and its fingerprint", s.File.Path, s.File.Fingerprint)
 	}

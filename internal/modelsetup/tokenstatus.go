@@ -66,13 +66,12 @@ type TokenStatusWant struct {
 // tokenNoneReason is why a file that cannot be read is not pinged.
 const tokenNoneReason = "no token to check"
 
-// ObserveTokenStatus reads the token file, the runtime record and the client
-// copies, and asks the running server whether it accepts the file's token by
-// pinging it with that token. It is read-only: it writes nothing, asks no
-// session endpoint, and the token lives in a local for the call and is never
-// formatted, stored or put in an error.
-func ObserveTokenStatus(ctx context.Context, env Env, w TokenStatusWant) TokenStatus {
-	st := ObserveService(ctx, env, ServiceObserve{SkipSessions: true})
+// TokenStatusOf reads the token file and the client copies for a service state
+// the caller observed (ObserveService), and asks the running server whether it
+// accepts the file's token by pinging it with that token. It is read-only: it
+// writes nothing, asks no session endpoint, and the token lives in a local for
+// the call and is never formatted, stored or put in an error.
+func TokenStatusOf(ctx context.Context, env Env, st ServiceState, w TokenStatusWant) TokenStatus {
 	ts := TokenStatus{File: st.Token, Record: st.Record}
 	if cfg := env.Config.Read(); cfg.ParseErr != nil {
 		ts.ConfigErr = modelping.Clean(cfg.ParseErr.Error())

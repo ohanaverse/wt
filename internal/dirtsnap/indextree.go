@@ -9,7 +9,7 @@ import (
 // IndexTree returns the 40-hex id of the tree the index of dir records,
 // built in memory from `ls-files --stage` so the index file is never
 // rewritten (write-tree stores a cache-tree extension in it). write adds -w
-// to every hash-object; false stores nothing. An unmerged entry gives
+// to every hash-object; false stores nothing and names the trees in process. An unmerged entry gives
 // ErrUnsupported. Gitlink entries are kept as entries. No temp file is
 // created and nothing is deleted.
 //
@@ -41,6 +41,9 @@ func IndexTree(dir string, run Runner, write bool) (string, error) {
 			return "", err
 		}
 	}
+	// A 32-byte id fails in encodeTree; an empty index holds none to show the
+	// object format, so git names that tree.
+	b.hashHere = !write && len(root.entries) > 0
 	id, _, err := b.write(root)
 	return id, err
 }

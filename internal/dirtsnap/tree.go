@@ -169,6 +169,9 @@ func (b *builder) write(n *node) (id string, empty bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
+	if b.hashHere {
+		return objectID("tree", raw), len(n.entries) == 0, nil
+	}
 	args := []string{"hash-object", "-t", "tree"}
 	if b.store {
 		args = append(args, "-w")

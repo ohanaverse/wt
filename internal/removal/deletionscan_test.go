@@ -45,7 +45,6 @@ var fileOpAllowed = map[string]allowedFileOps{
 	"internal/selfupdate/client.go":         {1, "realWriteTemp: removes only the private 0600 temp copy of the downloaded installer it created itself (os.CreateTemp), never user data"},
 	"internal/servestate/record.go":         {1, "Store.Remove: removes wt-model serve's own runtime record (serve.json in the wt-model home) on clean shutdown, only when it names this pid"},
 	"internal/sessionclaim/sessionclaim.go": {2, "removes claims under wt-sessions/: this process's own claim (Hold's release) and stale claims (dead or reused pids, malformed)"},
-	"internal/slotedit/apply.go":            {2, "slot-profiles.toml edit: removes its own dated backup / temp file when a write fails"},
 	"internal/smoke/smoke.go":               {2, "removes the temporary git repos and dirs wt smoke made for its rows"},
 	"internal/themes/load.go":               {1, "themes.Unset removes wt's own themes.toml"},
 	"internal/tokenfile/writer.go":          {4, "wt-model token add/revoke: temp file removed on a failed write and renamed over the target (named client token files and index.toml), the writers sweep the .tmp-* files a killed writer left in the token directory, and revoke removes the one named token file wt-model itself created, never user data"},

@@ -27,7 +27,6 @@ type Options struct {
 	// Target is the profile that must be usable afterwards; "" for a
 	// removal, where no profile is checked for usability or ids.
 	Target string
-	Now    func() time.Time // backup timestamp; time.Now when nil
 	// ExpectMTime is the file's modification time when the caller read it
 	// (a form's load). Under the lock Apply refuses with ErrChanged, writing
 	// nothing, when the file's mtime differs or the file is gone. The zero
@@ -58,11 +57,11 @@ type profKey struct{ agent, name string }
 
 // Apply reads path (a missing file is empty input), runs edit on its bytes,
 // checks the result and writes it atomically after backing the old file up.
-// A file in the wt-model home (config.ModelHome) is backed up by
-// profilehome.Backup into the home's backups directory, which keeps the
-// newest 20; any other file is copied to <path>.bak-<20060102-150405> beside
-// it (a "-2", "-3" ... suffix on a collision). It returns the backup path,
-// "" when there was nothing to back up.
+// path is a file in the wt-model home (profilehome.AutoPath or SlotPath); the
+// backup is profilehome.Backup's, in the home's backups directory, which
+// keeps the newest 20. It returns the backup path, "" when there was nothing
+// to back up. A file Apply creates is mode 0600 (its env can carry tokens);
+// an existing one keeps its mode.
 //
 // The whole read-edit-write runs under a flock on <path>.lock
 // (config.WithFileLock), like every other read-modify-write wt performs:
@@ -77,11 +76,10 @@ type profKey struct{ agent, name string }
 // and is not now. For an automatic file (Auto) it refuses an entry CheckAuto
 // fails that the old file did not already hold.
 func Apply(path string, edit func([]byte) ([]byte, error), o Options) (backup string, err error) {
-	inHome := underModelHome(path)
 	homePath := path // profilehome.Backup names the backup after the path the caller gave
 	// Write through a symlink and keep the file's mode: WriteFileAtomic
 	// renames over its path, which would replace a link and reset the mode.
-	mode := os.FileMode(0o644)
+	mode := os.FileMode(0o600)
 	if resolved, rerr := filepath.EvalSymlinks(path); rerr == nil {
 		path = resolved
 		if st, serr := os.Stat(path); serr == nil {
@@ -89,13 +87,6 @@ func Apply(path string, edit func([]byte) ([]byte, error), o Options) (backup st
 		}
 	} else if lst, lerr := os.Lstat(path); lerr == nil && lst.Mode()&os.ModeSymlink != 0 {
 		return "", fmt.Errorf("%s is a dangling symlink (its target does not exist); fix or remove the link first", path)
-	}
-	inHome = inHome || underModelHome(path)
-	if inHome && mode == 0o644 && !fileExists(path) {
-		// A profile file created in the wt-model home is private from the
-		// start: its env can carry tokens (profile import writes 0600 for the
-		// same reason), and an existing file keeps whatever mode it has.
-		mode = 0o600
 	}
 	err = config.WithFileLock(path+".lock", func() error {
 		if !o.ExpectMTime.IsZero() {
@@ -125,22 +116,11 @@ func Apply(path string, edit func([]byte) ([]byte, error), o Options) (backup st
 			return err
 		}
 		if existed {
-			if inHome {
-				backup, err = profilehome.Backup(homePath)
-			} else {
-				backup, err = writeBackup(path, old, mode, o)
-			}
-			if err != nil {
+			if backup, err = profilehome.Backup(homePath); err != nil {
 				return err
 			}
 		}
-		if err := config.WriteFileAtomic(path, newData, mode); err != nil {
-			if backup != "" && !inHome {
-				_ = os.Remove(backup)
-			}
-			return err
-		}
-		return nil
+		return config.WriteFileAtomic(path, newData, mode)
 	})
 	return backup, err
 }
@@ -242,29 +222,6 @@ func autoUnknown(data []byte) ([]string, error) {
 	return out, nil
 }
 
-// underModelHome reports whether path lies in the wt-model home, comparing
-// with symlinks resolved on both sides (a temp dir under /var is /private/var
-// on macOS). The file itself need not exist.
-func underModelHome(path string) bool {
-	home := config.ModelHome()
-	if home == "" {
-		return false
-	}
-	if r, err := filepath.EvalSymlinks(home); err == nil {
-		home = r
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return false
-	}
-	dir := filepath.Dir(abs)
-	if r, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = r
-	}
-	rel, err := filepath.Rel(home, dir)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 func check(before, after profiles.SlotStore, o Options) error {
 	usableBefore := map[profKey]bool{}
 	for _, c := range profiles.ValidateSlots(before, o.Drivers) {
@@ -320,47 +277,4 @@ func newUnknownKeys(before, after []string) error {
 		return fmt.Errorf("edit adds unknown keys: %v", added)
 	}
 	return nil
-}
-
-// writeBackup copies old to a fresh <path>.bak-<stamp> file, never
-// overwriting an existing one.
-func writeBackup(path string, old []byte, mode os.FileMode, o Options) (string, error) {
-	now := time.Now
-	if o.Now != nil {
-		now = o.Now
-	}
-	base := path + ".bak-" + now().Format("20060102-150405")
-	for n := 1; n < 1000; n++ {
-		name := base
-		if n > 1 {
-			name = fmt.Sprintf("%s-%d", base, n)
-		}
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-		if errors.Is(err, fs.ErrExist) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		werr := f.Chmod(mode) // O_CREATE honors the umask; the backup keeps the file's mode
-		if werr == nil {
-			_, werr = f.Write(old)
-		}
-		if cerr := f.Close(); werr == nil {
-			werr = cerr
-		}
-		if werr != nil {
-			_ = os.Remove(name)
-			return "", werr
-		}
-		return name, nil
-	}
-	return "", fmt.Errorf("no free backup name for %s", base)
-}
-
-// fileExists reports whether path exists (any error but not-exist counts as
-// existing, so the caller never narrows a mode it could not read).
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return !errors.Is(err, fs.ErrNotExist)
 }
