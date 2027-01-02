@@ -36,6 +36,13 @@ func sharedRootRepo(t *testing.T) string {
 // child killed on cleanup), so the liveness check sees a live session.
 func liveOtherClaim(t *testing.T, root, agent string) int {
 	t.Helper()
+	return liveOtherClaimIn(t, filepath.Join(root, ".git"), root, agent)
+}
+
+// liveOtherClaimIn is liveOtherClaim for a repository whose common git
+// directory is not path's .git (a bare repository's linked worktree).
+func liveOtherClaimIn(t *testing.T, commonDir, path, agent string) int {
+	t.Helper()
 	child := exec.Command("sleep", "60")
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
@@ -43,11 +50,11 @@ func liveOtherClaim(t *testing.T, root, agent string) int {
 	started := time.Now().Unix()
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
 	pid := child.Process.Pid
-	dir := filepath.Join(root, ".git", "wt-sessions")
+	dir := filepath.Join(commonDir, "wt-sessions")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	body := fmt.Sprintf("pid=%d\nstarted=%d\npath=%s\nbranch=main\nagent=%s\n", pid, started, root, agent)
+	body := fmt.Sprintf("pid=%d\nstarted=%d\npath=%s\nbranch=main\nagent=%s\n", pid, started, path, agent)
 	if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(pid)), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -202,4 +209,48 @@ func TestNamedWorktreeLaunchDecidesOnTheResolvedDir(t *testing.T) {
 			t.Error("the claim outlived the agent")
 		}
 	})
+}
+
+// TestWorktreeFlagInABareRepoSaysCreationAndHeld checks -W run from a bare
+// repository's linked worktree announces a creation and names the session
+// holding an existing worktree. Both were silent: a bare repository has no
+// primary checkout and its launches got an empty Target, so wt created a
+// branch unannounced and let a second agent into a held worktree.
+func TestWorktreeFlagInABareRepoSaysCreationAndHeld(t *testing.T) {
+	for _, c := range []struct {
+		name, worktree string
+		want           []string
+	}{
+		{"creation", "topic", []string{"wt: creating branch topic and worktree "}},
+		{"held", "feature", []string{"wt: in use by another session: codex"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := sharedRootRepo(t)
+			dir, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			bare, linked := filepath.Join(dir, "repo.git"), filepath.Join(dir, "feature")
+			for _, args := range [][]string{
+				{"clone", "-q", "--bare", src, bare},
+				{"-C", bare, "worktree", "add", "-q", "-b", "feature", linked},
+			} {
+				if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+					t.Fatalf("git %v: %v\n%s", args, err, out)
+				}
+			}
+			liveOtherClaimIn(t, bare, linked, "codex")
+			stubStdinTTY(t, false)
+			notes := captureNotes(t)
+			res := runPinnedLaunch(t, linked, []string{"-W", c.worktree})
+			if res.err != nil {
+				t.Fatalf("wt -W %s: %v\n%s", c.worktree, res.err, notes)
+			}
+			for _, want := range c.want {
+				if s := notes.String(); !strings.Contains(s, want) {
+					t.Errorf("notes = %q; want %q", s, want)
+				}
+			}
+		})
+	}
 }

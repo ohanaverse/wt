@@ -393,8 +393,8 @@ func TestCwdInAGitDirectoryWithNoCheckoutLaunches(t *testing.T) {
 // checkout root there is no directory to name, so `wt --cwd` must print
 // nothing at all — `wt: launching in ` with nothing after it (or any note) is
 // noise where the launch used to say nothing. It covers a plain directory and
-// a bare repository alike: launchwarn.ForDir resolves neither to a target, so
-// both must suppress the line (and every other note).
+// a bare repository's own directory alike: launchwarn.ForDir resolves neither
+// to a target, so both must suppress the line (and every other note).
 func TestCwdOutsideACheckoutSaysNothing(t *testing.T) {
 	for _, c := range []struct {
 		name string

@@ -82,6 +82,11 @@ func classifyName(dir, name string, entries []Entry) (nameClass, error) {
 		if err := checkBranchName(dir, short); err != nil {
 			return nameClass{}, err
 		}
+		// Likewise the path: one another branch holds would leave Plan.Path
+		// "" and the creation line naming no worktree.
+		if _, err := newWorktreePath(dir, short); err != nil {
+			return nameClass{}, err
+		}
 		return nameClass{kind: nameTrackRemote, short: short}, nil
 	}
 

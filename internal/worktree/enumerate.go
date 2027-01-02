@@ -248,12 +248,13 @@ func SameCheckout(resolved, primary string) bool {
 	return aerr == nil && berr == nil && os.SameFile(a, b)
 }
 
-// ErrNotACheckout marks a PrimaryOf refusal that means there is no checkout
-// to launch into: a directory outside any repository (git's own "not a git
-// repository") and a bare one (it has no checkout at all). A caller turns
-// exactly these into an empty answer with no error — no launch warns there —
-// while every other PrimaryOf failure is a real read failure to surface
-// (launchwarn.ForDir/ForNew return their partial Target and the error). The
+// ErrNotACheckout marks a PrimaryOf refusal that means there is no primary
+// checkout: a directory outside any repository (git's own "not a git
+// repository") and a bare one (it has no primary checkout). A caller treats
+// exactly these as "no root checkout", not as a failure — launchwarn.ForDir
+// still reads a bare repository's linked worktree, and ForNew still announces
+// the creation there — while every other PrimaryOf failure is a real read
+// failure to surface (both return their partial Target and the error). The
 // underlying message is kept verbatim: this classifies a refusal, it never
 // rewords one.
 var ErrNotACheckout = errors.New("not a checkout")
@@ -295,7 +296,7 @@ func isNotAWorkTree(err error) bool {
 // list`) of the repository that owns dir, with symlinks resolved. It works
 // from the root, a linked worktree or a subdirectory, and errors for a bare
 // repository, a path outside any repository, or a git failure. The first two
-// are ErrNotACheckout refusals (see its doc): "nothing to launch into", not a
+// are ErrNotACheckout refusals (see its doc): "no primary checkout", not a
 // read failure.
 func PrimaryOf(dir string) (string, error) {
 	// LC_ALL=C: isNotARepo matches git's English message, which a translated

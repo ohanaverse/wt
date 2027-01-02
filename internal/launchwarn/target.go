@@ -13,11 +13,14 @@ import (
 )
 
 // ForDir reads the Target for a launch that starts in dir, from live git and
-// the session claims. A directory outside a repository, or in a bare one,
-// yields the zero Target and a nil error: no launch warns there. It is
-// read-only (it prunes no claim). Only the PR facts stay zero now, for a
-// caller that has a cleanup row to set them: the upstream fact is read here
-// from git (upstreamGone), as ForNew reads it.
+// the session claims. A directory outside a repository, or a bare repository's
+// own directory, yields the zero Target and a nil error: no launch warns
+// there. A linked worktree of a bare repository is read like any other
+// directory, except that there is no root checkout: IsRoot, RootChosen,
+// Default, RootBranch, RootDrift and Hint stay empty. It is read-only (it
+// prunes no claim). Only the PR facts stay zero now, for a caller that has a
+// cleanup row to set them: the upstream fact is read here from git
+// (upstreamGone), as ForNew reads it.
 func ForDir(dir string) (Target, error) {
 	return forDir(dir, nil)
 }
@@ -26,7 +29,8 @@ func ForDir(dir string) (Target, error) {
 // caller's gathered answer (a unified-list row's raw losses), so the
 // full-tree `git status --porcelain` probe is skipped entirely and a
 // resolved Target carries the value as Target.Dirty. (The zero-Target
-// paths — outside a repository or a bare one — carry no dirt either way.)
+// paths — outside a repository or in a bare one's own directory — carry no
+// dirt either way.)
 // Everything else is read live as ForDir reads it. A caller with no
 // gathered answer uses ForDir and gets a probed answer.
 func ForDirKnownDirt(dir string, dirty bool) (Target, error) {
@@ -44,17 +48,27 @@ func forDir(dir string, knownDirt *bool) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
+	// A real read failure is surfaced, not swallowed as "not a repository":
+	// the partial Target carries what was read (the directory) and the callers
+	// print one "wt: note:" and proceed.
+	var t Target
 	primary, err := worktree.PrimaryOf(resolved)
-	if err != nil {
-		if errors.Is(err, worktree.ErrNotACheckout) {
-			return Target{}, nil // not a repository, or a bare one
-		}
-		// A real read failure is surfaced, not swallowed as "not a
-		// repository": the partial Target carries what was read (the
-		// directory) and the callers print one "wt: note:" and proceed.
+	switch {
+	case err == nil:
+		t = rootTarget(primary)
+		t.IsRoot = worktree.SameCheckout(resolved, primary)
+	case !errors.Is(err, worktree.ErrNotACheckout):
 		return Target{Dir: resolved}, err
+	default:
+		// No primary checkout: a bare repository's linked worktree still has
+		// a worktree to read, with no root facts.
+		if _, serr := rootclaim.LocateSite(resolved); serr != nil {
+			if errors.Is(serr, worktree.ErrNotACheckout) {
+				return Target{}, nil // not a repository, or a bare one's own directory
+			}
+			return Target{Dir: resolved}, serr
+		}
 	}
-	t := rootTarget(primary)
 	t.Dir = resolved
 	branch := worktree.CurrentBranchAt(resolved)
 	t.Branch = sentinelBranch(branch)
@@ -62,7 +76,6 @@ func forDir(dir string, knownDirt *bool) (Target, error) {
 	// display sentinel: git accepts a branch literally named (detached), and
 	// its upstream state must not reach a detached launch's warnings.
 	t.UpstreamGone = upstreamGone(resolved, branch)
-	t.IsRoot = worktree.SameCheckout(resolved, primary)
 	if knownDirt != nil {
 		t.Dirty = *knownDirt
 	} else {
@@ -98,10 +111,10 @@ func forDir(dir string, knownDirt *bool) (Target, error) {
 }
 
 // ForNew reads the Target for a launch that will create the worktree plan
-// describes in the repository at repoRoot. Nothing is created. A directory
-// outside a repository, or a bare one, yields the zero Target and a nil
-// error, as ForDir reads it; any other failure returns the partial Target plus
-// the error, and that partial keeps the plan's Creation — its facts do not
+// describes in the repository at repoRoot. Nothing is created. With no primary
+// checkout (a bare repository) the Target carries the plan's facts and no root
+// facts, with a nil error; a real read failure returns that partial Target plus
+// the error. Either partial keeps the plan's Creation — its facts do not
 // depend on PrimaryOf, so the frozen creation line still announces exactly
 // what the commit point creates.
 func ForNew(repoRoot string, plan *worktree.Plan) (Target, error) {
@@ -111,7 +124,7 @@ func ForNew(repoRoot string, plan *worktree.Plan) (Target, error) {
 	primary, err := worktree.PrimaryOf(repoRoot)
 	if err != nil {
 		if errors.Is(err, worktree.ErrNotACheckout) {
-			return Target{}, nil // not a repository, or a bare one
+			return t, nil // a bare repository: no root to read
 		}
 		return t, err
 	}

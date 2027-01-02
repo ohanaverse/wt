@@ -47,10 +47,10 @@ func confirmLaunch(t launchwarn.Target, readErr error, pr *launchwarn.PRLookup, 
 	t = pr.Resolve(t, launchwarn.PRBudget)
 	warnings, info := launchwarn.Collect(t)
 	if t.Dir == "" {
-		// No directory, no line. A launch outside a checkout root (a plain
-		// directory, a bare repository) printed nothing before the launch
-		// warnings existed, and "launching in " with nothing after it is not
-		// a line. Check prints no empty info.
+		// No directory, no line. A launch outside any worktree (a plain
+		// directory, a bare repository's own directory) printed nothing before
+		// the launch warnings existed, and "launching in " with nothing after
+		// it is not a line. Check prints no empty info.
 		info = ""
 	}
 	proceed := launchwarn.Check(in, out, isTTY, warnings, info, t.Creation)

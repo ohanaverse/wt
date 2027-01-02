@@ -432,6 +432,24 @@ func TestEnsureForNameCollisionEveryKind(t *testing.T) {
 	}
 }
 
+// TestResolveRefusesATrackingPathCollision checks Resolve itself refuses a
+// remote-tracking name whose directory another branch holds. The plan was
+// accepted and only Ensure refused, so the launch first announced `creating
+// worktree  for branch …` with an empty path.
+func TestResolveRefusesATrackingPathCollision(t *testing.T) {
+	dir := t.TempDir()
+	gitInit(t, dir)
+	// feature/x occupies .worktrees/feature-x.
+	if _, err := EnsureForName(dir, "feature/x"); err != nil {
+		t.Fatal(err)
+	}
+	setupRemote(t, dir, "seed", "feature-x")
+	_, err := Resolve(dir, "origin/feature-x")
+	if err == nil || !strings.Contains(err.Error(), "already in use by branch \"feature/x\"") {
+		t.Fatalf("Resolve(origin/feature-x) error = %v, want 'already in use by branch \"feature/x\"'", err)
+	}
+}
+
 // On a case-insensitive volume (macOS default) feature/x and Feature/x
 // flatten to .worktrees/feature-x and .worktrees/Feature-x — one directory.
 // branchAtPath's EvalSymlinks compare keeps the typed case and misses it, so

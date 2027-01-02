@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/ohanaverse/wt/internal/agents"
@@ -17,7 +19,7 @@ import (
 )
 
 // bareRepo builds a bare repository with one linked worktree and returns both,
-// symlinks resolved: the layout where launchwarn's Target names no directory.
+// symlinks resolved: the layout with no primary checkout.
 func bareRepo(t *testing.T) (bare, linked string) {
 	t.Helper()
 	src := rootRepo(t)
@@ -44,8 +46,9 @@ func bareClaim(bare string) string {
 
 // TestSlotLaunchInABareRepoWorktreeClaimsIt checks a slot-profile launch from
 // the picker in a bare repository's linked worktree holds a session claim
-// while the agent runs. The gate's claim is its only one, and without it another wt session can offer to remove the worktree
-// under the running agent.
+// while the agent runs. The gate's claim is its only one, and without it another
+// wt session can offer to remove the worktree under the running agent. With
+// nobody else there the gate says where it launches and nothing more.
 func TestSlotLaunchInABareRepoWorktreeClaimsIt(t *testing.T) {
 	keepPendingPostExit(t)
 	t.Cleanup(releaseRootClaim)
@@ -63,8 +66,8 @@ func TestSlotLaunchInABareRepoWorktreeClaimsIt(t *testing.T) {
 	if _, err := os.Stat(bareClaim(bare)); err == nil {
 		t.Error("the claim outlived the agent")
 	}
-	if got := stderr(); strings.Contains(got, "wt:") {
-		t.Errorf("gate printed %q; want no warning or prompt", got)
+	if got := stderr(); got != "wt: launching in "+linked+"\n" {
+		t.Errorf("gate printed %q; want the launching line alone, no warning or prompt", got)
 	}
 }
 
@@ -107,10 +110,12 @@ func TestRunCommandsInABareRepoWorktreeClaimIt(t *testing.T) {
 }
 
 // TestGateInABareRepoClaimsTheLaunchDirectory checks the gate's other success
-// paths claim the directory the agent will run in when the Target names none:
-// a preset path (-W, --cwd) and a worktree the gate itself creates. Each is a
-// separate return or source of the directory, so each can lose the claim on
-// its own.
+// paths claim the directory the agent will run in: a preset path (-W, --cwd)
+// and a worktree the gate itself creates. Each is a separate return or source
+// of the directory, so each can lose the claim on its own. The creation also
+// prints its creation line: a bare repository's creation was silent, against
+// the rule that any creation is announced first. A preset path prints nothing,
+// since the flag path already spoke.
 func TestGateInABareRepoClaimsTheLaunchDirectory(t *testing.T) {
 	cases := map[string]func(t *testing.T, bare, linked string) (model, string){
 		"preset path": func(_ *testing.T, _, linked string) (model, string) {
@@ -133,9 +138,16 @@ func TestGateInABareRepoClaimsTheLaunchDirectory(t *testing.T) {
 			t.Cleanup(releaseRootClaim)
 			bare, linked := bareRepo(t)
 			m, dir := build(t, bare, linked)
-			answerOnStdio(t, "")
+			stderr := answerOnStdio(t, "")
 			if ok, gerr := m.gateFor()(); !ok || gerr != nil {
 				t.Fatalf("gate = (%v, %v); want go", ok, gerr)
+			}
+			want := ""
+			if m.creation != nil {
+				want = "wt: creating branch topic and worktree " + m.creation.plan.Path() + "\n"
+			}
+			if got := stderr(); got != want {
+				t.Errorf("gate printed %q; want %q", got, want)
 			}
 			data, err := os.ReadFile(bareClaim(bare))
 			if err != nil {
@@ -152,10 +164,52 @@ func TestGateInABareRepoClaimsTheLaunchDirectory(t *testing.T) {
 	}
 }
 
+// TestHeldBareRepoWorktreeAsksInThePopup checks a picker launch into a bare
+// repository's linked worktree that another live session holds shows the
+// popup naming that session, and that a yes goes on to launch there. It was
+// silent, so a second agent started in a worktree already in use.
+func TestHeldBareRepoWorktreeAsksInThePopup(t *testing.T) {
+	forceTTY(t)
+	stubRouteNotes(t)
+	t.Cleanup(releaseRootClaim)
+	bare, linked := bareRepo(t)
+	holder := exec.Command("sleep", "60")
+	if err := holder.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holder.Process.Kill(); _ = holder.Wait() })
+	pid := holder.Process.Pid
+	claims := filepath.Join(bare, "wt-sessions")
+	if err := os.MkdirAll(claims, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf("pid=%d\nstarted=%d\npath=%s\nbranch=feature\nagent=codex\n", pid, time.Now().Unix(), linked)
+	if err := os.WriteFile(filepath.Join(claims, strconv.Itoa(pid)), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := model{agent: "claude", selectedPath: linked, phase: phaseModel}
+	next, _ := m.commitAsk(config.Model{}, func(mm model) (model, tea.Cmd) {
+		return mm.commitLaunch(func() tea.Msg { return nil })
+	})
+	if next.phase != phaseAsk || next.ask == nil {
+		t.Fatalf("commitAsk = phase %v; want the gate popup", next.phase)
+	}
+	if got := strings.Join(next.ask.body, "\n"); !strings.Contains(got, "in use by another session: codex") {
+		t.Errorf("popup body = %q; want the held warning", got)
+	}
+	after, cmd := updateMsg(next, askKey("enter"))
+	if cmd == nil || !after.committed {
+		t.Errorf("yes left cmd %v committed %v; want the run command bound", cmd, after.committed)
+	}
+	if !strings.Contains(pendingRouteNotes, "wt: launching in "+linked) {
+		t.Errorf("route notes = %q; want the launching line", pendingRouteNotes)
+	}
+}
+
 // TestGateAtAVanishedDirectoryPrintsOneNote checks a launch whose directory is
-// gone prints the one note its Target read gives. The gate falls back to the
-// model's own path when the Target names none, and claiming a path that is not
-// there would only add a second note about the same fact.
+// gone prints the one note its Target read gives. Such a Target names no
+// directory, so the gate claims nothing: claiming a path that is not there
+// would only add a second note about the same fact.
 func TestGateAtAVanishedDirectoryPrintsOneNote(t *testing.T) {
 	gone := filepath.Join(t.TempDir(), "gone")
 	for name, m := range map[string]model{

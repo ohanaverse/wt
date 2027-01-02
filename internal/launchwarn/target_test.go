@@ -147,8 +147,8 @@ func TestForDirNotARepo(t *testing.T) {
 	}
 }
 
-// A bare repository is a zero Target too: it has no checkout to launch into,
-// and must never read as the root of a working tree.
+// A bare repository's own directory is a zero Target too: it has no checkout
+// to launch into, and must never read as the root of a working tree.
 func TestForDirBareRepoIsEmpty(t *testing.T) {
 	origin, _ := gittest.Seed(t, gittest.SeedOpts{ExcludeWorktrees: true}).Clone(t)
 	tg, err := ForDir(origin)
@@ -479,7 +479,8 @@ func breakRepoConfig(t *testing.T, repo string) {
 // swallowed as a silent zero Target: ForDir returns the partial Target (the
 // directory it resolved) plus the error, which the callers print as one
 // "wt: note:" and proceed on — warn but never prevent. The zero Target with
-// no error is only for a directory outside a repository or a bare one.
+// no error is only for a directory outside a repository or in a bare one's own
+// directory.
 func TestForDirRealGitFailureReturnsThePartialTargetAndError(t *testing.T) {
 	repo := cloneRepo(t)
 	breakRepoConfig(t, repo)
@@ -496,8 +497,8 @@ func TestForDirRealGitFailureReturnsThePartialTargetAndError(t *testing.T) {
 // Target keeps the plan's Creation through a real git failure: its facts do
 // not depend on PrimaryOf, so the frozen creation line still announces
 // exactly what the commit point creates while the read failure surfaces as
-// the note. Only a directory outside a repository or a bare one yields the
-// zero Target with no error.
+// the note. A bare repository, which has no primary checkout, is not such a
+// failure: ForNew returns the same facts there with no error.
 func TestForNewRealGitFailureKeepsTheCreationAndErrors(t *testing.T) {
 	repo := cloneRepo(t)
 	plan, err := worktree.Resolve(repo, "feat/x")
@@ -515,5 +516,124 @@ func TestForNewRealGitFailureKeepsTheCreationAndErrors(t *testing.T) {
 	}
 	if tg.Dir != plan.Path() || tg.Branch != "feat/x" {
 		t.Errorf("partial target = %+v, want the plan's dir and branch kept", tg)
+	}
+}
+
+// bareLinked builds a bare repository with an origin/HEAD naming main and one
+// linked worktree on branch beside it, symlinks resolved: the layout with no
+// primary checkout, where every launch is in a linked worktree.
+func bareLinked(t *testing.T, branch string) (bare, linked string) {
+	t.Helper()
+	src := cloneRepo(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare, linked = filepath.Join(dir, "repo.git"), filepath.Join(dir, "linked")
+	git(t, dir, "clone", "-q", "--bare", src, bare)
+	git(t, bare, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
+	git(t, bare, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+	if branch == "main" {
+		git(t, bare, "worktree", "add", "-q", linked, "main")
+	} else {
+		git(t, bare, "worktree", "add", "-q", "-b", branch, linked)
+	}
+	return bare, linked
+}
+
+// TestForDirBareLinkedWorktree checks a bare repository's linked worktree
+// reads like any other launch directory — its path, branch, live holders and
+// dirt — with every root fact empty. A zero Target here let a second agent
+// launch into a worktree another session held with nothing said. It is read
+// from a subdirectory too (claims are keyed by the worktree top), and on the
+// default branch, which earns no default_branch warning: there is no root for
+// the worktree to keep off it.
+func TestForDirBareLinkedWorktree(t *testing.T) {
+	for _, c := range []struct {
+		name, branch string
+		dirty, sub   bool
+	}{
+		{name: "held", branch: "feat"},
+		{name: "held and dirty", branch: "feat", dirty: true},
+		{name: "from a subdirectory", branch: "feat", dirty: true, sub: true},
+		{name: "on the default branch", branch: "main"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			bare, linked := bareLinked(t, c.branch)
+			pid := liveOtherClaim(t, bare, linked, "codex")
+			dir := linked
+			if c.sub {
+				dir = filepath.Join(linked, "sub")
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.dirty {
+				if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tg, err := ForDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tg.Dir != dir || tg.Branch != c.branch || tg.Dirty != c.dirty {
+				t.Errorf("target = %+v, want dir %s branch %s dirty %v", tg, dir, c.branch, c.dirty)
+			}
+			if tg.IsRoot || tg.RootChosen || tg.Default != "" || tg.RootBranch != "" || tg.RootDrift != "" || tg.Hint != "" {
+				t.Errorf("target = %+v, want no root facts", tg)
+			}
+			if len(tg.Holders) != 1 || tg.Holders[0].PID != pid {
+				t.Errorf("holders = %+v, want the codex session", tg.Holders)
+			}
+			ws, info := Collect(tg)
+			want := []string{CodeHeld}
+			if c.dirty {
+				want = append(want, CodeDirtyHeld)
+			}
+			if fmt.Sprint(codes(ws)) != fmt.Sprint(want) {
+				t.Errorf("codes = %v, want %v", codes(ws), want)
+			}
+			if info != "launching in "+dir {
+				t.Errorf("info = %q", info)
+			}
+		})
+	}
+}
+
+// TestForNewBareKeepsTheCreation checks a creation in a bare repository keeps
+// the planned directory, branch, Creation and gone-upstream fact. Dropping
+// them made wt create a branch and worktree without announcing it, against
+// the rule that every creation is announced first.
+func TestForNewBareKeepsTheCreation(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		t.Run(fmt.Sprintf("upstream gone %v", gone), func(t *testing.T) {
+			bare, _ := bareLinked(t, "feat")
+			newBranch := !gone
+			if gone {
+				git(t, bare, "branch", "topic", "main")
+				git(t, bare, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+				git(t, bare, "config", "branch.topic.remote", "origin")
+				git(t, bare, "config", "branch.topic.merge", "refs/heads/topic")
+			}
+			plan, err := worktree.Resolve(bare, "topic")
+			if err != nil {
+				t.Fatal(err)
+			}
+			tg, err := ForNew(bare, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Creation{Branch: "topic", NewBranch: newBranch, Path: plan.Path()}
+			if tg.Creation == nil || *tg.Creation != want {
+				t.Fatalf("creation = %+v, want %+v", tg.Creation, want)
+			}
+			if tg.Dir != plan.Path() || tg.Branch != "topic" || tg.UpstreamGone != gone {
+				t.Errorf("target = %+v, want the plan's dir and branch, upstream gone %v", tg, gone)
+			}
+			if tg.IsRoot || tg.Default != "" || tg.RootBranch != "" || tg.RootDrift != "" || tg.Hint != "" {
+				t.Errorf("target = %+v, want no root facts", tg)
+			}
+		})
 	}
 }
