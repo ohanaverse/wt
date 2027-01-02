@@ -284,6 +284,53 @@ The action on the second press is the one the screen lists. `x` removes the **se
 
 **The launch selector** (the picker `wt` shows at launch; `internal/tui/picker_rows.go`) is the same row list in launch mode. It opens the same detail screen on `i`, `x`, `d`, `o`, `r` and `R` and acts on the second press through the same `RemoveFuncs`; `enter` still launches the row and `n` makes a new worktree. While the `/` filter box is open it takes every printable key, so action keys act only with it closed. `r` and `R` end the picker (there is no re-entry loop there; their action runs after the screen closes, after the removal log so far has printed). Its ctrl+c cancels a confirmation and waits while a removal runs (only a list at rest quits); termination and hangup signals wait a removal run out too — remembered, with wt quitting once the run's outcomes have printed — and quit a list at rest, the same rule the manage list runs under. A PR lookup landing while a flow is open never swaps the removal functions under it: the swap waits for the list's return to rest. The picker's gather sets `OriginRows`, so `o` works there. Both screens end in a footer that lists the keys that work on the highlighted row, and only those (`i` on every row, `x d` on a row that is not locked, `o` when its origin ref can be removed, `r` and `R` where a rescue or a restore is offered, none of them on the `+ New worktree…` item); with the `/` input open it lists the input's own keys, and, with a query kept and the box closed, `esc clear filter`. Wide terminals get the full wording on one line; a narrower one wraps the hints onto two balanced lines, then shortens them; the footer is the last thing a short terminal gives up. The detail screen's own footer is built from its action list, so it can only offer what the screen does.
 
+## Where new worktrees go
+
+`wt -W`, the launch picker, `wt rescue` and `wt restore-root` create a worktree
+under the primary checkout's `.worktrees/`, also when run from a linked
+worktree. A new branch from `-W` or the picker still starts from the HEAD you
+are on. `--separate-git-dir` repositories are the exception (below).
+
+| Repository | `.worktrees/` is |
+|---|---|
+| ordinary | under the primary checkout |
+| submodule | under the submodule's own checkout |
+| bare (`<dir>/repo.git`, `<dir>/.bare` or `<dir>/.git`) | `<dir>/.worktrees/`, beside the bare directory |
+| `--separate-git-dir`, `-W` and the picker | under the primary checkout when run there; run from a linked worktree, under that worktree (git does not record where the primary checkout is) |
+| `--separate-git-dir`, `wt rescue` | inside the git directory, wherever it is run from; `wt remove` refuses that copy (`path is inside the git directory`), so remove it with `git worktree remove` |
+
+A separate git directory that is itself named `.git` is the other exception:
+from a linked worktree, and from `wt rescue`, the copy goes in `.worktrees/`
+beside that `.git`, outside both checkouts.
+
+Bare repositories in one directory share `<dir>/.worktrees/`, so a name whose
+directory one of them holds is refused in the others. If that directory is
+deleted without `git worktree prune`, another repository can take the name; the
+first one then refuses to launch into it, and `wt worktrees`, `wt remove` and
+`wt rescue` read its state as unknown (`gates_unknown`). Any destination that
+exists, is not empty and is not a worktree of this repository is refused before
+a branch or directory is made.
+
+So is a destination that cannot be written: the nearest directory that exists on
+its path must be writable (for a bare repository that can be the directory the
+bare one sits in). wt does not pick another location.
+
+The same unknown state, and the same launch refusal, apply to a registered path
+that git no longer reads as its own worktree: emptied, or with a lost or broken
+`.git` link. If the link was lost, or the repository was copied or moved, run
+`git worktree repair <path>`. Otherwise move that directory away
+(`git worktree move` if it is a linked worktree), then `git worktree prune`.
+
+Earlier builds nested a worktree created from a linked one
+(`<linked>/.worktrees/x`). Those keep working and wt does not move them. Move
+one out, because a plain `git worktree remove <linked>` deletes the worktrees
+inside it, uncommitted work included, when `.worktrees/` is ignored
+(`wt remove` refuses it as `nested`):
+
+```bash
+git worktree move <linked>/.worktrees/x <root>/.worktrees/x
+```
+
 ## Removing
 
 Every target is re-checked immediately before it is touched (no new fetch).
@@ -496,7 +543,9 @@ after the list closes, and the list then comes back with a fresh read (see
 
 The new branch (default `rescued/<branch>`, or `rescued/<directory>` for a
 detached worktree) starts at the original's exact HEAD, so every commit
-comes with it, and its worktree goes under `.worktrees/`. Carried on top:
+comes with it, and its worktree goes under the primary checkout's `.worktrees/`
+(in a bare repository beside the bare directory, not inside it:
+[where new worktrees go](#where-new-worktrees-go)). Carried on top:
 staged changes (still staged), unstaged changes and untracked files that are
 not ignored. Not carried: ignored files (`.env`, `.venv`; the count is
 reported) and empty directories. Before it reports `moved`, wt checks that the
@@ -613,8 +662,11 @@ deletion plus a different big addition counts both); a source that changed while
 commits (exit 1, never a plan claiming 0 commits; a detached HEAD that a remote-tracking ref
 already holds legitimately counts 0); an unreadable worktree
 (`gates_unknown`, `unreadable`); a name already taken (`name_unavailable`,
-naming `--to`; there is no automatic suffix; it can also be answered while the
-y/N prompt waited, when someone took the branch or directory in the meantime:
+naming `--to`; there is no automatic suffix); a destination that cannot be
+written, or a `.worktrees` that is not a directory (`name_unavailable` without
+the `--to` advice, which would not help). A taken name can also be answered
+while the y/N prompt waited, when someone took the branch or directory in the
+meantime:
 then it is a `refused` outcome, nothing was created and nothing is kept); a branch with no worktree
 (`not_worktree`; `wt -W <branch>` gives it one). Current, locked and held
 worktrees are allowed (a held one is warned about: if its session edits files

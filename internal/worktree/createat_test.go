@@ -190,10 +190,12 @@ func TestCreateAtTypesItsFailures(t *testing.T) {
 		t.Fatalf("bad start: %v, want NotCreatedError without NameUnavailable", err)
 	}
 
-	if err := os.MkdirAll(filepath.Join(dir, ".worktrees"), 0o755); err != nil {
+	// git's own record directory: the destination stays writable, so wt's
+	// check passes and the add fails after making the branch.
+	wt := filepath.Join(dir, ".git", "worktrees")
+	if err := os.MkdirAll(wt, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	wt := filepath.Join(dir, ".worktrees")
 	if err := os.Chmod(wt, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -384,10 +386,11 @@ func TestCreateDetachedAtRunsNoHooks(t *testing.T) {
 func TestCreateDetachedAtTypesItsFailure(t *testing.T) {
 	dir, _, second := repoWithTwoCommits(t)
 	branch := strings.TrimSpace(gitOut(t, dir, "symbolic-ref", "--short", "HEAD"))
-	wt := filepath.Join(dir, ".worktrees")
-	if err := os.MkdirAll(wt, 0o755); err != nil {
+	records := filepath.Join(dir, ".git", "worktrees")
+	if err := os.MkdirAll(records, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	wt := records
 	if err := os.Chmod(wt, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +406,7 @@ func TestCreateDetachedAtTypesItsFailure(t *testing.T) {
 	if af.BranchLeft {
 		t.Error("BranchLeft set")
 	}
-	_, statErr := os.Lstat(filepath.Join(wt, branch))
+	_, statErr := os.Lstat(filepath.Join(dir, ".worktrees", branch))
 	if af.DirLeft != (statErr == nil) {
 		t.Errorf("DirLeft = %v, but exists = %v", af.DirLeft, statErr == nil)
 	}

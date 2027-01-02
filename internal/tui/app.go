@@ -164,8 +164,8 @@ type model struct {
 	// is announced: cmd/wt-session's -W runs plan.Ensure() unconditionally after its
 	// one question (main.go:551), so the commit point runs it here too. A
 	// reused worktree is Ensure's idempotent no-op (nothing announced,
-	// nothing made); a path that is only debris is git's own error instead of
-	// a launch at a directory that is not a worktree. Cleared by every
+	// nothing made); a path that has become debris is refused by Ensure rather
+	// than launched at as if it were a worktree. Cleared by every
 	// selection, as creation is.
 	typedPlan *worktree.Plan
 
@@ -413,6 +413,17 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 			m.selectedPath = plan.Path()
 			return m.proceedFromSelectedPath()
 		}
+		// A registration outlives its directory: never launch into one that
+		// now holds another repository's worktree (-W refuses it too). A preset
+		// path is not a picked registration: RunE judged it, and --cwd may name
+		// a subdirectory, which is no worktree's top level.
+		if m.repoRoot != "" && msg.entry.Path != "" && msg.entry.Path != m.prePath {
+			if err := worktree.CheckSameRepository(m.repoRoot, msg.entry.Path); err != nil {
+				m.listError = err.Error()
+				m.phase = phaseList
+				return m, nil
+			}
+		}
 		m.selectedPath = msg.entry.Path
 		return m.proceedFromSelectedPath()
 	case launchDoneMsg:
@@ -588,18 +599,18 @@ func (m model) update(msg tea.Msg) (model, tea.Cmd) {
 				// A typed name is a pick, not a create: cmd/wt-session's -W rule
 				// decides which side of the gate it lands on. A name that
 				// owes its worktree — a new branch, a remote tracking branch,
-				// or a branch no worktree holds yet (and no directory at the
-				// plan's path) — is a creation pick, bound here read-only and
-				// made at the commit point exactly like a bare-branch row; the
-				// rest launch into the worktree they name. Nothing is created
-				// here, so a declined gate leaves nothing behind. The plan
+				// or a branch no worktree holds yet — is a creation pick, bound
+				// here read-only and made at the commit point exactly like a
+				// bare-branch row; the rest launch into the worktree they name.
+				// Nothing is created here, so a declined gate leaves nothing
+				// behind. The plan
 				// is kept either way (typedPlan): the commit point runs its
 				// Ensure unconditionally, as cmd/wt-session's -W does after its one
 				// question (main.go:551).
 				m.creation = nil
 				m.typedPlan = plan
 				m.pickedRow = nil // a typed name is not a row pick
-				if _, serr := os.Stat(plan.Path()); plan.Creates() || plan.Tracks() != "" || serr != nil {
+				if plan.Owes() {
 					m.creation = &launchCreation{repoRoot: m.repoRoot, name: name, plan: plan}
 				}
 				m.selectedPath = plan.Path()

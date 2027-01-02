@@ -1,6 +1,7 @@
 package cleanup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -90,6 +91,9 @@ type GateInputs struct {
 	// list for all its rows); Rescan leaves it nil, so the last check before a
 	// removal reads its own fresh list.
 	All []WorktreeFact
+	// CommonDir is the repository's common git directory, read once for all
+	// rows. Empty means CheckGates reads it itself.
+	CommonDir string
 	// check is this call's gate check, from GatherInputs.gates; nil means
 	// checkGates.
 	check func(Git, WorktreeFact, GateInputs) (Gates, error)
@@ -230,6 +234,12 @@ func CheckGates(g Git, w WorktreeFact, in GateInputs) (Gates, error) {
 		return partial(), fmt.Errorf("cleanup: worktree %s is prunable: its git link is broken, so its state cannot be read", w.Path)
 	}
 
+	// A registration outlives its directory, and the directory can since have
+	// become another repository's worktree or none: nothing read there is w's.
+	if err := checkRegistered(g, w.Path, in.CommonDir); err != nil {
+		return partial(), fmt.Errorf("cleanup: %w", err)
+	}
+
 	wg := Git{Dir: w.Path, Timeout: g.Timeout}
 	ops, err := operationsInProgress(wg, self)
 	if err != nil {
@@ -271,6 +281,29 @@ func CheckGates(g Git, w WorktreeFact, in GateInputs) (Gates, error) {
 		}
 	}
 	return out, nil
+}
+
+// checkRegistered is worktree.CheckRegisteredPath under g's timeout; common is
+// read through g when the caller has none.
+func checkRegistered(g Git, path, common string) error {
+	if common == "" {
+		args := []string{"rev-parse", "--path-format=absolute", "--git-common-dir"}
+		o, err := g.Run(args...)
+		if err != nil {
+			return err
+		}
+		if o.Code != 0 {
+			return gitFailure(o, args...)
+		}
+		common = strings.TrimSuffix(o.Stdout, "\n")
+	}
+	timeout := g.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return worktree.CheckRegisteredPath(ctx, common, path)
 }
 
 // unmergedIndex reports whether the checkout wg runs in has an index with

@@ -184,7 +184,7 @@ func (e Engine) Preflight(row cleanup.Row, name string) (*Plan, error) {
 		}
 		dest, err := worktree.CheckNewDetached(p.Repo, dir, branch)
 		if err != nil {
-			return nil, refuse(CodeNameUnavailable, fmt.Sprintf("pass --to NAME to choose another directory name (%v)", err))
+			return nil, refuse(CodeNameUnavailable, nameAdvice("directory", err))
 		}
 		p.Branch, p.DirName, p.DestPath, p.Detached, p.SourceDetached = branch, dir, dest, true, sourceDetached
 	} else {
@@ -194,7 +194,7 @@ func (e Engine) Preflight(row cleanup.Row, name string) (*Plan, error) {
 		}
 		dest, err := worktree.CheckNew(p.Repo, branch)
 		if err != nil {
-			return nil, refuse(CodeNameUnavailable, fmt.Sprintf("pass --to NAME to choose another branch name (%v)", err))
+			return nil, refuse(CodeNameUnavailable, nameAdvice("branch", err))
 		}
 		p.Branch, p.DestPath = branch, dest
 	}
@@ -202,6 +202,16 @@ func (e Engine) Preflight(row cleanup.Row, name string) (*Plan, error) {
 		p.Warnings = append(p.Warnings, w)
 	}
 	return p, nil
+}
+
+// nameAdvice is the refusal text for a destination worktree.CheckNew or
+// CheckNewDetached turned down. Another name does not help a destination marked
+// worktree.ErrNotWritable.
+func nameAdvice(kind string, err error) string {
+	if errors.Is(err, worktree.ErrNotWritable) {
+		return err.Error()
+	}
+	return fmt.Sprintf("pass --to NAME to choose another %s name (%v)", kind, err)
 }
 
 // parseCommitCount reads `rev-list --count` output; anything but a

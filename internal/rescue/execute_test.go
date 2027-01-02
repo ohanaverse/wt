@@ -514,7 +514,8 @@ func TestExecuteReportsABranchLeftByAFailedCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wtDir := filepath.Join(f.Dir, ".worktrees")
+	// git's own record directory, so the add fails after wt's checks passed.
+	wtDir := filepath.Join(f.Dir, ".git", "worktrees")
 	if err := os.Chmod(wtDir, 0o500); err != nil {
 		t.Fatal(err)
 	}

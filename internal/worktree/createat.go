@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,7 +29,11 @@ func CheckNew(dir, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cls, err := classifyName(dir, name, entries)
+	parent, err := worktreesParent(dir)
+	if err != nil {
+		return "", err
+	}
+	cls, err := classifyName(dir, parent, name, entries)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +74,7 @@ func CheckNewBranch(dir, name string) error { return checkNewBranchName(dir, nam
 // start was unusable or CheckNew refused the name (taken, invalid, a path
 // already there). Nothing was made by this call, so whatever the name now
 // points at is not CreateAt's. NameUnavailable is true for CheckNew's
-// refusals.
+// refusals, ErrNotWritable apart.
 type NotCreatedError struct {
 	NameUnavailable bool
 	Err             error
@@ -77,6 +82,12 @@ type NotCreatedError struct {
 
 func (e *NotCreatedError) Error() string { return e.Err.Error() }
 func (e *NotCreatedError) Unwrap() error { return e.Err }
+
+// notCreatable wraps a refusal of the name or path. A destination no name would
+// fix (ErrNotWritable) does not make the name unavailable.
+func notCreatable(err error) error {
+	return &NotCreatedError{NameUnavailable: !errors.Is(err, ErrNotWritable), Err: err}
+}
 
 // AddFailedError says `git worktree add` ran and failed. BranchLeft and
 // DirLeft report what that run left behind: a branch (or directory) that was
@@ -91,10 +102,10 @@ type AddFailedError struct {
 func (e *AddFailedError) Error() string { return e.Err.Error() }
 func (e *AddFailedError) Unwrap() error { return e.Err }
 
-// CreateAt creates branch name and its linked worktree under dir's
-// .worktrees at the commit start (a full object id of a commit, never a
+// CreateAt creates branch name and its linked worktree under the .worktrees
+// of worktreesParent(dir) at the commit start (a full object id of a commit, never a
 // name that could move), without upstream tracking, and returns the
-// worktree's path. dir is the repository root. Every check CheckNew makes
+// worktree's path. dir is the repository root or its git directory. Every check CheckNew makes
 // runs first, so a refusal leaves no branch behind. It never reuses an
 // existing branch or worktree. Hooks are disabled for the add
 // (core.hooksPath=/dev/null): a post-checkout hook could rewrite or fail the
@@ -107,7 +118,7 @@ func CreateAt(dir, name, start string) (string, error) {
 	}
 	path, err := CheckNew(dir, name)
 	if err != nil {
-		return "", &NotCreatedError{NameUnavailable: true, Err: err}
+		return "", notCreatable(err)
 	}
 	// Anything that appears after this look is not this call's: git refuses to
 	// reuse a name, so a ref or directory found afterwards was either made by
@@ -159,13 +170,17 @@ func checkStartCommit(dir, start string) error {
 
 // CheckNewDetached reports where CreateDetachedAt would put a detached
 // worktree for branch, named dirName, or why it cannot. The path is
-// .worktrees/<dirName flattened>. It writes nothing. Unlike CheckNew it never
+// .worktrees/<dirName flattened> under worktreesParent(dir). It writes nothing. Unlike CheckNew it never
 // asks classifyName (which would reuse the worktree that holds branch): the
 // branch is expected to exist and be held elsewhere. It errors on a flattening
-// failure, a path another branch's worktree uses and a path that already
-// exists.
+// failure, a path another branch's worktree uses, a path that already exists
+// and one that cannot be written.
 func CheckNewDetached(dir, dirName, branch string) (string, error) {
-	path, err := worktreePath(dir, dirName)
+	parent, err := worktreesParent(dir)
+	if err != nil {
+		return "", err
+	}
+	path, err := worktreePath(parent, dirName)
 	if err != nil {
 		return "", err
 	}
@@ -176,15 +191,22 @@ func CheckNewDetached(dir, dirName, branch string) (string, error) {
 	if err := pathCollision(entries, path, branch); err != nil {
 		return "", err
 	}
+	// Before the look at path: through a dangling .worktrees it reads as absent.
+	if err := checkContainer(path); err != nil {
+		return "", err
+	}
 	if _, err := os.Lstat(path); err == nil {
 		return "", fmt.Errorf("%s already exists", path)
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
+	if err := checkWritable(path); err != nil {
+		return "", err
+	}
 	return path, nil
 }
 
-// CreateDetachedAt adds a worktree under dir's .worktrees with a detached
+// CreateDetachedAt adds a worktree where CheckNewDetached says, with a detached
 // HEAD at start and returns its path. It is how a branch the primary checkout
 // still holds gets a second checkout, which git refuses for a branch. start
 // must be a full commit id equal to the tip of refs/heads/branch, so the copy
@@ -206,7 +228,7 @@ func CreateDetachedAt(dir, dirName, branch, start string) (string, error) {
 	}
 	path, err := CheckNewDetached(dir, dirName, branch)
 	if err != nil {
-		return "", &NotCreatedError{NameUnavailable: true, Err: err}
+		return "", notCreatable(err)
 	}
 	_, e := os.Lstat(path)
 	dirBefore := e == nil
@@ -220,7 +242,7 @@ func CreateDetachedAt(dir, dirName, branch, start string) (string, error) {
 	return path, nil
 }
 
-// CreateDetachedAtCommit adds a worktree under dir's .worktrees with a
+// CreateDetachedAtCommit adds a worktree where CheckNewDetached says, with a
 // detached HEAD at start and returns its path, for a start no branch
 // necessarily names (`wt restore-root` on a detached root). The directory is
 // .worktrees/<dirName flattened>. No branch or ref is made and no branch tip
@@ -233,7 +255,7 @@ func CreateDetachedAtCommit(dir, dirName, start string) (string, error) {
 	}
 	path, err := CheckNewDetached(dir, dirName, "")
 	if err != nil {
-		return "", &NotCreatedError{NameUnavailable: true, Err: err}
+		return "", notCreatable(err)
 	}
 	_, e := os.Lstat(path)
 	dirBefore := e == nil

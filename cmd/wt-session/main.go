@@ -549,7 +549,7 @@ func rootCmdWith(h hooks) *cobra.Command {
 				}
 				var t launchwarn.Target
 				var terr error
-				if _, serr := os.Stat(plan.Path()); plan.Creates() || plan.Tracks() != "" || serr != nil {
+				if plan.Owes() {
 					t, terr = launchwarn.ForNew(root, plan)
 				} else {
 					t, terr = launchwarn.ForDir(plan.Path())

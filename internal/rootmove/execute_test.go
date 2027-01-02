@@ -401,7 +401,9 @@ func TestExecuteRecoveryRows(t *testing.T) {
 	t.Run("1 create fails", func(t *testing.T) {
 		t.Parallel()
 		f, eng, p := dirtyPlan(t)
-		wt := filepath.Join(f.Dir, ".worktrees")
+		// git's own record directory, so the add fails after wt's checks
+		// passed.
+		wt := filepath.Join(f.Dir, ".git", "worktrees")
 		if err := os.MkdirAll(wt, 0o755); err != nil {
 			t.Fatal(err)
 		}

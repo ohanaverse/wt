@@ -223,10 +223,11 @@ func skipped(it Item, reason string) Outcome {
 // What the re-check cannot close. The last fresh read is the rescan; between
 // it and `git worktree remove` (the compare window: Rescan to git) the tree
 // can change. git itself still refuses a tree that became dirty (unless
-// --force was passed, on the approved dirty path), a worktree locked or a
-// worktree nested in it since, and the primary checkout. git does NOT
-// protect against, in that window: ignored files added (they go with the
-// directory), a merge or rebase started, a commit made on a detached HEAD
+// --force was passed, on the approved dirty path), a worktree locked since,
+// and the primary checkout. git does NOT protect against, in that window: a
+// worktree added inside it (with .worktrees ignored git sees a clean tree and
+// deletes both, even a locked inner one), ignored files added (they go with
+// the directory), a merge or rebase started, a commit made on a detached HEAD
 // (orphaned), or, on the dirty+Force path, any new file at all. The slow
 // live-process check therefore runs before the rescan, to keep the window
 // as short as the rescan's own gates allow. For a dirty original whose

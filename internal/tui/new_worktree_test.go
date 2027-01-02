@@ -157,27 +157,17 @@ func TestTypedNameCreationNeverAsksTheWFlagQuestion(t *testing.T) {
 	}
 }
 
-// TestTypedNameLeftoverDirIsAnErrorNotALaunch checks the typed-name path runs
-// the plan's Ensure at the commit point even when nothing is announced (the
-// contract cmd/wt-session's -W holds by running plan.Ensure() unconditionally after
-// its one question, main.go:551): a branch with an unregistered leftover
-// directory at the plan's path — a partial `git worktree add`, a half-deleted
-// worktree, a stray file — must come back as git's own error with the agent
-// never run, never as a launch at a directory that is not a worktree, where
-// every git command resolves to the repository root.
-func TestTypedNameLeftoverDirIsAnErrorNotALaunch(t *testing.T) {
-	keepPendingPostExit(t)
-	profileApplier = nil
-	t.Cleanup(releaseRootClaim)
+// TestTypedNameLeftoverDirIsRefusedAtThePrompt checks a branch with an
+// unregistered leftover directory at the plan's path — a partial `git worktree
+// add`, a half-deleted worktree, a stray file — is refused inline, naming the
+// path, with nothing bound to launch. Why: launching there would run the agent
+// in a directory that is not a worktree, where every git command resolves to
+// the repository root.
+func TestTypedNameLeftoverDirIsRefusedAtThePrompt(t *testing.T) {
 	root := rootRepo(t)
 	if out, err := exec.Command("git", "-C", root, "branch", "fresh").CombinedOutput(); err != nil {
 		t.Fatalf("git branch: %v\n%s", err, out)
 	}
-	// The branch has no worktree; debris sits where one would go, and no
-	// registration knows about it. It has contents — the way a partial `git
-	// worktree add` or a half-deleted worktree leaves the directory — since
-	// git adopts a clean empty directory as the new worktree and refuses only
-	// one that is already occupied.
 	if err := os.MkdirAll(filepath.Join(root, ".worktrees", "fresh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -186,19 +176,12 @@ func TestTypedNameLeftoverDirIsAnErrorNotALaunch(t *testing.T) {
 	}
 	m := model{cfg: &config.Config{}, phase: phaseNewWorktree, width: 80, height: 24, repoRoot: root, agent: "claude", newInput: newInputModel(80)}
 	m.newInput.SetValue("fresh")
-	m, _ = updateMsg(m, tea.KeyMsg{Type: tea.KeyEnter})
-	marker := filepath.Join(t.TempDir(), "ran")
-	answerOnStdio(t, "")
-	msg := runAndWaitCmd(exec.Command("sh", "-c", "touch '"+marker+"'"), "claude", config.Model{}, m.gateFor())()
-	done, ok := msg.(launchDoneMsg)
-	if !ok || done.err == nil {
-		t.Fatalf("msg = %#v; want git's own error, not a launch at the leftover directory", msg)
+	m, cmd := updateMsg(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.newError, "already exists") {
+		t.Errorf("newError = %q; want the refusal naming the path that is already there", m.newError)
 	}
-	if !strings.Contains(done.err.Error(), "already exists") {
-		t.Errorf("err = %q; want git's own message about the path that is already there", done.err.Error())
-	}
-	if _, err := os.Stat(marker); err == nil {
-		t.Error("the agent ran at the leftover directory; git resolves every command there to the repository root")
+	if m.phase != phaseNewWorktree || m.creation != nil || cmd != nil {
+		t.Errorf("phase = %v creation = %v cmd = %v; want to stay on the prompt with nothing bound", m.phase, m.creation, cmd != nil)
 	}
 }
 

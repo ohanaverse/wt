@@ -369,7 +369,7 @@ func (s *Snapshot) readWorktreeStates(g Git, in GatherInputs) {
 	if err != nil {
 		all = nil
 	}
-	gin := GateInputs{Base: s.BaseTip, ProtectedPaths: in.ProtectedPaths, All: all, check: in.gates}
+	gin := GateInputs{Base: s.BaseTip, ProtectedPaths: in.ProtectedPaths, All: all, CommonDir: s.CommonDir, check: in.gates}
 	parallel := max(1, in.Parallel)
 	tmp := resolve(os.TempDir())
 	if slices.ContainsFunc(s.Worktrees, func(w WorktreeState) bool { return within(tmp, resolve(w.Fact.Path)) }) {
@@ -480,7 +480,7 @@ func (s *Snapshot) readClaims(in GatherInputs) GateInputs {
 		claims = append(claims, byPath[p]...)
 	}
 	s.Claims = claims
-	return GateInputs{Base: s.BaseTip, ProtectedPaths: in.ProtectedPaths}
+	return GateInputs{Base: s.BaseTip, ProtectedPaths: in.ProtectedPaths, CommonDir: s.CommonDir}
 }
 
 // readRootDrift is the root checkout w's live drift line: rootclaim.Drift over

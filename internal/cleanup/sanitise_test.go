@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -299,18 +300,24 @@ func TestGitDetailKeepsGitFailureIntact(t *testing.T) {
 	}
 }
 
-// TestGatesDetailKeepsOperationsFailureEndToEnd points a linked worktree's
-// .git file at a git dir that does not exist, so the operationsInProgress
-// rev-parse there exits 128, then gathers and classifies for real. Why: the
+// TestGatesDetailKeepsOperationsFailureEndToEnd puts a git on PATH that fails
+// the operationsInProgress rev-parse with exit 128 (a broken .git link is
+// refused before it), then gathers and classifies for real. Why: the
 // gates_unavailable detail for that command once named only part of its
 // command line, not the exit code or git's reason.
 func TestGatesDetailKeepsOperationsFailureEndToEnd(t *testing.T) {
 	f := newFixture(t)
 	p := f.Worktree("topic")
-	gitdir := "gitdir: " + filepath.Join(t.TempDir(), "nowhere") + "\n"
-	if err := os.WriteFile(filepath.Join(p, ".git"), []byte(gitdir), 0o644); err != nil {
+	real, err := exec.LookPath("git")
+	if err != nil {
 		t.Fatal(err)
 	}
+	bin := t.TempDir()
+	stub := "#!/bin/sh\ncase \"$*\" in *'--git-path sequencer'*) echo 'fatal: stub' >&2; exit 128;; esac\nexec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	noGh(t)
 	s, err := Gather(Git{Dir: f.Dir}, GatherInputs{CWD: f.Dir, OwnRepo: "o/r"})
 	if err != nil {
